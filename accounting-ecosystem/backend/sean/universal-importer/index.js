@@ -51,7 +51,9 @@ class UniversalImporter {
    * @param {boolean} [options.checkDuplicates] - Check for duplicates (default true)
    */
   constructor(options = {}) {
-    this.companyId = options.companyId || 1;
+    // No default company (audit K1): importing into company 1 by accident is worse than failing.
+    if (!options.companyId) throw new Error('UniversalImporter: companyId is required');
+    this.companyId = options.companyId;
     this.decisionEngine = options.decisionEngine || null;
     this.dataStore = options.dataStore || null;
     this.autoConfirmThreshold = options.autoConfirmThreshold || 85;

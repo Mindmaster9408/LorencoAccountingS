@@ -37,6 +37,7 @@ const { supabase } = require('../../../config/database');
 const { requireCompany } = require('../../../middleware/auth');
 const { MANAGEMENT_ROLES } = require('../../../config/permissions');
 const { posAuditFromReq, POS_EVENTS } = require('../services/posAuditLogger');
+const { managerPinLock, lockMessage } = require('../../../shared/services/authThrottle');
 
 const router = express.Router();
 
@@ -94,6 +95,17 @@ router.post('/verify', async (req, res) => {
       }
     }
 
+    // Audit K2 (2026-11-27): 5 wrong manager PINs in 15 min lock THIS cashier
+    // (per company) out of manager authorization for 15 min. Checked before any
+    // PIN is compared, so a locked cashier cannot keep guessing. Other cashiers
+    // and the managers themselves are unaffected.
+    const pinLockKey = `${req.companyId}:${req.user && req.user.userId}`;
+    const pinLock = managerPinLock.status(pinLockKey);
+    if (pinLock.locked) {
+      res.set('Retry-After', String(pinLock.retryAfterSec));
+      return res.status(429).json({ authorized: false, error: lockMessage(pinLock.retryAfterSec), code: 'MANAGER_PIN_LOCKED' });
+    }
+
     // Scan every management-tier user in this company with an active PIN —
     // same two-query pattern as pin-login's PIN-only path (user_pos_pins has
     // no FK to user_company_access, so each is joined to users independently).
@@ -126,12 +138,24 @@ router.post('/verify', async (req, res) => {
     if (!matchedRow) await bcrypt.compare(String(pin), _PIN_TIMING_DUMMY);
 
     if (!matchedRow) {
+      const failed = managerPinLock.fail(pinLockKey);
       posAuditFromReq(req, POS_EVENTS.MANAGER_OVERRIDE, {
         tillSessionId: till_session_id || null,
-        metadata: { action_type, discount_percent: discountPercentValue, reason: reasonValue, result: 'denied' },
+        metadata: {
+          action_type, discount_percent: discountPercentValue, reason: reasonValue,
+          result: failed.lockedNow ? 'locked' : 'denied',
+          failed_attempts: failed.failures,
+        },
       });
+      if (failed.lockedNow) {
+        return res.status(429).json({
+          authorized: false, code: 'MANAGER_PIN_LOCKED',
+          error: lockMessage(Math.round(managerPinLock.lockMs / 1000)),
+        });
+      }
       return res.status(401).json({ authorized: false, error: 'Invalid manager PIN' });
     }
+    managerPinLock.reset(pinLockKey);
 
     const expiresAt = new Date(Date.now() + AUTHORIZATION_TTL_MS).toISOString();
     const { data: authRow, error } = await supabase

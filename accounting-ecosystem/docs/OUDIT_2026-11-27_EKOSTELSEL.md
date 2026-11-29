@@ -30,6 +30,11 @@ Paytime is op 18 Nov 2026 apart geoudit (`docs/paytime/OUDIT_2026-11-18.md`). H1
 ## 2. Hoek 1: kode en sekuriteit
 
 ### K1 🔴 Terugval na maatskappy 1 (Sean / Inter-Company / Payroll-Sean)
+
+> **STATUS 2026-11-27: REGGESTEL (op die commit-lys).**
+> - `requireCompany` op die Sean-router (behalwe `/coaching`, wat ons nie aanraak nie) en op Inter-Company; elke `|| 1` is verwyder (ook in die UniversalImporter).
+> - Inter-Company vra nou `JOURNALS.VIEW` om te lees en `JOURNALS.CREATE` om te skryf.
+> - Regstelling op die oudit: `/api/payroll/sean` het reeds `requireCompany` gehad, so sy `|| 1` was nooit bereikbaar nie.
 - `inter-company/routes.js:41`, `sean/routes.js:45,51` en `modules/payroll/routes/sean-integration.js:55` doen almal `req.companyId || req.user?.companyId || 1`.
 - `middleware/module-check.js`: as `req.companyId` leeg is, word die maatskappy-module- en app-kontroles oorgeslaan.
 - By login kry 'n gebruiker sonder 'n direkte `user_company_access`-ry 'n token met `companyId: null` (`shared/routes/auth.js:197`). Dit sluit praktyklede in wat net via 'n uitnodiging toegang het.
@@ -38,6 +43,14 @@ Paytime is op 18 Nov 2026 apart geoudit (`docs/paytime/OUDIT_2026-11-18.md`). H1
 - **Regstelling:** sit `requireCompany` op `/api/sean`, `/api/inter-company` en `/api/payroll/sean`, en verwyder elke `|| 1`. Voeg permissies by vir stuur en goedkeur.
 
 ### K2 🔴 Geen beskerming teen brute force nie
+
+> **STATUS 2026-11-27: REGGESTEL (op die commit-lys).** Nuwe diens `shared/services/authThrottle.js`:
+> - **Per IP:** login en 2FA 20 mislukte pogings per 15 min; registrasie 10 per uur; wagwoord-herstel 10 per 15 min.
+> - **Per rekening:** 10 mislukte aanmeldings in 15 min sluit daardie aanmelding 15 min lank uit, en `LOGIN_LOCKED` word in `audit_log` aangeteken. Onbekende aanmeldings kry dieselfde timing en dieselfde antwoord.
+> - **Bestuurder-PIN:** 5 verkeerde PIN's sluit dié kassier 15 min lank uit; ander kassiers word nie geraak nie, en die POS-audit wys "locked".
+> - `app.set('trust proxy', 1)`, sodat elke gebruiker sy eie IP-emmer op Render het. Dit maak die Collector se limiete ook reg.
+> - Beperking: die tellers lê in die geheue en 'n herbegin maak hulle skoon. Die audit-rye bly.
+> - Regstelling op die oudit: POS-PIN-aanmelding het reeds 'n toestel-uitsluiting gehad, en 2FA 'n pogings-limiet per aanmelding.
 - `/api/auth/login` en `/api/auth/register` het geen rate limiter nie, en daar is geen `failed_login`- of `locked_until`-logika nie (die enigste limiters is op die publieke Collector-roetes).
 - Registrasie is publiek: enigiemand kan 'n rekening en 'n maatskappy skep.
 - `modules/pos/routes/managerAuth.js:72` (`/verify`): 'n PIN van 4–6 syfers, sonder uitsluiting. Dit is hoogstens 10 000 pogings, en die kassier is reeds aangemeld.

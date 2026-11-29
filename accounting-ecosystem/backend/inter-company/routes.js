@@ -24,6 +24,15 @@
 
 const express = require('express');
 const router = express.Router();
+const { requireCompany, requirePermission } = require('../middleware/auth');
+
+// Audit K1 (2026-11-27): a selected company is required, and sending / approving /
+// paying inter-company invoices creates ledger entries, so it needs ledger rights.
+// Before this, any user of the company (a cashier included) could do it, and a
+// token without a company acted as company 1.
+router.use(requireCompany);
+router.use((req, res, next) =>
+  requirePermission(req.method === 'GET' ? 'JOURNALS.VIEW' : 'JOURNALS.CREATE')(req, res, next));
 
 const InterCompanyNetwork = require('./network');
 const InvoiceSender = require('./invoice-sender');
@@ -38,7 +47,8 @@ const dataStore = supabaseSeanStore;
 // ─── Helpers ─────────────────────────────────────────────────────────────
 
 function getCompanyId(req) {
-  return req.companyId || req.user?.companyId || 1;
+  if (!req.companyId) throw Object.assign(new Error('Company not selected'), { status: 400 });
+  return req.companyId;
 }
 
 function getNetwork() {

@@ -52,7 +52,7 @@ function getDataProvider() {
  * Build PayrollIntelligence instance for the request.
  */
 function getIntelligence(req) {
-  const companyId = req.companyId || req.user?.companyId || 1;
+  const companyId = req.companyId; // router.use(requireCompany) guarantees it — no company-1 fallback (audit K1)
   const encryptionKey = process.env[`SEAN_KEY_COMPANY_${companyId}`]
     || process.env.SEAN_DEFAULT_KEY
     || 'a7f3b9d2e4c8f1a6d5e9b2c7f4a8d3e1b6c9f2a5d8e7b4c1f6a9d2e5b8c3f7a0';

@@ -103,6 +103,13 @@ try {
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Render puts one proxy in front of the app. Without this, req.ip is the proxy's
+// address for EVERY request: per-IP rate limits (auth throttling, Collector public
+// portal) would lump all users into one bucket, and audit rows would log the
+// proxy IP. If a CDN is ever added in front of Render, raise TRUST_PROXY_HOPS.
+// (audit K2, 2026-11-27)
+app.set('trust proxy', parseInt(process.env.TRUST_PROXY_HOPS, 10) || 1);
+
 // ─── Global Middleware ───────────────────────────────────────────────────────
 
 // Security headers

@@ -23,6 +23,11 @@
 
 const express = require('express');
 const router = express.Router();
+const { requireCompany } = require('../middleware/auth');
+
+// Audit K1 (2026-11-27): every Sean route needs a selected company. /coaching has
+// its own gate and is deliberately left untouched (Coaching is out of scope, F2).
+router.use((req, res, next) => (req.path.startsWith('/coaching') ? next() : requireCompany(req, res, next)));
 
 const SeanDecisionEngine = require('./decision-engine');
 const SeanEncryption = require('./encryption');
@@ -41,14 +46,18 @@ const { supabase: supabaseDb } = require('../config/database');
 
 // ─── Helper: Get Engine for Request ──────────────────────────────────────────
 
+// No fallback to company 1 (audit K1): a token without a company (e.g. a user
+// reached only through a practice invitation) used to read and write Sean data AS
+// company 1 (Lorenco Ecosystem). requireCompany above guarantees req.companyId.
 function getEngine(req) {
-  const companyId = req.companyId || req.user?.companyId || 1;
+  const companyId = getCompanyId(req);
   const key = process.env.SEAN_DEFAULT_KEY || SeanEncryption.generateCompanyKey(String(companyId));
   return new SeanDecisionEngine(companyId, key, dataStore);
 }
 
 function getCompanyId(req) {
-  return req.companyId || req.user?.companyId || 1;
+  if (!req.companyId) throw Object.assign(new Error('Company not selected'), { status: 400 });
+  return req.companyId;
 }
 
 // ─── POST /suggest — Get Allocation Suggestion ──────────────────────────────

@@ -22,6 +22,8 @@ const { PIN_ELIGIBLE_ROLES: PIN_ELIGIBLE_ROLES_SET } = require('../../modules/po
 const tfa = require('../../services/twoFactorAuth');
 const { recordActivity } = require('../services/loginActivity');
 const { normalizeLogin, loginOrFilter } = require('../utils/loginIdentity');
+const { loginLock, lockMessage, loginIpLimiter, registerIpLimiter, passwordResetIpLimiter } = require('../services/authThrottle');
+const { logAudit } = require('../../middleware/audit');
 
 const router = express.Router();
 
@@ -82,7 +84,7 @@ async function expireTrialIfNeeded(company) {
  * POST /api/auth/login
  * Authenticate user, return token + accessible companies
  */
-router.post('/login', async (req, res) => {
+router.post('/login', loginIpLimiter, async (req, res) => {
   try {
     const { username, password, email } = req.body;
     const loginId = username || email;
@@ -90,6 +92,29 @@ router.post('/login', async (req, res) => {
     if (!loginId || !password) {
       return res.status(400).json({ error: 'Username/email and password are required' });
     }
+
+    // Audit K2 (2026-11-27): account lock — 10 failures in 15 min lock this login
+    // for 15 min, from any IP. Checked BEFORE the password, so a locked account
+    // cannot be probed further. Unknown logins are counted too (same answer as a
+    // wrong password, so the lock does not reveal which logins exist).
+    const lockKey = normalizeLogin(loginId);
+    const lock = loginLock.status(lockKey);
+    if (lock.locked) {
+      res.set('Retry-After', String(lock.retryAfterSec));
+      return res.status(429).json({ error: lockMessage(lock.retryAfterSec), code: 'ACCOUNT_LOCKED' });
+    }
+    const failLogin = (userRow) => {
+      const r = loginLock.fail(lockKey);
+      if (r.lockedNow) {
+        logAudit({
+          companyId: null, userId: userRow ? userRow.id : null, userEmail: lockKey,
+          module: 'shared', actionType: 'LOGIN_LOCKED', entityType: 'user', entityId: userRow ? userRow.id : null,
+          ipAddress: req.ip, userAgent: req.get('user-agent') || null,
+          metadata: { failures: r.failures, lock_minutes: Math.round(loginLock.lockMs / 60000), known_user: !!userRow },
+        });
+      }
+      return res.status(401).json({ error: 'Invalid credentials' });
+    };
 
     // Find user by username or email
     const { data: user, error } = await supabase
@@ -100,14 +125,16 @@ router.post('/login', async (req, res) => {
       .single();
 
     if (error || !user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      await bcrypt.compare(String(password), _PIN_TIMING_DUMMY); // same timing as a wrong password
+      return failLogin(null);
     }
 
     // Verify password
     const validPassword = await bcrypt.compare(password, user.password_hash);
     if (!validPassword) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return failLogin(user);
     }
+    loginLock.reset(lockKey);
 
     // Super admin path — BYPASSED: super admins now use normal app flow
     // Code preserved for future admin dashboard use
@@ -303,7 +330,7 @@ router.post('/login', async (req, res) => {
  * forcing a fresh username+password login rather than allowing unlimited
  * guesses against one password-verified session.
  */
-router.post('/2fa/login-verify', async (req, res) => {
+router.post('/2fa/login-verify', loginIpLimiter, async (req, res) => {
   try {
     const { pendingToken, code } = req.body;
     if (!pendingToken || !code) {
@@ -401,7 +428,7 @@ router.post('/2fa/login-verify', async (req, res) => {
  * POST /api/auth/register
  * Register new user + optionally create company
  */
-router.post('/register', async (req, res) => {
+router.post('/register', registerIpLimiter, async (req, res) => {
   try {
     const {
       username, email, password, full_name,
@@ -981,7 +1008,7 @@ router.get('/companies', authenticateToken, async (req, res) => {
  * WHEN AN EMAIL SERVICE IS AVAILABLE: replace the console.log block with
  * a call to your email provider (SendGrid / Resend / AWS SES).
  */
-router.post('/forgot-password/request', async (req, res) => {
+router.post('/forgot-password/request', passwordResetIpLimiter, async (req, res) => {
   const { email } = req.body;
 
   // Generic response returned in ALL paths — success or failure
@@ -1081,7 +1108,7 @@ router.post('/forgot-password/check', (_req, res) => {
  *   - Token is marked used before password is updated (atomic guard against races)
  *   - All failure paths return the same generic error to prevent enumeration
  */
-router.post('/forgot-password/reset', async (req, res) => {
+router.post('/forgot-password/reset', passwordResetIpLimiter, async (req, res) => {
   try {
     const { email, token, newPassword } = req.body;
 
