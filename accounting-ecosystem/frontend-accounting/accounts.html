@@ -114,6 +114,18 @@
 
     <div id="errorBanner" class="error-banner"></div>
 
+    <!-- Account roles (audit R9): which account is debtors/creditors control and VAT input/output -->
+    <div class="section" id="rolesSection" style="margin-bottom:20px;display:none">
+        <div style="padding:14px 16px;font-weight:700;font-size:14px;">Account roles
+            <span style="font-weight:400;font-size:12px;opacity:.75;margin-left:8px">Leo posts invoices, payments and VAT to these accounts and the VAT201 reads them.</span>
+        </div>
+        <div id="rolesWarnings" class="error-banner" style="margin:0 16px 12px"></div>
+        <table>
+            <thead><tr><th>Role</th><th>Account</th><th>Set by</th><th></th></tr></thead>
+            <tbody id="rolesBody"></tbody>
+        </table>
+    </div>
+
     <div class="filter-bar">
         <select id="filterType" onchange="applyFilters()">
             <option value="">All Types</option>
@@ -285,6 +297,7 @@
             } else {
                 applyFilters();
             }
+            loadAccountRoles();
         } catch (err) {
             document.getElementById('accountsBody').innerHTML =
                 `<tr class="loading-row"><td colspan="5" style="color:#d32f2f">Failed to load accounts: ${err.message}</td></tr>`;
@@ -799,6 +812,54 @@
         } finally {
             btn.disabled    = false;
             btn.textContent = 'Create Sub-Account';
+        }
+    }
+
+    // ── Account roles (audit R9) ──────────────────────────────────────────────
+    async function loadAccountRoles() {
+        const section = document.getElementById('rolesSection');
+        try {
+            const res = await fetch('/api/accounting/accounts/roles', { headers: authH() });
+            if (!res.ok) { section.style.display = 'none'; return; }
+            const data = await res.json();
+            if (!allAccounts.length) { section.style.display = 'none'; return; }
+            section.style.display = '';
+            const warn = document.getElementById('rolesWarnings');
+            warn.innerHTML = (data.warnings || []).map(w => '⚠ ' + esc(w)).join('<br>');
+            warn.style.display = (data.warnings || []).length ? 'block' : 'none';
+
+            document.getElementById('rolesBody').innerHTML = (data.roles || []).map(r => {
+                const options = allAccounts
+                    .filter(a => a.is_active !== false && a.type === r.expectedType)
+                    .map(a => `<option value="${a.id}" ${r.account && r.account.id === a.id ? 'selected' : ''}>${esc(a.code)} — ${esc(a.name)}</option>`)
+                    .join('');
+                const source = !r.account ? '<span style="color:#d32f2f;font-weight:600">Not set</span>'
+                    : r.account.source === 'set' ? 'Chosen' : 'Standard (' + esc(r.standardCode) + ')';
+                return `<tr>
+                    <td><strong>${esc(r.label)}</strong></td>
+                    <td><select id="role_${r.role}" style="min-width:260px;padding:6px 8px;border-radius:6px">
+                        <option value="">— choose a(n) ${esc(r.expectedType)} account —</option>${options}</select></td>
+                    <td>${source}</td>
+                    <td><button class="action-btn" onclick="saveAccountRole('${r.role}')">Save</button></td>
+                </tr>`;
+            }).join('');
+        } catch (err) {
+            section.style.display = 'none';
+        }
+    }
+
+    async function saveAccountRole(role) {
+        const sel = document.getElementById('role_' + role);
+        const accountId = sel.value ? parseInt(sel.value, 10) : null;
+        try {
+            const res = await fetch('/api/accounting/accounts/roles/' + encodeURIComponent(role), {
+                method: 'PUT', headers: authH(), body: JSON.stringify({ accountId })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+            await loadAccountRoles();
+        } catch (err) {
+            showError('Could not save account role: ' + err.message);
         }
     }
 

@@ -23,6 +23,7 @@
 'use strict';
 
 const { supabase } = require('../../../config/database');
+const { roleAccountId, missingRoleMessage } = require('./accountRoles'); // audit R9: account roles, no hard-coded codes
 const JournalService = require('./journalService');
 const AuditLogger = require('./auditLogger');
 const { generateInvoicePdf } = require('./invoicePdfService');
@@ -54,20 +55,6 @@ function escapeHtml(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-async function findAccountByCode(companyId, code) {
-  try {
-    const { data } = await supabase
-      .from('accounts')
-      .select('id')
-      .eq('company_id', companyId)
-      .eq('code', code)
-      .eq('is_active', true)
-      .maybeSingle();
-    return data?.id || null;
-  } catch (_) {
-    return null;
-  }
-}
 
 function userId(req) {
   return req.user && req.user.userId ? req.user.userId : null;
@@ -348,11 +335,11 @@ async function postCustomerInvoice(ctx) {
   await attachCustomerNames(companyId, invoice);
 
   // Resolve required accounts
-  const arAccountId = await findAccountByCode(companyId, '1100');
+  const arAccountId = await roleAccountId(companyId, 'ar_control');
   if (!arAccountId) {
     return {
       status: 422,
-      body: { error: 'Accounts Receivable account (code 1100) not found in chart of accounts. Please provision a base chart of accounts first.' },
+      body: { error: missingRoleMessage('ar_control') },
     };
   }
 
@@ -381,11 +368,11 @@ async function postCustomerInvoice(ctx) {
   // CR VAT Output (2300) if any VAT — account must exist; missing account is an explicit error
   const totalVat = parseFloat(invoice.vat_amount) || 0;
   if (totalVat > 0) {
-    const vatOutputId = await findAccountByCode(companyId, '2300');
+    const vatOutputId = await roleAccountId(companyId, 'vat_output');
     if (!vatOutputId) {
       return {
         status: 422,
-        body: { error: 'VAT Output account (code 2300) not found. Please provision the base chart of accounts before posting VAT-bearing customer invoices.' },
+        body: { error: missingRoleMessage('vat_output') },
       };
     }
     glLines.push({
@@ -698,7 +685,6 @@ module.exports = {
   createDraftCustomerInvoice,
   calcLineVAT,
   escapeHtml,
-  findAccountByCode,
   userId,
   validateCustomerId,
   validateLineAccountIds,

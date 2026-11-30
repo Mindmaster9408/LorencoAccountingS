@@ -1,6 +1,7 @@
 const db = require('../config/database');
 const { derivePeriodForDate } = require('./vatPeriodUtils');
 const { getBadge } = require('./reportTruthBadge');
+const { getVatAccountIds } = require('./accountRoles');
 
 const PERIOD_KEY_CANONICAL = /^\d{4}-\d{2}$/;
 const PERIOD_KEY_LEGACY = /^\d{4}\.\d{2}$/;
@@ -137,32 +138,28 @@ class VATReportService {
     };
   }
 
+  /**
+   * The company's VAT input / output accounts — its account roles (audit R9,
+   * 2026-11-30), not the fixed codes 1400 / 2300. A missing role is a loud
+   * warning on the report instead of a silently empty VAT201.
+   */
   async getVatControlAccounts(companyId) {
-    const rows = await db.query(
-      `SELECT id, code, name
-       FROM accounts
-       WHERE company_id = $1
-         AND is_active = true
-         AND code IN ('1400', '2300')`,
-      [companyId]
-    );
-
-    const byCode = {};
-    for (const row of rows.rows) byCode[row.code] = row;
-
+    const { roles } = await getVatAccountIds(companyId);
+    const pick = (r) => (r ? { id: r.id, code: r.code, name: r.name } : null);
     const warnings = [];
-    if (!byCode['1400']) {
-      warnings.push('VAT Input account (1400) is missing from the active chart of accounts.');
+    if (!roles.vat_input) {
+      warnings.push('VAT Input account is not set (no account role and no asset account 1400) — input VAT shows as 0. Choose it under Chart of Accounts → Account roles.');
     }
-    if (!byCode['2300']) {
-      warnings.push('VAT Output account (2300) is missing from the active chart of accounts.');
+    if (!roles.vat_output) {
+      warnings.push('VAT Output account is not set (no account role and no liability account 2300) — output VAT shows as 0. Choose it under Chart of Accounts → Account roles.');
     }
+    return { inputVatAccount: pick(roles.vat_input), outputVatAccount: pick(roles.vat_output), warnings };
+  }
 
-    return {
-      inputVatAccount: byCode['1400'] || null,
-      outputVatAccount: byCode['2300'] || null,
-      warnings,
-    };
+  /** [inputId, outputId] for SQL params; -1 matches no account when a role is missing. */
+  async _vatIdParams(companyId) {
+    const { inputId, outputId } = await getVatAccountIds(companyId);
+    return [inputId || -1, outputId || -1];
   }
 
   // periodId (optional) additionally pulls in journals that were swept
@@ -171,6 +168,7 @@ class VATReportService {
   // so a pure date-range filter would silently drop them from the headline
   // VAT201 totals even though they were deliberately assigned to this period.
   async calculateInputVat(companyId, dateFrom, dateTo, periodId = null) {
+    const [inputId] = await this._vatIdParams(companyId);
     const result = await db.query(
       `SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS input_vat
        FROM journal_lines jl
@@ -178,15 +176,16 @@ class VATReportService {
        INNER JOIN accounts a ON a.id = jl.account_id
        WHERE j.company_id = $1
          AND j.status IN ('posted', 'reversed')
-         AND a.code = '1400'
+         AND jl.account_id = $5
          AND ${PERIOD_JOURNAL_FILTER}`,
-      [companyId, dateFrom, dateTo, periodId]
+      [companyId, dateFrom, dateTo, periodId, inputId]
     );
 
     return round2(result.rows[0]?.input_vat || 0);
   }
 
   async calculateOutputVat(companyId, dateFrom, dateTo, periodId = null) {
+    const [, outputId] = await this._vatIdParams(companyId);
     const result = await db.query(
       `SELECT COALESCE(SUM(jl.credit - jl.debit), 0) AS output_vat
        FROM journal_lines jl
@@ -194,9 +193,9 @@ class VATReportService {
        INNER JOIN accounts a ON a.id = jl.account_id
        WHERE j.company_id = $1
          AND j.status IN ('posted', 'reversed')
-         AND a.code = '2300'
+         AND jl.account_id = $5
          AND ${PERIOD_JOURNAL_FILTER}`,
-      [companyId, dateFrom, dateTo, periodId]
+      [companyId, dateFrom, dateTo, periodId, outputId]
     );
 
     return round2(result.rows[0]?.output_vat || 0);
@@ -212,11 +211,12 @@ class VATReportService {
       };
     }
 
+    const [inputId, outputId] = await this._vatIdParams(companyId);
     const result = await db.query(
       `SELECT
           COUNT(DISTINCT j.id)::int AS journal_count,
-          COALESCE(SUM(CASE WHEN a.code = '1400' THEN (jl.debit - jl.credit) ELSE 0 END), 0) AS input_vat,
-          COALESCE(SUM(CASE WHEN a.code = '2300' THEN (jl.credit - jl.debit) ELSE 0 END), 0) AS output_vat
+          COALESCE(SUM(CASE WHEN jl.account_id = $3 THEN (jl.debit - jl.credit) ELSE 0 END), 0) AS input_vat,
+          COALESCE(SUM(CASE WHEN jl.account_id = $4 THEN (jl.credit - jl.debit) ELSE 0 END), 0) AS output_vat
        FROM journals j
        INNER JOIN journal_lines jl ON jl.journal_id = j.id
        INNER JOIN accounts a ON a.id = jl.account_id
@@ -224,8 +224,8 @@ class VATReportService {
          AND j.status IN ('posted', 'reversed')
          AND j.vat_period_id = $2
          AND j.is_out_of_period = true
-         AND a.code IN ('1400', '2300')`,
-      [companyId, periodId]
+         AND jl.account_id IN ($3, $4)`,
+      [companyId, periodId, inputId, outputId]
     );
 
     const inputVat = round2(result.rows[0]?.input_vat || 0);
@@ -248,13 +248,14 @@ class VATReportService {
   }
 
   async buildSourceBreakdown(companyId, dateFrom, dateTo, periodId) {
+    const [inputId, outputId] = await this._vatIdParams(companyId);
     const rows = await db.query(
       `SELECT
           j.id AS journal_id,
           j.source_type,
           j.is_out_of_period,
-          COALESCE(SUM(CASE WHEN a.code = '1400' THEN (jl.debit - jl.credit) ELSE 0 END), 0) AS input_vat,
-          COALESCE(SUM(CASE WHEN a.code = '2300' THEN (jl.credit - jl.debit) ELSE 0 END), 0) AS output_vat
+          COALESCE(SUM(CASE WHEN jl.account_id = $4 THEN (jl.debit - jl.credit) ELSE 0 END), 0) AS input_vat,
+          COALESCE(SUM(CASE WHEN jl.account_id = $5 THEN (jl.credit - jl.debit) ELSE 0 END), 0) AS output_vat
        FROM journals j
        INNER JOIN journal_lines jl ON jl.journal_id = j.id
        INNER JOIN accounts a ON a.id = jl.account_id
@@ -262,9 +263,9 @@ class VATReportService {
          AND j.status IN ('posted', 'reversed')
          AND j.date >= $2
          AND j.date <= $3
-         AND a.code IN ('1400', '2300')
+         AND jl.account_id IN ($4, $5)
        GROUP BY j.id, j.source_type, j.is_out_of_period`,
-      [companyId, dateFrom, dateTo]
+      [companyId, dateFrom, dateTo, inputId, outputId]
     );
 
     const blankBucket = () => ({ journalCount: 0, inputVat: 0, outputVat: 0, netVat: 0 });

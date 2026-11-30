@@ -31,6 +31,7 @@ const { v4: uuidv4 } = require('uuid');
 const router     = express.Router();
 
 const { supabase }      = require('../../../config/database');
+const { getRoleAccount, missingRoleMessage } = require('../services/accountRoles'); // audit R9: account roles, no hard-coded codes
 const db                = require('../config/database');
 const JournalService    = require('../services/journalService');
 const InvoiceOcrService = require('../../../sean/invoice-ocr-service');
@@ -85,18 +86,6 @@ function calcLineVAT(quantity, unitPrice, vatRate, vatInclusive) {
   return { subtotalExVat, vatAmount, totalIncVat };
 }
 
-async function findAccountByCode(companyId, code) {
-  try {
-    const { data } = await supabase
-      .from('accounts')
-      .select('id,code,name')
-      .eq('company_id', companyId)
-      .eq('code', code)
-      .eq('is_active', true)
-      .maybeSingle();
-    return data || null;
-  } catch (_) { return null; }
-}
 
 // ── Route: POST /upload ───────────────────────────────────────────────────────
 /**
@@ -579,18 +568,18 @@ router.post('/:id/approve', authenticate, hasPermission('ap.invoice.create'), as
 
     // ── 6. Pre-creation GL account validation ───────────────────────────────
     if (totals.totalIncVat > 0) {
-      const apCheck = await findAccountByCode(companyId, '2000');
+      const apCheck = await getRoleAccount(companyId, 'ap_control');
       if (!apCheck) {
         return res.status(422).json({
-          error: 'Accounts Payable account (code 2000) not found. Provision the chart of accounts before creating supplier invoices.'
+          error: missingRoleMessage('ap_control')
         });
       }
     }
     if (totals.vatAmount > 0) {
-      const vatCheck = await findAccountByCode(companyId, '1400');
+      const vatCheck = await getRoleAccount(companyId, 'vat_input');
       if (!vatCheck) {
         return res.status(422).json({
-          error: 'VAT Input account (code 1400) not found. Provision the chart of accounts before creating VAT-bearing invoices.'
+          error: missingRoleMessage('vat_input')
         });
       }
     }
@@ -670,7 +659,7 @@ router.post('/:id/approve', authenticate, hasPermission('ap.invoice.create'), as
     }
 
     // ── 8. GL Posting ───────────────────────────────────────────────────────
-    const apAccount = await findAccountByCode(companyId, '2000');
+    const apAccount = await getRoleAccount(companyId, 'ap_control');
     if (apAccount) {
       const glLines = [];
       for (const l of processedLines) {
@@ -679,7 +668,7 @@ router.post('/:id/approve', authenticate, hasPermission('ap.invoice.create'), as
         }
       }
       if (totals.vatAmount > 0) {
-        const vatAcc = await findAccountByCode(companyId, '1400');
+        const vatAcc = await getRoleAccount(companyId, 'vat_input');
         if (vatAcc) glLines.push({ accountId: vatAcc.id, debit: totals.vatAmount, credit: 0, description: 'VAT Input (Claimable)' });
       }
       glLines.push({ accountId: apAccount.id, debit: 0, credit: totals.totalIncVat, description: `Supplier: ${supplierName}` });

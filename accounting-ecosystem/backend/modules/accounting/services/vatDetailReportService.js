@@ -37,6 +37,17 @@
 const db = require('../config/database');
 const vatReportService = require('./vatReportService');
 const { PERIOD_JOURNAL_FILTER } = require('./vatReportService');
+const { getVatAccountIds } = require('./accountRoles');
+
+/**
+ * Which VAT role a line plays. Lines loaded by generate() carry vat_role from the
+ * company's account roles (audit R9); the code fallback only serves callers that
+ * pass bare lines (tests, older callers) without vat_role.
+ */
+function vatRoleOf(l) {
+  if (l.vat_role !== undefined) return l.vat_role;
+  return l.code === '2300' ? 'output' : l.code === '1400' ? 'input' : null;
+}
 
 const STANDARD_RATE = 15;            // SA standard rate (same as vatCategoryReportService)
 const SPLIT_THRESHOLD = 1.0;         // R1 — below this a difference is rounding, not a no-VAT part
@@ -67,11 +78,13 @@ function classifyJournal(journal, lines, rate = STANDARD_RATE) {
   let stockAndOther = 0;         // net debit on current (non-bank) assets — counts for input only when VAT was claimed
   let capital = 0;               // part of `purchases` on non-current (fixed) assets → VAT201 field 14
   const incomeNames = new Set(), purchaseNames = new Set(), stockNames = new Set();
+  let outputCode = null, inputCode = null;
 
   for (const l of lines) {
     const dr = Number(l.debit) || 0, cr = Number(l.credit) || 0;
-    if (l.code === '2300') { outputVat += cr - dr; continue; }
-    if (l.code === '1400') { inputVat += dr - cr; continue; }
+    const vatRole = vatRoleOf(l);
+    if (vatRole === 'output') { outputVat += cr - dr; outputCode = outputCode || l.code; continue; }
+    if (vatRole === 'input')  { inputVat += dr - cr; inputCode = inputCode || l.code; continue; }
     if (l.type === 'income') { income += cr - dr; incomeNames.add(l.name); continue; }
     if (l.type === 'expense' || (l.type === 'asset' && l.sub_type === 'non_current_asset')) {
       purchases += dr - cr; purchaseNames.add(l.name);
@@ -112,7 +125,7 @@ function classifyJournal(journal, lines, rate = STANDARD_RATE) {
   // ── Output side ──────────────────────────────────────────────────────────
   if (Math.abs(outputVat) >= 0.005) {
     if (Math.abs(income) < 0.005) {
-      rows.push({ ...base, section: 'vat_adjustment', account: 'VAT Output (2300)',
+      rows.push({ ...base, section: 'vat_adjustment', vatSide: 'output', account: `VAT Output${outputCode ? ` (${outputCode})` : ''}`,
         exclusive: 0, vat: outputVat, inclusive: outputVat,
         note: base.note || 'Output VAT with no income line in this entry' });
     } else {
@@ -133,7 +146,7 @@ function classifyJournal(journal, lines, rate = STANDARD_RATE) {
     const cost = round2(purchases + stockAndOther);
     const acct = names(new Set([...purchaseNames, ...stockNames]));
     if (Math.abs(cost) < 0.005) {
-      rows.push({ ...base, section: 'vat_adjustment', account: 'VAT Input (1400)',
+      rows.push({ ...base, section: 'vat_adjustment', vatSide: 'input', account: `VAT Input${inputCode ? ` (${inputCode})` : ''}`,
         exclusive: 0, vat: inputVat, inclusive: inputVat,
         note: base.note || 'Input VAT with no expense line in this entry' });
     } else {
@@ -165,7 +178,7 @@ function buildSummary(rows, headline, rate = STANDARD_RATE) {
   for (const r of rows) {
     addTo(t[r.section], r);
     if (r.section === 'vat_adjustment') {
-      if (r.account.includes('2300')) adjOutput = round2(adjOutput + r.vat);
+      if (r.vatSide ? r.vatSide === 'output' : String(r.account).includes('2300')) adjOutput = round2(adjOutput + r.vat);
       else adjInput = round2(adjInput + r.vat);
     }
   }
@@ -259,7 +272,7 @@ class VatDetailReportService {
     const { rows: lineRows } = await db.query(
       `SELECT j.id, j.date::text AS date, j.reference, j.description,
               j.is_out_of_period, j.reversal_of_journal_id, j.posted_at, j.status,
-              a.code, a.name, a.type, a.sub_type, jl.debit, jl.credit
+              jl.account_id, a.code, a.name, a.type, a.sub_type, jl.debit, jl.credit
          FROM journals j
          JOIN journal_lines jl ON jl.journal_id = j.id
          JOIN accounts a       ON a.id = jl.account_id
@@ -269,6 +282,13 @@ class VatDetailReportService {
         ORDER BY j.date, j.id, jl.id`,
       [companyId, dateFrom, dateTo, periodId]
     );
+
+    // VAT role per line from the company's account roles (audit R9) — not fixed codes.
+    const vatIds = await getVatAccountIds(companyId);
+    for (const r of lineRows) {
+      r.vat_role = r.account_id === vatIds.inputId ? 'input'
+                 : r.account_id === vatIds.outputId ? 'output' : null;
+    }
 
     // group lines per journal (rows arrive ordered by journal)
     const journals = [];
@@ -297,7 +317,8 @@ class VatDetailReportService {
     const corrections = periodId ? await loadIncomingCorrections(companyId, periodId) : [];
     applyCorrections(summary, corrections);
 
-    const warnings = [...period.warnings];
+    const warnings = [...period.warnings,
+      ...vatIds.warnings.filter(w => /^VAT (Input|Output)/.test(w))];
     if (!summary.tieOut.ties) {
       warnings.push('The detail does not add up to the VAT201 headline figures — please report this; the headline is taken directly from the VAT control accounts.');
     }

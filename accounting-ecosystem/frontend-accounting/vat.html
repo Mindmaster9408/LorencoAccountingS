@@ -707,13 +707,13 @@
                         </thead>
                         <tbody>
                             <tr>
-                                <td style="border: 1px solid #ccc; padding: 8px;">Output VAT (2300)</td>
+                                <td style="border: 1px solid #ccc; padding: 8px;">Output VAT account</td>
                                 <td style="border: 1px solid #ccc; padding: 8px; text-align: right; font-family: 'Courier New', monospace;"><span id="tieOutReportOutput">0.00</span></td>
                                 <td style="border: 1px solid #ccc; padding: 8px; text-align: right; font-family: 'Courier New', monospace;"><span id="tieOutTbOutput">0.00</span></td>
                                 <td style="border: 1px solid #ccc; padding: 8px; text-align: right; font-family: 'Courier New', monospace; font-weight: 700;"><span id="tieOutDiffOutput">0.00</span></td>
                             </tr>
                             <tr>
-                                <td style="border: 1px solid #ccc; padding: 8px;">Input VAT (1400)</td>
+                                <td style="border: 1px solid #ccc; padding: 8px;">Input VAT account</td>
                                 <td style="border: 1px solid #ccc; padding: 8px; text-align: right; font-family: 'Courier New', monospace;"><span id="tieOutReportInput">0.00</span></td>
                                 <td style="border: 1px solid #ccc; padding: 8px; text-align: right; font-family: 'Courier New', monospace;"><span id="tieOutTbInput">0.00</span></td>
                                 <td style="border: 1px solid #ccc; padding: 8px; text-align: right; font-family: 'Courier New', monospace; font-weight: 700;"><span id="tieOutDiffInput">0.00</span></td>
@@ -2107,8 +2107,11 @@
                 } else if (type === 'expense' || code.startsWith('5') || code.startsWith('6')) {
                     totalExpenses += balance;
                 }
-                if (code === '1400') vatInput  = balance; // VAT Input (Claimable)
-                if (code === '2300') vatOutput = balance; // VAT Output (Payable)
+                // VAT accounts = the company's account roles (audit R9), sent as vat_role.
+                const vatRole = acc.vat_role !== undefined ? acc.vat_role
+                    : (code === '1400' ? 'input' : code === '2300' ? 'output' : null);
+                if (vatRole === 'input')  vatInput  = balance; // VAT Input (Claimable)
+                if (vatRole === 'output') vatOutput = balance; // VAT Output (Payable)
             });
 
             currentTbTotals = { totalIncome, totalExpenses, vatInput, vatOutput };

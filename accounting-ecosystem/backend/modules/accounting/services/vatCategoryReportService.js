@@ -1,4 +1,5 @@
 const { supabase } = require('../../../config/database');
+const { getVatAccountIds } = require('./accountRoles');
 
 /**
  * VAT Category Report Service
@@ -147,15 +148,18 @@ class VatCategoryReportService {
     const journalMap = {};
     for (const j of journals) journalMap[j.id] = j;
 
+    // VAT accounts = the company's account roles (audit R9), not codes 1400 / 2300.
+    const { inputId, outputId } = await getVatAccountIds(companyId);
     const items = [];
     for (const line of lines || []) {
-      const code = line.accounts ? line.accounts.code : null;
-      if (code !== '1400' && code !== '2300') continue;
+      const isOutput = outputId != null && line.account_id === outputId;
+      const isInput  = inputId  != null && line.account_id === inputId;
+      if (!isOutput && !isInput) continue;
 
       const j = journalMap[line.journal_id];
       if (!j) continue;
 
-      if (code === '2300') {
+      if (isOutput) {
         // Output VAT: credit increases the liability
         const vat = round2((parseFloat(line.credit) || 0) - (parseFloat(line.debit) || 0));
         if (Math.abs(vat) < 0.005) continue;

@@ -2,6 +2,7 @@ const express = require('express');
 const { supabase } = require('../../../config/database');
 const { authenticate, hasPermission } = require('../middleware/auth');
 const AuditLogger = require('../services/auditLogger');
+const { ROLES, ROLE_KEYS, getAccountRoles } = require('../services/accountRoles');
 
 const router = express.Router();
 
@@ -133,6 +134,74 @@ router.get('/templates/:id/accounts', authenticate, hasPermission('account.view'
  * GET /api/accounts/:id
  * Get a specific account
  */
+// ─── Account roles (audit R9, migration 190) ─────────────────────────────────
+// Which account in this company's chart is the debtors / creditors control and
+// the VAT input / output account. Every posting and VAT report resolves these
+// through services/accountRoles.js instead of the fixed codes 1100/2000/1400/2300.
+// Declared before '/:id' so '/roles' is not read as an account id.
+
+router.get('/roles', authenticate, hasPermission('account.view'), async (req, res) => {
+  try {
+    const companyId = req.user.companyId;
+    if (!companyId) return res.status(400).json({ error: 'No company context — please select a company and try again' });
+    const { roles, warnings } = await getAccountRoles(companyId);
+    res.json({
+      roles: ROLE_KEYS.map(key => ({
+        role: key, label: ROLES[key].label, expectedType: ROLES[key].type, standardCode: ROLES[key].code,
+        account: roles[key],
+      })),
+      warnings,
+    });
+  } catch (error) {
+    console.error('Error fetching account roles:', error);
+    res.status(500).json({ error: 'Failed to fetch account roles' });
+  }
+});
+
+router.put('/roles/:role', authenticate, hasPermission('account.edit'), async (req, res) => {
+  try {
+    const companyId = req.user.companyId;
+    const role = req.params.role;
+    if (!companyId) return res.status(400).json({ error: 'No company context — please select a company and try again' });
+    if (!ROLES[role]) return res.status(400).json({ error: `Unknown role. Use one of: ${ROLE_KEYS.join(', ')}` });
+
+    const before = (await getAccountRoles(companyId)).roles[role];
+    const accountId = req.body?.accountId === null || req.body?.accountId === '' ? null : parseInt(req.body?.accountId, 10);
+
+    if (accountId === null) {
+      // Clear the explicit choice → falls back to the standard code (if valid).
+      const { error } = await supabase.from('account_roles').delete().eq('company_id', companyId).eq('role', role);
+      if (error) throw error;
+    } else {
+      if (!Number.isInteger(accountId)) return res.status(400).json({ error: 'accountId must be an account id or null' });
+      const { data: acc, error: accErr } = await supabase.from('accounts')
+        .select('id, code, name, type, is_active').eq('id', accountId).eq('company_id', companyId).maybeSingle();
+      if (accErr) throw accErr;
+      if (!acc) return res.status(404).json({ error: 'Account not found in this company' });
+      if (acc.is_active === false) return res.status(422).json({ error: 'That account is inactive' });
+      if (acc.type !== ROLES[role].type) {
+        return res.status(422).json({ error: `${ROLES[role].label} must be a(n) ${ROLES[role].type} account — ${acc.code} "${acc.name}" is ${acc.type}.` });
+      }
+      const { error } = await supabase.from('account_roles').upsert({
+        company_id: companyId, role, account_id: accountId,
+        set_by_user_id: req.user.userId || req.user.id || null, updated_at: new Date().toISOString(),
+      }, { onConflict: 'company_id,role' });
+      if (error) throw error;
+    }
+
+    const after = (await getAccountRoles(companyId)).roles[role];
+    await AuditLogger.logUserAction(
+      req, 'UPDATE', 'ACCOUNT_ROLE', after ? after.id : (before ? before.id : null),
+      { role, account: before }, { role, account: after },
+      `Account role ${role} changed`
+    );
+    res.json({ role, account: after });
+  } catch (error) {
+    console.error('Error setting account role:', error);
+    res.status(500).json({ error: error.message || 'Failed to set account role' });
+  }
+});
+
 router.get('/:id', authenticate, hasPermission('account.view'), async (req, res) => {
   try {
     const { data, error } = await supabase

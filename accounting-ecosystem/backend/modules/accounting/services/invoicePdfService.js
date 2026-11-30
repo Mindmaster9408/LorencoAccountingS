@@ -298,7 +298,7 @@ function generateStatementPdf({ customer, company, periodStart, periodEnd, openi
       (movements || []).forEach((m, i) => {
         y = drawTableRow(doc, L, y, cols, [
           fmtDate(m.date),
-          m.type === 'invoice' ? 'Invoice' : 'Payment',
+          m.type === 'invoice' ? 'Invoice' : m.type === 'credit_note' ? 'Credit Note' : 'Payment',
           m.reference || '',
           fmtMoney(m.amount),
           fmtMoney(m.runningBalance),

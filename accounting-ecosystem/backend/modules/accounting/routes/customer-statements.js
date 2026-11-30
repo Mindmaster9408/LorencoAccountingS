@@ -14,6 +14,7 @@
 const express = require('express');
 const router  = express.Router();
 const { supabase } = require('../../../config/database');
+const { buildPartyStatement } = require('../services/partyStatement');
 const AuditLogger = require('../services/auditLogger');
 const { authenticate, hasPermission } = require('../middleware/auth');
 const { generateStatementPdf } = require('../services/invoicePdfService');
@@ -22,62 +23,15 @@ const { sendEmail } = require('../../../shared/services/email');
 function userId(req) { return req.user?.userId || req.user?.id || null; }
 
 /**
- * Builds { customer, openingBalance, movements, closingBalance } for a
- * customer over [periodStart, periodEnd]. Movements are invoices (positive,
- * increase balance) and payments (negative, decrease balance), sorted by
- * date. Reversed payments are excluded — a reversed payment never happened
- * as far as the customer's balance is concerned.
+ * Builds { customer, openingBalance, movements, closingBalance } over
+ * [periodStart, periodEnd]. The arithmetic lives in services/partyStatement.js
+ * (shared by customer + supplier statements; audit R8 2026-11-30: posted credit notes now reduce the balance).
  */
 async function buildStatement(companyId, customerId, periodStart, periodEnd) {
-  const { data: customer, error: custErr } = await supabase
-    .from('customers')
-    .select('id, name, email, vat_number')
-    .eq('id', customerId)
-    .eq('company_id', companyId)
-    .maybeSingle();
-  if (custErr) throw new Error(custErr.message);
-  if (!customer) return null;
-
-  const { data: invoices, error: invErr } = await supabase
-    .from('customer_invoices')
-    .select('id, invoice_number, date, total_amount, status')
-    .eq('company_id', companyId)
-    .eq('customer_id', customerId)
-    .not('status', 'in', '("draft","void","cancelled")');
-  if (invErr) throw new Error(invErr.message);
-
-  const { data: payments, error: payErr } = await supabase
-    .from('customer_payments')
-    .select('id, payment_date, amount, reference, is_reversed')
-    .eq('company_id', companyId)
-    .eq('customer_id', customerId)
-    .neq('is_reversed', true);
-  if (payErr) throw new Error(payErr.message);
-
-  const before = (dateStr) => dateStr < periodStart;
-  const inRange = (dateStr) => dateStr >= periodStart && dateStr <= periodEnd;
-
-  let openingBalance = 0;
-  for (const inv of (invoices || [])) if (before(inv.date)) openingBalance += parseFloat(inv.total_amount) || 0;
-  for (const p of (payments || [])) if (before(p.payment_date)) openingBalance -= parseFloat(p.amount) || 0;
-  openingBalance = Math.round(openingBalance * 100) / 100;
-
-  const events = [];
-  for (const inv of (invoices || [])) {
-    if (inRange(inv.date)) events.push({ date: inv.date, type: 'invoice', reference: inv.invoice_number, amount: parseFloat(inv.total_amount) || 0 });
-  }
-  for (const p of (payments || [])) {
-    if (inRange(p.payment_date)) events.push({ date: p.payment_date, type: 'payment', reference: p.reference || `Payment #${p.id}`, amount: -(parseFloat(p.amount) || 0) });
-  }
-  events.sort((a, b) => a.date.localeCompare(b.date));
-
-  let running = openingBalance;
-  const movements = events.map(e => {
-    running = Math.round((running + e.amount) * 100) / 100;
-    return { ...e, runningBalance: running };
-  });
-
-  return { customer, openingBalance, movements, closingBalance: movements.length ? movements[movements.length - 1].runningBalance : openingBalance };
+  const result = await buildPartyStatement('customer', companyId, customerId, periodStart, periodEnd);
+  if (!result) return null;
+  const { party, ...rest } = result;
+  return { customer: party, ...rest };
 }
 
 router.get('/:customerId/statement', authenticate, hasPermission('ar.invoice.view'), async (req, res) => {

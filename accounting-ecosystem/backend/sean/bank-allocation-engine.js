@@ -35,6 +35,7 @@
 'use strict';
 
 const { normalizeBankDescription } = require('../modules/accounting/services/bankDescriptionNormalizer');
+const { decideRoles } = require('../modules/accounting/services/accountRoles');
 
 // Rows at or above this are prefilled on the bank page; lower ones are only
 // shown in the AI panel. Exported so the page and the tests agree.
@@ -52,7 +53,10 @@ const AUTO_MAX_AMOUNT = 5000;
 
 const HISTORY_LIMIT = 5000;           // most recent posted lines considered
 const HISTORY_PAGE  = 1000;           // PostgREST max rows per request
-const BLOCKED_CODES = new Set(['1100', '2000']); // AR / AP control — Record Payment only
+// AR / AP control accounts — Record Payment only, never a bank allocation.
+// Callers pass the company's control-account ids (account roles, audit R9);
+// the standard codes are only the fallback when no ids are given.
+const BLOCKED_CODES = new Set(['1100', '2000']);
 const LEARNABLE_TYPES = new Set([null, undefined, '', 'account', 'single', 'vat']);
 
 const MONTH_RE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\b/g;
@@ -253,8 +257,11 @@ function suggestFromGlobal(txn, patterns, accounts, normalizeForGlobal) {
  *   globalPatterns, normalizeForGlobal — optional approved cross-client patterns
  * @returns {Object<string, object|null>} suggestion per transaction id
  */
-function suggestAll({ transactions, history, accounts, vatSettings = [], globalPatterns = [], normalizeForGlobal = merchantKey }) {
-  const usable = (accounts || []).filter(a => a.is_active !== false && a.is_postable !== false && !BLOCKED_CODES.has(a.code));
+function suggestAll({ transactions, history, accounts, vatSettings = [], globalPatterns = [], normalizeForGlobal = merchantKey, blockedAccountIds = null }) {
+  const blocked = Array.isArray(blockedAccountIds)
+    ? (a) => blockedAccountIds.includes(a.id)
+    : (a) => BLOCKED_CODES.has(a.code);
+  const usable = (accounts || []).filter(a => a.is_active !== false && a.is_postable !== false && !blocked(a));
   const byId = new Map(usable.map(a => [a.id, a]));
   const vatById = new Map((vatSettings || []).map(v => [v.id, v]));
   const index = buildHistoryIndex(history);
@@ -356,8 +363,15 @@ async function suggestForTransactions(supabase, companyId, transactionIds, { get
     try { globalPatterns = await getApprovedGlobalPatterns(); } catch (_) { globalPatterns = []; }
   }
 
+  // AR / AP control = the company's account roles (audit R9), read through the
+  // same injected client. No roles table yet / read error → standard codes.
+  const { data: roleRows, error: rErr } = await supabase
+    .from('account_roles').select('role, account_id').eq('company_id', companyId);
+  const { roles } = decideRoles(rErr ? [] : (roleRows || []), accounts || []);
+  const blockedAccountIds = [roles.ar_control, roles.ap_control].filter(Boolean).map(r => r.id);
+
   return suggestAll({ transactions, history, accounts: accounts || [], vatSettings: activeVat,
-    globalPatterns, normalizeForGlobal: normalizeForGlobal || merchantKey });
+    globalPatterns, normalizeForGlobal: normalizeForGlobal || merchantKey, blockedAccountIds });
 }
 
 module.exports = {

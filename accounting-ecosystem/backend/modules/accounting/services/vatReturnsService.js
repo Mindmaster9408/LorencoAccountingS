@@ -39,6 +39,7 @@ const db = require('../config/database');
 const vatDetailReportService = require('./vatDetailReportService');
 const vatReconService = require('./vatReconciliationService');
 const { PERIOD_JOURNAL_FILTER } = require('./vatReportService');
+const { getVatAccountIds } = require('./accountRoles');
 
 function round2(v) {
   return Math.round((Number(v) || 0) * 100) / 100;
@@ -117,7 +118,7 @@ function ledgerFieldsFromDetail(report) {
   f.field_2 = t.output_no_vat.exclusive;        // zero-rated AND exempt — the ledger can't tell them apart
   for (const r of report.rows) {
     if (r.section === 'vat_adjustment') {
-      if (String(r.account).includes('2300')) f.field_12 = round2(f.field_12 + r.vat);
+      if (r.vatSide ? r.vatSide === 'output' : String(r.account).includes('2300')) f.field_12 = round2(f.field_12 + r.vat);
       else f.field_18 = round2(f.field_18 + r.vat);
     } else if (r.section === 'input_standard') {
       if (r.capital) f.field_14 = round2(f.field_14 + r.vat);
@@ -469,11 +470,12 @@ class VatReturnsService {
    * date — the usual reason Leo no longer agrees with what was filed.
    */
   async _causes(companyId, period, filedDate) {
+    const { inputId, outputId } = await getVatAccountIds(companyId); // audit R9: roles, not codes
     const { rows } = await db.query(
       `SELECT j.id, j.date::text AS date, j.reference, j.description, j.posted_at,
               j.reversal_of_journal_id, j.is_out_of_period,
-              ROUND(SUM(CASE WHEN a.code = '2300' THEN jl.credit - jl.debit ELSE 0 END), 2)::float AS output_vat,
-              ROUND(SUM(CASE WHEN a.code = '1400' THEN jl.debit - jl.credit ELSE 0 END), 2)::float AS input_vat
+              ROUND(SUM(CASE WHEN jl.account_id = $7 THEN jl.credit - jl.debit ELSE 0 END), 2)::float AS output_vat,
+              ROUND(SUM(CASE WHEN jl.account_id = $6 THEN jl.debit - jl.credit ELSE 0 END), 2)::float AS input_vat
          FROM journals j
          JOIN journal_lines jl ON jl.journal_id = j.id
          JOIN accounts a       ON a.id = jl.account_id
@@ -482,11 +484,11 @@ class VatReturnsService {
           AND ${PERIOD_JOURNAL_FILTER}
           AND j.posted_at >= $5::date
         GROUP BY j.id
-       HAVING SUM(CASE WHEN a.code IN ('1400', '2300') THEN ABS(jl.debit) + ABS(jl.credit) ELSE 0 END) > 0
+       HAVING SUM(CASE WHEN jl.account_id IN ($6, $7) THEN ABS(jl.debit) + ABS(jl.credit) ELSE 0 END) > 0
           OR  SUM(CASE WHEN a.type = 'income' THEN ABS(jl.debit) + ABS(jl.credit) ELSE 0 END) > 0
         ORDER BY j.posted_at, j.id
         LIMIT 500`,
-      [companyId, period.from_date, period.to_date, period.id, filedDate]);
+      [companyId, period.from_date, period.to_date, period.id, filedDate, inputId || -1, outputId || -1]);
     return rows;
   }
 

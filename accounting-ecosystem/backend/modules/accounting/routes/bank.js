@@ -1,5 +1,6 @@
 const express = require('express');
 const { supabase } = require('../../../config/database');
+const { getRoleAccount, missingRoleMessage } = require('../services/accountRoles'); // audit R9
 const { authenticate, hasPermission } = require('../middleware/auth');
 const JournalService = require('../services/journalService');
 const AuditLogger = require('../services/auditLogger');
@@ -1267,21 +1268,6 @@ router.patch('/transactions/:id/flip', authenticate, hasPermission('bank.manage'
 });
 
 /**
- * Resolve VAT Input (1400) or VAT Output (2300) account for a company.
- * Returns the account row or null if not found.
- */
-async function findVatAccount(companyId, code) {
-  const { data } = await supabase
-    .from('accounts')
-    .select('id, code, name')
-    .eq('company_id', companyId)
-    .eq('code', code)
-    .eq('is_active', true)
-    .maybeSingle();
-  return data || null;
-}
-
-/**
  * Post-posting safety guard — re-reads the journal and its lines fresh from the
  * database and verifies that every integrity condition is met before the bank
  * transaction is allowed to move to 'matched'.
@@ -1686,12 +1672,13 @@ async function allocateBankTransaction(req, bankTransactionId, body) {
     }
 
     // Pre-cache the VAT account once — isMoneyIn is constant per transaction so
-    // the required VAT account code (1400 input / 2300 output) never changes
-    // across lines. Avoids N sequential DB queries for N VAT-bearing lines.
+    // the required VAT account (output on money in, input on money out) never
+    // changes across lines. It is the company's account role (audit R9), not a
+    // fixed code. Avoids N sequential DB queries for N VAT-bearing lines.
     let cachedVatAccount = null;
     if (vatSettingIds.length > 0) {
-      const vatCode = isMoneyIn ? '2300' : '1400';
-      cachedVatAccount = await findVatAccount(req.user.companyId, vatCode);
+      const vatRole = isMoneyIn ? 'vat_output' : 'vat_input';
+      cachedVatAccount = await getRoleAccount(req.user.companyId, vatRole);
 
       // VAT-bearing allocations must hard-block if the VAT control account is missing.
       // This prevents silent gross fallback postings that break VAT compliance.
@@ -1712,14 +1699,14 @@ async function allocateBankTransaction(req, bankTransactionId, body) {
         if (isMoneyIn) {
           return _result(422, {
             success: false,
-            error: 'VAT Output account (code 2300) not found. Please provision the base chart of accounts before posting VAT-bearing bank allocations.',
+            error: missingRoleMessage('vat_output'),
             errorCode: 'MISSING_VAT_OUTPUT_ACCOUNT',
           });
         }
 
         return _result(422, {
           success: false,
-          error: 'VAT Input account (code 1400) not found. Please provision the base chart of accounts before posting VAT-bearing bank allocations.',
+          error: missingRoleMessage('vat_input'),
           errorCode: 'MISSING_VAT_INPUT_ACCOUNT',
         });
       }

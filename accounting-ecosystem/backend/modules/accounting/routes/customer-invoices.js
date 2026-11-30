@@ -18,6 +18,7 @@
 const express = require('express');
 const router  = express.Router();
 const { supabase } = require('../../../config/database');
+const { roleAccountId, missingRoleMessage } = require('../services/accountRoles'); // audit R9: account roles, no hard-coded codes
 const db = require('../config/database');
 const JournalService = require('../services/journalService');
 const AuditLogger = require('../services/auditLogger');
@@ -25,7 +26,7 @@ const { authenticate, hasPermission } = require('../middleware/auth');
 const { generateAgingPdf, generateAnalysisPdf } = require('../services/reportPdfService');
 
 const {
-  calcLineVAT, findAccountByCode, userId,
+  calcLineVAT, userId,
   validateCustomerId, validateLineAccountIds, resolveCustomerId,
   attachCustomerNames,
   postCustomerInvoice, emailCustomerInvoice, buildInvoicePdf,
@@ -1002,10 +1003,10 @@ router.post('/payments', authenticate, hasPermission('ar.payment.record'), async
     }
 
     // ── Step 1: Validate AR account exists ──────────────────────────────────
-    const arAccountId = await findAccountByCode(companyId, '1100');
+    const arAccountId = await roleAccountId(companyId, 'ar_control');
     if (!arAccountId) {
       return res.status(422).json({
-        error: 'Accounts Receivable account (code 1100) not found. Please provision the base chart of accounts before recording customer payments.'
+        error: missingRoleMessage('ar_control')
       });
     }
 
@@ -1702,10 +1703,44 @@ async function computeAgedDebtors(companyId, asAt, customerIdFilter, includeZero
     if (error) throw new Error(error.message);
     const invoices = await attachCustomerNames(companyId, rawInvoices || []);
 
+    // Audit R8 (2026-11-30): posted credit notes reduce what the customer owes.
+    // A credit note linked to an invoice reduces that invoice (never below 0);
+    // the rest — unlinked notes, or the excess over the invoice — is an
+    // unapplied credit shown as a negative amount in the customer's "current"
+    // bucket. Same documents as the customer statement (services/partyStatement.js).
+    let cnQ = supabase
+      .from('customer_credit_notes')
+      .select('id, customer_id, customer_name, source_invoice_id, total_inc_vat')
+      .eq('company_id', companyId)
+      .eq('status', 'posted');
+    if (customerIdFilter) cnQ = cnQ.eq('customer_id', customerIdFilter);
+    const { data: creditNotes, error: cnErr } = await cnQ;
+    if (cnErr) throw new Error(cnErr.message);
+
+    const round2 = (n) => Math.round(n * 100) / 100;
+    const outstandingById = new Map(invoices.map(inv => [
+      inv.id, round2(parseFloat(inv.total_amount) - parseFloat(inv.amount_paid || 0)),
+    ]));
+    const unappliedByCustomer = new Map(); // customer_id → { amount, name }
+    for (const cn of (creditNotes || [])) {
+      let credit = round2(parseFloat(cn.total_inc_vat) || 0);
+      if (cn.source_invoice_id && outstandingById.has(cn.source_invoice_id)) {
+        const owed = outstandingById.get(cn.source_invoice_id);
+        const applied = Math.max(0, Math.min(owed, credit));
+        outstandingById.set(cn.source_invoice_id, round2(owed - applied));
+        credit = round2(credit - applied);
+      }
+      if (credit > 0.005 && cn.customer_id) {
+        const u = unappliedByCustomer.get(cn.customer_id) || { amount: 0, name: cn.customer_name };
+        u.amount = round2(u.amount + credit);
+        unappliedByCustomer.set(cn.customer_id, u);
+      }
+    }
+
     const byCustomer = {};
 
     for (const inv of invoices) {
-      const outstanding = Math.round((parseFloat(inv.total_amount) - parseFloat(inv.amount_paid || 0)) * 100) / 100;
+      const outstanding = outstandingById.get(inv.id);
       if (!includeZero && outstanding <= 0.005) continue;
 
       // Every invoice resolves to a real customer_id (resolveCustomerId at
@@ -1747,6 +1782,23 @@ async function computeAgedDebtors(companyId, asAt, customerIdFilter, includeZero
         else if (daysOverdue <= 90) entry.days90     = Math.round((entry.days90     + outstanding) * 100) / 100;
         else                        entry.days90plus = Math.round((entry.days90plus + outstanding) * 100) / 100;
       }
+    }
+
+    // Unapplied credits: negative in "current" (a customer with only a credit
+    // still appears, showing a credit balance).
+    for (const [customerId, u] of unappliedByCustomer) {
+      const groupKey = `id:${customerId}`;
+      if (!byCustomer[groupKey]) {
+        byCustomer[groupKey] = {
+          customerId, customerName: u.name,
+          current: 0, days30: 0, days60: 0, days90: 0, days90plus: 0,
+          total: 0, invoiceCount: 0, noDueDateCount: 0,
+        };
+      }
+      const entry = byCustomer[groupKey];
+      entry.unappliedCredit = u.amount;
+      entry.current = round2(entry.current - u.amount);
+      entry.total   = round2(entry.total - u.amount);
     }
 
     const customers = Object.values(byCustomer).sort((a, b) =>

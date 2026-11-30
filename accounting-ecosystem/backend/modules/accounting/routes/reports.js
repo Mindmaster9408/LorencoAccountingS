@@ -3,6 +3,7 @@ const { supabase } = require('../../../config/database');
 const db = require('../config/database'); // direct pg Pool — avoids .in() URL-length limits
 const { authenticate, hasPermission } = require('../middleware/auth');
 const { getBadge } = require('../services/reportTruthBadge');
+const { getRoleAccount } = require('../services/accountRoles'); // audit R9
 const {
   classifyAccountBalance,
   buildProfitLossTotals,
@@ -1308,14 +1309,10 @@ router.get('/control-account-reconciliation', authenticate, hasPermission('repor
 async function buildARReconciliation(companyId, asAt) {
   const warnings = [];
 
-  // 1. Lookup control account 1100
-  const acctRes = await db.query(
-    `SELECT id, code, name FROM accounts WHERE company_id = $1 AND code = '1100' LIMIT 1`,
-    [companyId]
-  );
-  const acct = acctRes.rows[0] || null;
+  // 1. AR control account — the company's account role (audit R9), not a fixed code
+  const acct = await getRoleAccount(companyId, 'ar_control');
   if (!acct) {
-    warnings.push('AR control account (code 1100) not found in Chart of Accounts. GL balance cannot be calculated.');
+    warnings.push('AR control account is not set (no account role and no asset account 1100). Choose it under Chart of Accounts → Account roles. GL balance cannot be calculated.');
   }
 
   // 2. GL balance: debit − credit (positive = receivable, asset normal balance)
@@ -1350,7 +1347,7 @@ async function buildARReconciliation(companyId, asAt) {
     const manualCount = parseInt(manualRes.rows[0].cnt || 0);
     if (manualCount > 0) {
       warnings.push(
-        `${manualCount} manual journal(s) post directly to AR control account 1100 and are not linked to customer invoices or payments. ` +
+        `${manualCount} manual journal(s) post directly to AR control account ${acct.code} and are not linked to customer invoices or payments. ` +
         `These may cause a GL vs sub-ledger difference.`
       );
     }
@@ -1366,7 +1363,18 @@ async function buildARReconciliation(companyId, asAt) {
        AND (total_amount - amount_paid) > 0.005`,
     [companyId, asAt]
   );
-  const subledgerBalance = Math.round(parseFloat(slRes.rows[0].subledger_balance || 0) * 100) / 100;
+  // Audit R8 (2026-11-30): posted credit notes reduce the sub-ledger, exactly as
+  // they reduce the AR control account in the GL (DR revenue/VAT, CR AR).
+  const cnRes = await db.query(
+    `SELECT customer_id, COALESCE(SUM(total_inc_vat), 0) AS credit
+       FROM customer_credit_notes
+      WHERE company_id = $1 AND status = 'posted' AND credit_note_date <= $2
+      GROUP BY customer_id`,
+    [companyId, asAt]
+  );
+  const creditByCustomer = new Map(cnRes.rows.map(r => [r.customer_id == null ? null : parseInt(r.customer_id), parseFloat(r.credit || 0)]));
+  const creditTotal = [...creditByCustomer.values()].reduce((a, b) => a + b, 0);
+  const subledgerBalance = Math.round((parseFloat(slRes.rows[0].subledger_balance || 0) - creditTotal) * 100) / 100;
   const invoiceCount     = parseInt(slRes.rows[0].invoice_count || 0);
 
   // 4. Warning: invoices posted (sent/part_paid) but journal_id missing
@@ -1413,19 +1421,30 @@ async function buildARReconciliation(companyId, asAt) {
      ORDER BY outstanding DESC`,
     [companyId, asAt]
   );
-  const details = detailRes.rows.map(r => ({
-    customerName: r.customer_name,
-    customerId:   r.customer_id ? parseInt(r.customer_id) : null,
-    invoiceCount: parseInt(r.invoice_count),
-    outstanding:  Math.round(parseFloat(r.outstanding || 0) * 100) / 100,
-  }));
+  const details = detailRes.rows.map(r => {
+    const customerId = r.customer_id ? parseInt(r.customer_id) : null;
+    const credit = creditByCustomer.get(customerId) || 0;
+    creditByCustomer.delete(customerId);
+    return {
+      customerName: r.customer_name,
+      customerId,
+      invoiceCount: parseInt(r.invoice_count),
+      creditNotes:  Math.round(credit * 100) / 100,
+      outstanding:  Math.round((parseFloat(r.outstanding || 0) - credit) * 100) / 100,
+    };
+  });
+  // Customers with credit notes but no open invoice show a credit balance.
+  for (const [customerId, credit] of creditByCustomer) {
+    details.push({ customerName: customerId ? `Customer #${customerId}` : 'Credit notes without a customer',
+      customerId, invoiceCount: 0, creditNotes: Math.round(credit * 100) / 100, outstanding: Math.round(-credit * 100) / 100 });
+  }
 
   const difference   = Math.round((glBalance - subledgerBalance) * 100) / 100;
   const isReconciled = Math.abs(difference) < 0.01;
 
   return {
-    controlAccountCode: '1100',
-    controlAccountName: acct ? acct.name : 'Accounts Receivable (account not found)',
+    controlAccountCode: acct ? acct.code : null,
+    controlAccountName: acct ? acct.name : 'Accounts Receivable (account role not set)',
     glBalance,
     subledgerBalance,
     difference,
@@ -1441,14 +1460,10 @@ async function buildARReconciliation(companyId, asAt) {
 async function buildAPReconciliation(companyId, asAt) {
   const warnings = [];
 
-  // 1. Lookup control account 2000
-  const acctRes = await db.query(
-    `SELECT id, code, name FROM accounts WHERE company_id = $1 AND code = '2000' LIMIT 1`,
-    [companyId]
-  );
-  const acct = acctRes.rows[0] || null;
+  // 1. AP control account — the company's account role (audit R9), not a fixed code
+  const acct = await getRoleAccount(companyId, 'ap_control');
   if (!acct) {
-    warnings.push('AP control account (code 2000) not found in Chart of Accounts. GL balance cannot be calculated.');
+    warnings.push('AP control account is not set (no account role and no liability account 2000). Choose it under Chart of Accounts → Account roles. GL balance cannot be calculated.');
   }
 
   // 2. GL balance: credit − debit (positive = payable, liability normal balance)
@@ -1483,7 +1498,7 @@ async function buildAPReconciliation(companyId, asAt) {
     const manualCount = parseInt(manualRes.rows[0].cnt || 0);
     if (manualCount > 0) {
       warnings.push(
-        `${manualCount} manual journal(s) post directly to AP control account 2000 and are not linked to supplier invoices or payments. ` +
+        `${manualCount} manual journal(s) post directly to AP control account ${acct.code} and are not linked to supplier invoices or payments. ` +
         `These may cause a GL vs sub-ledger difference.`
       );
     }
@@ -1495,7 +1510,7 @@ async function buildAPReconciliation(companyId, asAt) {
      FROM supplier_invoices
      WHERE company_id = $1
        AND date <= $2
-       AND status NOT IN ('draft', 'cancelled')
+       AND status NOT IN ('draft', 'cancelled', 'void')
        AND (total_amount - amount_paid) > 0.005`,
     [companyId, asAt]
   );
@@ -1540,7 +1555,7 @@ async function buildAPReconciliation(companyId, asAt) {
      LEFT JOIN suppliers s ON s.id = si.supplier_id AND s.company_id = si.company_id
      WHERE si.company_id = $1
        AND si.date <= $2
-       AND si.status NOT IN ('draft', 'cancelled')
+       AND si.status NOT IN ('draft', 'cancelled', 'void')
        AND (si.total_amount - si.amount_paid) > 0.005
      GROUP BY si.supplier_id
      ORDER BY outstanding DESC`,
@@ -1557,8 +1572,8 @@ async function buildAPReconciliation(companyId, asAt) {
   const isReconciled = Math.abs(difference) < 0.01;
 
   return {
-    controlAccountCode: '2000',
-    controlAccountName: acct ? acct.name : 'Accounts Payable (account not found)',
+    controlAccountCode: acct ? acct.code : null,
+    controlAccountName: acct ? acct.name : 'Accounts Payable (account role not set)',
     glBalance,
     subledgerBalance,
     difference,

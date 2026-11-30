@@ -1,5 +1,6 @@
 const { supabase } = require('../../../config/database');
 const { generatePeriods, derivePeriodForDate } = require('./vatPeriodUtils');
+const { getVatAccountIds } = require('./accountRoles');
 const { getDefaultVatFrequency } = require('../../../shared/services/jurisdiction');
 
 /**
@@ -634,6 +635,10 @@ class VATReconciliationService {
             }
         }
 
+        // vat_role marks the company's VAT input / output accounts (account roles,
+        // audit R9) so the VAT page ties out without assuming codes 1400 / 2300.
+        const { inputId, outputId } = await getVatAccountIds(companyId);
+
         // Return accounts with non-zero balances (equivalent to HAVING != 0)
         return accounts
             .filter(a => Math.abs(lineMap[a.id] || 0) >= 0.001)
@@ -643,6 +648,7 @@ class VATReconciliationService {
                 account_name: a.name,
                 account_type: a.type,
                 amount:       lineMap[a.id] || 0,
+                vat_role:     a.id === inputId ? 'input' : a.id === outputId ? 'output' : null,
             }));
     }
 

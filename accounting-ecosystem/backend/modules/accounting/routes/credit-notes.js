@@ -34,6 +34,7 @@
 const express        = require('express');
 const router         = express.Router();
 const { supabase } = require('../../../config/database');
+const { roleAccountId, missingRoleMessage } = require('../services/accountRoles'); // audit R9: account roles, no hard-coded codes
 const db           = require('../config/database'); // accounting pg pool (has getClient)
 const JournalService = require('../services/journalService');
 const AuditLogger    = require('../services/auditLogger');
@@ -65,18 +66,6 @@ function calcLineVAT(quantity, unitPrice, vatRate, vatInclusive) {
   return { subtotalExVat, vatAmount, totalIncVat };
 }
 
-async function findAccountByCode(companyId, code) {
-  try {
-    const { data } = await supabase
-      .from('accounts')
-      .select('id')
-      .eq('company_id', companyId)
-      .eq('code', code)
-      .eq('is_active', true)
-      .maybeSingle();
-    return data?.id || null;
-  } catch (_) { return null; }
-}
 
 async function validateCustomerId(companyId, customerId) {
   if (!customerId) return null;
@@ -712,9 +701,9 @@ router.post('/:id/post', authenticate, hasPermission('ar.credit_note.post'), asy
   if (linesErr) return res.status(500).json({ error: linesErr.message });
 
   // Resolve AR account (required)
-  const arAccountId = await findAccountByCode(companyId, '1100');
+  const arAccountId = await roleAccountId(companyId, 'ar_control');
   if (!arAccountId) {
-    return res.status(422).json({ error: 'Accounts Receivable account (code 1100) not found. Please provision a base chart of accounts first.' });
+    return res.status(422).json({ error: missingRoleMessage('ar_control') });
   }
 
   const glLines = [];
@@ -734,9 +723,9 @@ router.post('/:id/post', authenticate, hasPermission('ar.credit_note.post'), asy
   // DR VAT Output (reduces VAT liability)
   const totalVat = parseFloat(cn.vat_amount) || 0;
   if (totalVat > 0) {
-    const vatOutputId = await findAccountByCode(companyId, '2300');
+    const vatOutputId = await roleAccountId(companyId, 'vat_output');
     if (!vatOutputId) {
-      return res.status(422).json({ error: 'VAT Output account (code 2300) not found. Please provision the base chart of accounts before posting VAT-bearing credit notes.' });
+      return res.status(422).json({ error: missingRoleMessage('vat_output') });
     }
     glLines.push({
       accountId:   vatOutputId,

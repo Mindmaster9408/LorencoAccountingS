@@ -16,6 +16,7 @@ const multer  = require('multer');
 const path    = require('path');
 const router  = express.Router();
 const { supabase }       = require('../../../config/database');
+const { getRoleAccount, missingRoleMessage } = require('../services/accountRoles'); // audit R9: account roles, no hard-coded codes
 const db                 = require('../config/database');
 const JournalService     = require('../services/journalService');
 const InvoiceOcrService  = require('../../../sean/invoice-ocr-service');
@@ -37,24 +38,6 @@ const invoiceUpload = multer({
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-/**
- * Resolve an account by code within a company's chart of accounts.
- * Returns the full account row or null (never throws) so callers can skip GL gracefully.
- */
-async function findAccountByCode(companyId, code) {
-  try {
-    const { data } = await supabase
-      .from('accounts')
-      .select('id,code,name')
-      .eq('company_id', companyId)
-      .eq('code', code)
-      .eq('is_active', true)
-      .maybeSingle();
-    return data || null;
-  } catch (_) {
-    return null;
-  }
-}
 
 /**
  * Company-link "they paid" note (2026-08-21).
@@ -176,6 +159,7 @@ router.get('/stats', authenticate, hasPermission('ap.invoice.view'), async (req,
         .select('total_amount, amount_paid, due_date, status')
         .eq('company_id', companyId)
         .neq('status', 'cancelled')
+        .neq('status', 'void')      // audit R8: a voided invoice is not owed (amounts are kept on void)
         .neq('status', 'draft'),
       supabase
         .from('supplier_payments')
@@ -246,6 +230,7 @@ router.get('/', authenticate, hasPermission('ap.invoice.view'), async (req, res)
       .eq('company_id', companyId)
       .neq('status', 'paid')
       .neq('status', 'cancelled')
+      .neq('status', 'void')      // audit R8: a voided invoice is not owed (amounts are kept on void)
       .neq('status', 'draft');
     if (balErr) throw new Error(balErr.message);
 
@@ -462,18 +447,18 @@ router.post('/invoices', authenticate, hasPermission('ap.invoice.create'), async
     // If the required accounts are absent the invoice must not be created —
     // a live invoice with journal_id=null is a silent balance sheet gap.
     if (totals.totalIncVat > 0) {
-      const apCheck = await findAccountByCode(companyId, '2000');
+      const apCheck = await getRoleAccount(companyId, 'ap_control');
       if (!apCheck) {
         return res.status(422).json({
-          error: 'Accounts Payable account (code 2000) not found. Please provision the base chart of accounts before creating supplier invoices.'
+          error: missingRoleMessage('ap_control')
         });
       }
     }
     if (totals.vatAmount > 0) {
-      const vatCheck = await findAccountByCode(companyId, '1400');
+      const vatCheck = await getRoleAccount(companyId, 'vat_input');
       if (!vatCheck) {
         return res.status(422).json({
-          error: 'VAT Input account (code 1400) not found. Please provision the base chart of accounts before creating VAT-bearing supplier invoices.'
+          error: missingRoleMessage('vat_input')
         });
       }
     }
@@ -557,7 +542,7 @@ router.post('/invoices', authenticate, hasPermission('ap.invoice.create'), async
     // ── GL Posting (AP) ───────────────────────────────────────────────────
     // Attempt to post journal atomically with the invoice.
     // Skip gracefully if required accounts are absent from the company's COA.
-    const apAccount = await findAccountByCode(companyId, '2000');
+    const apAccount = await getRoleAccount(companyId, 'ap_control');
     if (apAccount) {
       const glLines = [];
 
@@ -575,7 +560,7 @@ router.post('/invoices', authenticate, hasPermission('ap.invoice.create'), async
 
       // DR VAT Input (code 1400) for total VAT if applicable
       if (totals.vatAmount > 0) {
-        const vatInputAccount = await findAccountByCode(companyId, '1400');
+        const vatInputAccount = await getRoleAccount(companyId, 'vat_input');
         if (vatInputAccount) {
           glLines.push({
             accountId:   vatInputAccount.id,
@@ -910,10 +895,10 @@ router.put('/invoices/:id', authenticate, hasPermission('ap.invoice.edit'), asyn
       const supplierName = supRow?.name || 'Supplier';
 
       // AP account is mandatory for GL correction
-      const apAccount = await findAccountByCode(companyId, '2000');
+      const apAccount = await getRoleAccount(companyId, 'ap_control');
       if (!apAccount) {
         return res.status(400).json({
-          error: 'GL correction cannot proceed: Accounts Payable account (code 2000) was not found in this company\'s chart of accounts. Please create the AP account before editing this invoice.',
+          error: 'GL correction cannot proceed: ' + missingRoleMessage('ap_control'),
         });
       }
 
@@ -930,7 +915,7 @@ router.put('/invoices/:id', authenticate, hasPermission('ap.invoice.edit'), asyn
         }
       }
       if (newTotals.vatAmount > 0) {
-        const vatInputAccount = await findAccountByCode(companyId, '1400');
+        const vatInputAccount = await getRoleAccount(companyId, 'vat_input');
         if (vatInputAccount) {
           newGlLines.push({
             accountId:   vatInputAccount.id,
@@ -2052,10 +2037,10 @@ router.post('/payments', authenticate, hasPermission('ap.payment.record'), async
     if (!supRow) return res.status(400).json({ error: 'Supplier not found for this company' });
 
     // ── Step 2: Validate AP account exists ───────────────────────────────────
-    const apAccount = await findAccountByCode(companyId, '2000');
+    const apAccount = await getRoleAccount(companyId, 'ap_control');
     if (!apAccount) {
       return res.status(422).json({
-        error: 'Accounts Payable account (code 2000) not found. Please provision the base chart of accounts before recording supplier payments.'
+        error: missingRoleMessage('ap_control')
       });
     }
 
@@ -2445,6 +2430,7 @@ async function computeAgedCreditors(companyId) {
       .eq('company_id', companyId)
       .neq('status', 'paid')
       .neq('status', 'cancelled')
+      .neq('status', 'void')      // audit R8: a voided invoice is not owed (amounts are kept on void)
       .neq('status', 'draft')
       .order('due_date');
     if (error) throw new Error(error.message);
@@ -2566,6 +2552,7 @@ router.get('/:id', authenticate, hasPermission('ap.invoice.view'), async (req, r
       .eq('supplier_id', supplierId)
       .neq('status', 'paid')
       .neq('status', 'cancelled')
+      .neq('status', 'void')      // audit R8: a voided invoice is not owed (amounts are kept on void)
       .neq('status', 'draft');
     if (invErr) throw new Error(invErr.message);
 
