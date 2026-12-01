@@ -379,26 +379,31 @@
 
     function setView(view) {
         if (state.view === 'budgets' && view !== 'budgets' && !confirmLeaveBudget()) return;
+        if (state.view === 'targets' && view !== 'targets' && !confirmLeaveTargets()) return;
         state.view = view;
         $('viewCompany').classList.toggle('active', view === 'company');
         $('viewGroup').classList.toggle('active', view === 'group');
         $('viewPacks').classList.toggle('active', view === 'packs');
         $('viewBudgets').classList.toggle('active', view === 'budgets');
-        var packs = view === 'packs', budgetsView = view === 'budgets';
-        var own = packs || budgetsView;   // views without the period picker
+        $('viewTargets').classList.toggle('active', view === 'targets');
+        var packs = view === 'packs', budgetsView = view === 'budgets', targetsView = view === 'targets';
+        var own = packs || budgetsView || targetsView;   // views without the period picker
         document.body.classList.toggle('pack-mode', packs);
         $('presetLabel').hidden = own;
         if (own) $('customRange').hidden = true; else $('customRange').hidden = $('preset').value !== 'custom';
         $('packsSection').hidden = !packs;
         $('budgetsSection').hidden = !budgetsView;
+        $('targetsSection').hidden = !targetsView;
         if (!own) {
             $('packCommentsSection').hidden = true;
             Array.prototype.forEach.call(document.querySelectorAll('.pack-note'), function (el) { el.hidden = true; });
             load();
         } else if (packs) {
             showPackList();
-        } else {
+        } else if (budgetsView) {
             showBudgetList();
+        } else {
+            showTargets();
         }
     }
 
@@ -462,6 +467,9 @@
         if (sal.available) renderSales(sal, label);
         if (people.available) renderPeople(people, label);
         if (fleet.available) renderFleet(fleet, label);
+        var kp = data.kpis || none;
+        $('kpiSection').hidden = !kp.available;
+        if (kp.available) renderKpis(kp, label);
 
         Array.prototype.forEach.call(document.querySelectorAll('.pack-note'), function (el) {
             var t = notes && notes[el.getAttribute('data-note')];
@@ -483,12 +491,12 @@
 
     // ── Load ─────────────────────────────────────────────────────────────────
     function load() {
-        if (state.view === 'packs' || state.view === 'budgets') return; // these views load themselves
+        if (state.view === 'packs' || state.view === 'budgets' || state.view === 'targets') return; // these views load themselves
         var q = new URLSearchParams({ from: state.from, to: state.to });
         Object.keys(state.filters).forEach(function (k) { if (state.filters[k]) q.set(k, state.filters[k]); });
         var ticket = ++state.loading;
         showStatus('Loading…');
-        var companySections = ['financeSection', 'salesSection', 'peopleSection', 'fleetSection'];
+        var companySections = ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection'];
         if (state.view === 'group') {
             var gq = new URLSearchParams({ from: state.from, to: state.to });
             if (state.groupIds) gq.set('companies', state.groupIds.join(','));
@@ -526,7 +534,7 @@
     var STATUS_LABEL = { draft: 'Draft', published: 'Published', withdrawn: 'Withdrawn' };
 
     function hideOverviewSections() {
-        ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'groupSection', 'nothing', 'packCommentsSection'].forEach(function (id) { $(id).hidden = true; });
+        ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection', 'groupSection', 'nothing', 'packCommentsSection'].forEach(function (id) { $(id).hidden = true; });
         $('periodNote').hidden = true;
     }
     function packPanels(which) {
@@ -1262,6 +1270,188 @@
         });
     }
 
+    // ── Key ratios (Phase 3b) ────────────────────────────────────────────────
+    // Values come with the overview (live, or frozen in a pack); targets and
+    // settings are edited on the Targets tab and saved to SQL — never locally.
+    var KPI_STATUS = { green: 'On target', amber: 'Warning', red: 'Off target', none: 'No target', na: 'n/a' };
+    var KPI_PACKS = { general: 'General', retail: 'Retail' };
+
+    function fmtKpi(v, unit) {
+        if (v == null || isNaN(v)) return '—';
+        switch (unit) {
+            case 'pct': return v.toFixed(1) + '%';
+            case 'days': return Math.round(v) + ' days';
+            case 'months': return v.toFixed(1) + ' months';
+            case 'ratio': return v.toFixed(2);
+            case 'times': return v.toFixed(1) + '×';
+            case 'money': return money.format(v);
+            default: return count.format(v);
+        }
+    }
+
+    function sparkline(series, status) {
+        if (!series) return '';
+        var pts = series.map(function (v, i) { return v == null ? null : [i, v]; }).filter(Boolean);
+        if (pts.length < 2) return '';
+        var w = 180, h = 28, xs = series.length - 1 || 1;
+        var vals = pts.map(function (p) { return p[1]; });
+        var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals), span = max - min || 1;
+        var color = status === 'red' ? '#f87171' : status === 'amber' ? '#facc15' : status === 'green' ? '#4ade80' : '#38bdf8';
+        var d = pts.map(function (p) { return (p[0] / xs * w).toFixed(1) + ',' + (h - 2 - (p[1] - min) / span * (h - 4)).toFixed(1); }).join(' ');
+        return '<svg width="100%" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" aria-hidden="true">' +
+            '<polyline fill="none" stroke="' + color + '" stroke-width="1.6" points="' + d + '"/></svg>';
+    }
+
+    function renderKpis(kp, compareLabel) {
+        $('kpiSource').textContent = kp.source;
+        var c = kp.counts || {};
+        $('kpiSummary').textContent = 'Targets for ' + kp.fyLabel + ': ' + (c.green || 0) + ' on target · ' + (c.amber || 0) + ' warning · ' + (c.red || 0) + ' off target' +
+            (perms.manageTargets ? ' — set targets on the Targets tab.' : '.');
+        var packs = {};
+        kp.items.forEach(function (i) { (packs[i.pack] = packs[i.pack] || []).push(i); });
+        $('kpiPacks').innerHTML = Object.keys(packs).map(function (p) {
+            return '<div class="kpi-pack-title">' + esc(KPI_PACKS[p] || p) + '</div><div class="ratio-grid">' + packs[p].map(function (i) {
+                var meta = i.target == null ? '<span>No target</span>'
+                    : '<span>Target ' + esc(fmtKpi(i.target, i.unit)) + (i.warning != null ? ' · warn ' + esc(fmtKpi(i.warning, i.unit)) : '') + '</span>';
+                var prev = i.previous == null ? '' : ' Previous period: ' + fmtKpi(i.previous, i.unit) + ' (' + compareLabel + ').';
+                var tip = i.how + ' ' + (i.direction === 'higher' ? 'Higher is better.' : 'Lower is better.') + prev + (i.series ? ' Line: last 12 months.' : '');
+                return '<div class="ratio s-' + i.status + '"><div class="r-top"><span class="r-label">' + esc(i.label) + '</span>' +
+                    '<span class="info" tabindex="0" data-tip="' + esc(tip) + '">i</span></div>' +
+                    '<div class="r-value">' + esc(fmtKpi(i.value, i.unit)) + '</div>' +
+                    '<div class="r-meta">' + meta + '<span class="pill s-' + i.status + '">' + esc(KPI_STATUS[i.status] || '') + '</span></div>' +
+                    sparkline(i.series, i.status) + '</div>';
+            }).join('') + '</div>';
+        }).join('');
+    }
+
+    // ── Targets tab ──
+    var tg = { config: null, canManage: false, snapshot: null };
+
+    function tgCollect() {
+        var targets = [], enabled = {};
+        Array.prototype.forEach.call($('tgRows').querySelectorAll('tr[data-key]'), function (tr) {
+            var key = tr.getAttribute('data-key');
+            enabled[key] = tr.querySelector('input[data-f="on"]').checked;
+            targets.push({ key: key, target: tr.querySelector('input[data-f="target"]').value.trim(), warning: tr.querySelector('input[data-f="warning"]').value.trim() });
+        });
+        var recipients = $('tgRecipients').value.split(/[,;\s]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+        return {
+            fyStart: tg.config.fyStart, targets: targets, enabled: enabled,
+            alerts: { enabled: $('tgAlertsOn').checked, recipients: recipients, day: Number($('tgAlertDay').value || 5) },
+        };
+    }
+    function tgDirty() { return !!(tg.config && tg.canManage && JSON.stringify(tgCollect()) !== tg.snapshot); }
+    function confirmLeaveTargets() { return !tgDirty() || window.confirm('You have unsaved target changes. Leave without saving?'); }
+    function tgUpdateDirty() { $('tgDirty').hidden = !tgDirty(); }
+
+    function showTargets(fyStart) {
+        hideOverviewSections();
+        $('tgRows').innerHTML = '<tr><td colspan="6" class="muted">Loading…</td></tr>';
+        showStatus('');
+        api('/api/insights/kpis/config' + (fyStart ? '?fyStart=' + encodeURIComponent(fyStart) : '')).then(function (r) {
+            if (state.view !== 'targets') return;
+            renderTargets(r);
+            loadTargetChanges();
+        }).catch(function (err) { $('tgRows').innerHTML = ''; showStatus(errText(err, 'Could not load the KPI targets.'), true); });
+    }
+
+    function renderTargets(r) {
+        tg.config = r; tg.canManage = !!r.canManage;
+        var cur = Number(r.fyStart.slice(0, 4)), sm = r.fyStartMonth, opts = [];
+        var nowY = new Date().getFullYear();
+        for (var y = Math.min(cur, nowY) - 2; y <= Math.max(cur, nowY) + 1; y++) {
+            var v = y + '-' + String(sm).padStart(2, '0') + '-01';
+            opts.push('<option value="' + v + '"' + (v === r.fyStart ? ' selected' : '') + '>' + fyLabelFor(y, sm) + '</option>');
+        }
+        $('tgYear').innerHTML = opts.join('');
+        $('tgIntro').textContent = tg.canManage
+            ? 'Set a target per ratio for ' + r.fyLabel + '. The optional warning level gives an amber band between on target (green) and off target (red). Switch off ratios that do not apply to this business.'
+            : 'Targets set by the accountant or business owner for ' + r.fyLabel + '.';
+        var ro = tg.canManage ? '' : ' disabled';
+        var lastPack = null, rows = [];
+        r.kpis.forEach(function (k) {
+            if (k.pack !== lastPack) { rows.push('<tr><td colspan="6" class="pack">' + esc((r.packs && r.packs[k.pack]) || k.pack) + '</td></tr>'); lastPack = k.pack; }
+            var unitHint = { pct: '%', days: 'days', months: 'months', ratio: '', times: '×', money: 'R', count: '' }[k.unit] || '';
+            rows.push('<tr data-key="' + esc(k.key) + '"' + (k.enabled ? '' : ' class="off"') + '>' +
+                '<td><input type="checkbox" data-f="on"' + (k.enabled ? ' checked' : '') + ro + '></td>' +
+                '<td>' + esc(k.label) + ' <span class="info" tabindex="0" data-tip="' + esc(k.how) + '">i</span></td>' +
+                '<td class="muted">' + (k.direction === 'higher' ? 'higher ▲' : 'lower ▼') + '</td>' +
+                '<td class="num"><input type="number" step="any" data-f="target" value="' + (k.target == null ? '' : k.target) + '"' + ro + '></td>' +
+                '<td class="num"><input type="number" step="any" data-f="warning" value="' + (k.warning == null ? '' : k.warning) + '"' + ro + '></td>' +
+                '<td class="muted small">' + esc(unitHint) + '</td></tr>');
+        });
+        $('tgRows').innerHTML = rows.join('');
+        $('tgAlertsOn').checked = !!r.settings.alertsEnabled;
+        $('tgAlertDay').value = r.settings.alertDay || 5;
+        $('tgRecipients').value = (r.settings.alertRecipients || []).join(', ');
+        ['tgAlertsOn', 'tgAlertDay', 'tgRecipients'].forEach(function (id) { $(id).disabled = !tg.canManage; });
+        $('tgSave').hidden = !tg.canManage;
+        $('tgPreview').hidden = !tg.canManage;
+        $('tgPreviewText').textContent = '';
+        tg.snapshot = JSON.stringify(tgCollect());
+        tgUpdateDirty();
+    }
+
+    function saveTargets() {
+        var body = tgCollect();
+        // light client-side check; the server validates everything again
+        for (var i = 0; i < body.targets.length; i++) {
+            var t = body.targets[i];
+            if (t.warning !== '' && t.target === '') { showStatus('A warning level needs a target (' + t.key.replace(/_/g, ' ') + ').', true); return; }
+        }
+        $('tgSave').disabled = true;
+        showStatus('Saving…');
+        api('/api/insights/kpis/config', { method: 'PUT', body: body }).then(function (r) {
+            renderTargets(r);
+            loadTargetChanges();
+            showStatus(r.changed ? 'Saved.' : 'Nothing had changed.');
+        }).catch(function (err) { showStatus(errText(err, 'Could not save the targets.'), true); })
+          .then(function () { $('tgSave').disabled = false; });
+    }
+
+    function previewAlert() {
+        $('tgPreviewText').textContent = 'Building…';
+        api('/api/insights/kpis/alerts/preview', { method: 'POST', body: {} }).then(function (r) {
+            $('tgPreviewText').textContent = r.red.length
+                ? 'For ' + r.month + ': ' + r.red.length + ' off target (' + r.red.join(', ') + ')' + (r.amber.length ? ', ' + r.amber.length + ' warning' : '') +
+                  '. ' + (r.recipients.length ? 'Would go to ' + r.recipients.length + ' recipient(s).' : 'No recipients found — add addresses above.')
+                : 'For ' + r.month + ': nothing off target — no e-mail would be sent.';
+        }).catch(function (err) { $('tgPreviewText').textContent = errText(err, 'Could not build the preview.'); });
+    }
+
+    function loadTargetChanges() {
+        api('/api/insights/kpis/changes').then(function (r) {
+            var fmt = function (v) { return v == null ? '—' : String(v); };
+            $('tgChanges').innerHTML = r.changes.length === 0 ? '<tr><td colspan="3" class="muted">No changes yet.</td></tr>'
+                : r.changes.map(function (c) {
+                    var what = c.event === 'target' ? esc(c.label) + ' ' + esc(c.fy_start ? '(' + c.fy_start.slice(0, 7) + ')' : '') + ': target ' + esc(fmt(c.old_target)) + ' → ' + esc(fmt(c.new_target)) +
+                            (c.old_warning != null || c.new_warning != null ? ', warning ' + esc(fmt(c.old_warning)) + ' → ' + esc(fmt(c.new_warning)) : '')
+                        : c.event === 'removed' ? esc(c.label) + ': target removed (was ' + esc(fmt(c.old_target)) + ')'
+                        : 'Settings: ' + esc(c.detail || '');
+                    return '<tr><td class="muted">' + esc(niceDateTime(c.created_at)) + '</td><td>' + esc(c.user_name) + '</td><td>' + what + '</td></tr>';
+                }).join('');
+        }).catch(function () { $('tgChanges').innerHTML = ''; });
+    }
+
+    function wireTargets() {
+        $('viewTargets').addEventListener('click', function () { setView('targets'); });
+        $('tgYear').addEventListener('change', function () {
+            if (!confirmLeaveTargets()) { $('tgYear').value = tg.config.fyStart; return; }
+            showTargets($('tgYear').value);
+        });
+        $('tgSave').addEventListener('click', saveTargets);
+        $('tgPreview').addEventListener('click', previewAlert);
+        $('tgRows').addEventListener('input', tgUpdateDirty);
+        $('tgRows').addEventListener('change', function (e) {
+            if (e.target.getAttribute('data-f') === 'on') e.target.closest('tr').classList.toggle('off', !e.target.checked);
+            tgUpdateDirty();
+        });
+        ['tgAlertsOn', 'tgAlertDay', 'tgRecipients'].forEach(function (id) { $(id).addEventListener('input', tgUpdateDirty); $(id).addEventListener('change', tgUpdateDirty); });
+        window.addEventListener('beforeunload', function (e) {
+            if (state.view === 'targets' && tgDirty()) { e.preventDefault(); e.returnValue = ''; }
+        });
+    }
+
     function applyPreset() {
         var preset = $('preset').value;
         $('customRange').hidden = preset !== 'custom';
@@ -1287,9 +1477,11 @@
             perms = ctx.permissions || perms;
             $('viewPacks').hidden = !perms.viewPacks;
             $('viewBudgets').hidden = !perms.viewBudgets;
+            $('viewTargets').hidden = !perms.viewBudgets;
         }).catch(function () { /* overview call reports the error */ });
         wirePacks();
         wireBudgets();
+        wireTargets();
 
         $('viewCompany').addEventListener('click', function () { setView('company'); });
         $('viewGroup').addEventListener('click', function () { setView('group'); });

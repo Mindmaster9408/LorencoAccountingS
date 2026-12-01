@@ -55,4 +55,9 @@ function canManageBudgets(req) {
   return !!req.user?.isSuperAdmin || hasPermission(req.user?.role, 'INSIGHTS_BUDGETS', 'MANAGE');
 }
 
-module.exports = { readRole, forReading, canViewPacks, canCommentPacks, canManagePacks, canViewBudgets, canManageBudgets };
+/** KPI targets (Phase 3b): viewing the settings follows GL_REPORTS.VIEW; changing = INSIGHTS_TARGETS.MANAGE on the real role. */
+function canManageTargets(req) {
+  return !!req.user?.isSuperAdmin || hasPermission(req.user?.role, 'INSIGHTS_TARGETS', 'MANAGE');
+}
+
+module.exports = { readRole, forReading, canViewPacks, canCommentPacks, canManagePacks, canViewBudgets, canManageBudgets, canManageTargets };

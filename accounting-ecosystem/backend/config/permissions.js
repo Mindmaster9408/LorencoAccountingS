@@ -315,6 +315,11 @@ const PERMISSIONS = {
   INSIGHTS_BUDGETS: {
     MANAGE: ['super_admin', 'business_owner', 'practice_manager', 'administrator', 'accountant'],
   },
+  // Insights Phase 3b KPI targets + alert settings (2026-12-01, Ruan): same
+  // people as budgets. Seeing KPIs follows the dashboard sections they use.
+  INSIGHTS_TARGETS: {
+    MANAGE: ['super_admin', 'business_owner', 'practice_manager', 'administrator', 'accountant'],
+  },
 };
 
 /**

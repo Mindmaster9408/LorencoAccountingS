@@ -1,4 +1,4 @@
-# Oudit-gids — HR, Bates (Assets) en Insights (metrieke, verslagpakke, begrotings)
+# Oudit-gids — HR, Bates (Assets) en Insights (metrieke, verslagpakke, begrotings, KPI's)
 
 > **Doel:** hierdie dokument maak 'n latere oudit vinnig. Dit sê wat gebou is, waar dit sit, watter reëls dit moet nakom, hoe om elke reël te toets (lees-alleen SQL plus E2E-skripte), wat Ruan besluit het, en wat nog oop is.
 > **Begin:** 2026-12-01. **Hou dit by:** voeg by elke nuwe fase of regstelling 'n reël by onder "Wysigingslog" (onderaan) en werk "Nog oop" by.
@@ -15,7 +15,8 @@
 | Insights: People, Fleet, Group | Live | `45cca7c` | geen |
 | Bates Fase 2 (Leo-waardevermindering + afskrywing, herinnerings, Paytime-motor, Stockton-onderdele) | Live | `52beb3d` | 194 + 195 (gelaai 2026-12-01) |
 | Insights Fase 2 (verslagpakke, kommentaar, PDF, e-pos; lees-alleen eienaar-rol `owner_viewer`) | Live | `cbffc3a` | 196 (gelaai 2026-12-01) |
-| Insights Fase 3 (begrotings: begroting teenoor werklik op die dashboard, in pakke en per begroting) | **Gebou + getoets, nog nie gecommit nie** | — | 197 (**gelaai 2026-12-01**, idempotent herloop) |
+| Insights Fase 3 (begrotings: begroting teenoor werklik op die dashboard, in pakke en per begroting) | Live | `8e4087f` | 197 (gelaai 2026-12-01) |
+| Insights Fase 3b (KPI-biblioteek: 19 sleutelverhoudings, teikens groen/oranje/rooi, maandelikse "in die rooi"-e-pos) | **Gebou + getoets, nog nie gecommit nie** | — | 198 (**gelaai 2026-12-01**, idempotent herloop) |
 
 Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metrics.md` (repo-wortel).
 
@@ -67,6 +68,15 @@ Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metr
   - `overviewService.js` `financeSection`: `finance.budget` (null sonder begroting) — daarom vries pakke dit outomaties in hul snapshot; `packPdf.js` druk 'n "Budget vs actual"-tabel
   - `packAccess.js`: `canViewBudgets` (volg `GL_REPORTS.VIEW`) en `canManageBudgets` (`INSIGHTS_BUDGETS.MANAGE` op die regte rol)
   - frontend: "Budgets"-oortjie (lys, rooster met subtotale, invul uit verlede jaar, teenoor werklik met grafiek, veranderingslog); begrotingslyn op die Revenue-, Gross profit- en Net profit-kaarte en stippellyne op die neiginggrafiek
+- **Fase 3b (sleutelverhoudings / KPI's):**
+  - migrasie `198_insights_kpis.sql`: `insights_kpi_settings` (afgeskakelde KPI's, waarskuwing-instellings), `insights_kpi_targets` (teiken + waarskuwingsvlak per KPI per boekjaar), `insights_kpi_changes` (log, onveranderlik), `insights_kpi_alert_log`
+  - `modules/insights/services/kpiLibrary.js`: die **vaste biblioteek** (19 KPI's: algemeen + kleinhandel), suiwer berekeninge en groen/oranje/rooi-reëls
+  - `modules/insights/services/kpiService.js`: instellings/teikens stoor (een transaksie, gelog), die "Key ratios"-afdeling bou uit die ander afdelings se syfers, `filterForSections` vir pakke
+  - `modules/insights/services/kpiAlertService.js`: opt-in maandelikse e-pos (uurlikse skeduleerder in `server.js` stap 4k; `INSIGHTS_KPI_ALERT_SCHEDULER=off` skakel af)
+  - `modules/insights/kpiRoutes.js`: `/api/insights/kpis/config|changes|alerts/preview`
+  - `overviewService.js`: `balancesAt` gee nou ook voorraad, bedryfsbates en -laste + maandeinde-reeks (dieselfde navraag); `financeSection` deel sy rou P&L-totale; `buildOverview` gee `kpis`
+  - `packService.buildSnapshot` vries die KPI's van die gekose afdelings; `packPdf.js` druk "Key ratios"
+  - frontend: afdeling "Key ratios" (kaarte met verkeerslig + 12-maande-lyntjie) en oortjie "Targets"
 - **Lees-alleen eienaar (`owner_viewer`):**
   - `config/permissions.js`: rol `owner_viewer` (vlak 10, in geen rolgroep nie), `INSIGHTS_PACKS`-toestemmings, `canManageRole`-reël (net rolle wat finansies mag sien, mag die rol toeken)
   - `shared/services/restrictedRoles.js`: die **harde gewitlys** van API's vir die rol (standaard WEIER)
@@ -102,7 +112,16 @@ Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metr
 
 | 2026-12-01 | Insights Fase 3 = begrotings eerste (KPI-biblioteek en bedryfspakke later). Die **rekenmeester/praktyk én die kliënt se eie besigheidseienaar** lê begrotings vas; `owner_viewer` lees net. Bedrag **per rekening per maand**. Vaslegging in 'n **rooster in die app** en "**begin by verlede jaar + %**" (Excel-invoer nie gekies nie). |
 
+| 2026-12-01 | Insights Fase 3b: **vaste standaard KPI-biblioteek** (rekenmeester skakel KPI's per maatskappy af); **teiken + waarskuwingsvlak** per boekjaar (groen/oranje/rooi), gestel deur dieselfde mense as begrotings; pakke **algemeen + kleinhandel** (hotel wag vir die PMS); KPI's op die dashboard, **gevries in pakke + PDF**, en 'n **e-pos as KPI's rooi is**. |
+
 Keuses wat Claude self gemaak het (bevestig by 'n oudit):
+- KPI's word nooit gestoor nie: altyd regstreeks bereken uit die dashboard se eie syfers (Leo, Paytime, Assets, Charlie). Net 'n gepubliseerde pak vries hulle.
+- 'n KPI word net gewys as die gebruiker die bron-afdeling mag sien (bv. loon-% net met payroll-toegang); KPI's wat nie eerlik bereken kan word nie (geen omset, geen voorraad, onvolledige payroll-maande) wys "—", nooit 'n valse 0.
+- Debiteurdae gebruik debiteure (insl. BTW) teenoor omset (eksl. BTW) — lees effens hoog; die info-ikoon sê dit. Krediteurdae teen koste van verkope + bedryfsuitgawes (dienste-besighede het dikwels geen koste van verkope nie).
+- Bedryfsbates/-laste volg Leo se `reporting_group` op rekeninge; 'n bankoortrekking tel as bedryfslas, maar "kontant" bly die netto bankposisie.
+- Charlie stoor geen kosprys per verkoopreël nie, dus is daar **geen tilmarge-KPI** nie; voorraadomset/-dae kom uit Leo.
+- Teikens geld vir die boekjaar wat die tydperk se einddatum bevat.
+- Die waarskuwing-e-pos bevat **geen syfers nie** (net KPI-name + skakel), een e-pos per ontvanger; standaard-ontvangers = direkte rekenmeesters, praktykbestuurders, administrateurs en eienaars. Elke maand word een keer geëvalueer vanaf die maatskappy se "alert day" (standaard die 5de, 07:00 SAST).
 - Begrotings: een begroting per maatskappy per boekjaar vir die hele maatskappy, plus opsioneel een per Leo-segment (tak/departement). Die dashboard en pakke vergelyk net met die **hele-maatskappy**-begroting; segmentbegrotings word op hul eie "Budget vs actual"-oortjie teen net daardie segment se inskrywings vergelyk.
 - 'n Begroting begin altyd in die maatskappy se boekjaar-beginmaand (`companies.financial_year_end`), en word benoem volgens die **eindjaar** (FY2027 = Mrt 2026 – Feb 2027).
 - Deel van 'n maand op die dashboard (bv. "maand tot datum") = die maand se begroting **pro rata per kalenderdag**. Die kaart se info-ikoon sê dit, en ook as die begroting net 'n deel van die tydperk dek.
@@ -286,6 +305,30 @@ SELECT b.id, b.company_id, b.fy_start, c.financial_year_end FROM insights_budget
 SELECT l.id FROM insights_budget_lines l WHERE NOT EXISTS (SELECT 1 FROM insights_budget_changes c WHERE c.budget_id = l.budget_id AND c.account_id = l.account_id AND c.month_index = l.month_index AND c.event = 'line');
 ```
 
+### 4.6d Insights-sleutelverhoudings (KPI's)
+| Reël | Toets |
+|---|---|
+| KPI-waardes = die dashboard se eie kaarte (bruto marge = kaart; debiteurdae = debiteure ÷ omset × dae). | E2E `insights_kpis_e2e` |
+| Teikens stel: rekenmeester/praktyk/besigheidseienaar/super admin; `owner_viewer` lees net. | `tests/insights-kpis.test.js` + E2E |
+| Waarskuwingsvlak aan die regte kant van die teiken (hoër-is-beter: ≤ teiken; laer-is-beter: ≥ teiken). | Unit-toets `validateTarget` + E2E |
+| Afgeskakelde KPI's wys nêrens nie. | E2E |
+| Die KPI-log kan nie verander of uitgevee word nie. | DB-sneller `insights_kpi_changes_guard` |
+| Een geëvalueerde waarskuwing per maatskappy per maand; e-pos sonder syfers. | Unieke indeks `uq_insights_kpi_alert_sent` + unit-toets `renderAlert` + E2E (stub) |
+| Pakke vries net KPI's van die gekose afdelings, met hul status op daardie oomblik. | Unit-toets `filterForSections` + E2E |
+
+```sql
+-- Teikens met 'n onbekende KPI-sleutel (vergelyk met kpiLibrary.js; inligting)
+SELECT DISTINCT kpi_key FROM insights_kpi_targets ORDER BY 1;
+-- Teikens wat nie in die maatskappy se boekjaar-beginmaand begin nie (inligting)
+SELECT t.company_id, t.kpi_key, t.fy_start, c.financial_year_end FROM insights_kpi_targets t JOIN companies c ON c.id = t.company_id;
+-- Maatskappye met waarskuwings aan, en aan wie (inligting: leeg = standaard-rolle)
+SELECT company_id, alert_day, alert_recipients FROM insights_kpi_settings WHERE alerts_enabled;
+-- Meer as een gestuurde waarskuwing per maatskappy per maand (moet 0 wees)
+SELECT company_id, period_month, COUNT(*) FROM insights_kpi_alert_log WHERE status = 'sent' GROUP BY 1, 2 HAVING COUNT(*) > 1;
+-- Mislukte waarskuwings die afgelope 60 dae (inligting)
+SELECT company_id, period_month, error, created_at FROM insights_kpi_alert_log WHERE status = 'failed' AND created_at > NOW() - INTERVAL '60 days';
+```
+
 ### 4.7 Herinnerings-e-posse
 | Reël | Toets |
 |---|---|
@@ -310,8 +353,9 @@ Unit-toetse (`backend/tests/`):
 - `insights-people-fleet-group.test.js`
 - `insights-packs.test.js` (gewitlys, rol-opstelling, pak-validering, e-pos sonder syfers, PDF)
 - `insights-budgets.test.js` (datums en boekjaar-etiket, pro rata, Leo-groepering, afwykings, selvalidering, toegang, dashboard-begroting met gemockte DB, PDF)
+- `insights-kpis.test.js` (biblioteek volledig, elke formule, null-gevalle, groen/oranje/rooi, teikenvalidering, sigbaarheid per afdeling, pak-filter, balansgroepe + oortrekking, maandeinde-reeks, e-pos sonder syfers, toegang, PDF)
 
-Volle suite: `npm test` (1786 het geslaag op 2026-12-01, ná Fase 3). Lint: `npm run lint` (0 foute).
+Volle suite: `npm test` (1804 het geslaag op 2026-12-01, ná Fase 3b). Lint: `npm run lint` (0 foute).
 
 E2E-skripte (`backend/scripts/e2e/`). Loop dit vanuit `accounting-ecosystem/backend`. Hulle bou 'n mini-Express-app met dieselfde middleware-ketting as `server.js`:
 
@@ -323,6 +367,7 @@ E2E-skripte (`backend/scripts/e2e/`). Loop dit vanuit `accounting-ecosystem/back
 | `node scripts/e2e/insights_e2e.js` | nee (net lees; groep oor gebruiker 1 se maatskappye) | 18/18 |
 | `node scripts/e2e/payroll_parity.js` | nee (net lees) | presies |
 | `node scripts/e2e/insights_packs_e2e.js` | ja, net in 51: skep 'n toets-`owner_viewer` (fiktiewe e-pos; word aan die einde gedeaktiveer), publiseer en onttrek 'n toetspak (bly, want gepubliseerde pakke is onuitveebaar), stuur **geen** regte e-pos nie (stub) | **47/47 op 2026-12-01** (toetsgebruiker 47 gedeaktiveer; 3 onttrekte toetspakke bly in 51 — 2 van herlope terwyl die script self reggemaak is) |
+| `node scripts/e2e/insights_kpis_e2e.js` | ja, net in 51: stel teikens/instellings en herstel dit aan die einde (geen teikens, alle KPI's aan, waarskuwings af); weier as 51 reeds teikens het; waarskuwing-e-pos met 'n **stub** (geen regte e-pos), sy log-rye word verwyder; 1 onttrekte toetspak bly; die KPI-log bly (onveranderlik) | **33/33 op 2026-12-01** (eerste lopie; 51 herstel: 0 teikens, alle KPI's aan, waarskuwings af, 0 e-poslog-rye; 7 log-rye + 1 onttrekte toetspak bly; toetsgebruiker gedeaktiveer) |
 | `node scripts/e2e/insights_budgets_e2e.js` | ja, net in 51: skep 'n begroting vir 51 se **huidige** boekjaar (weier as daar reeds een is), toets dit teen Leo, vries dit in 'n toetspak (onttrek; bly), en vee die begroting uit. Die veranderingslog bly (onveranderlik). Heraktiveer en deaktiveer weer die toets-`owner_viewer` | **37/37 op 2026-12-01** (eerste lopie; begroting uitgevee, 29 log-rye bly, 1 onttrekte toetspak bly in 51, toetsgebruiker gedeaktiveer) |
 
 Let wel:
@@ -369,7 +414,8 @@ Toetsdata wat in 51 gelos is: bates 1–12 (sommige verkoop of ontkoppel), toets
    - pakke: "syfers het sedert publiseer verander"-waarskuwing (vergelyk snapshot met regstreeks);
    - pakke: Excel-uitvoer (nie gevra in Fase 2 nie);
    - ~~Insights Fase 3: begrotings~~ gebou 2026-12-01 (migrasie 197 gelaai, E2E 37/37).
-   - Fase 3b: KPI-biblioteek (debiteurdae, loon as % van omset, voorraaddae …) met teikens, en bedryfspakke (hotel RevPAR/ADR, kleinhandel, vervaardiging);
+   - ~~Fase 3b: KPI-biblioteek + algemeen/kleinhandel-pakke~~ gebou 2026-12-01 (migrasie 198 gelaai, E2E 33/33).
+   - KPI's later: hotelpak (RevPAR/ADR/besetting) sodra die hotel-PMS bestaan; vervaardigingspak (Stockton-werkorders — eers die bekende voltooiings-fout); tilmarge as Charlie kospryse per reël stoor; eie formules (nie gekies nie); maandelikse teikens vir seisoensbesighede.
    - begrotings: Excel/CSV-invoer (nie gekies nie); segmentkeuse op die dashboard; 'n tweede "hersiene" begroting per jaar; begroting vir balansstaat/kontantvloei.
 8. Die hotel-onderhoudsprogram bly apart; niks om te doen tensy Ruan dit vra nie.
 
@@ -388,4 +434,7 @@ Toetsdata wat in 51 gelos is: bates 1–12 (sommige verkoop of ontkoppel), toets
 | 2026-12-01 | Ruan het ja gesê: migrasie 196 gelaai (+ herloop: idempotent; 3 tabelle, RLS aan, 2 snellers). E2E 47/47 in 51. Drie scriptfoute reggemaak: `sso-launch` gee `appToken` (nie `token`), JSONB hou nie sleutelvolgorde nie (vergelyk gesorteer), herloop heraktiveer die toetsgebruiker. 4.6b SQL-kontroles: alles 0. | Claude |
 | 2026-12-01 | Insights Fase 2 gecommit + gepush (`cbffc3a`). | Claude |
 | 2026-12-01 | Insights Fase 3 (begrotings) gebou volgens Ruan se keuses. Unit-toetse 16/16, volle suite 1786, lint 0 foute. Migrasie 197 en E2E wag op Ruan. | Claude |
+| 2026-12-01 | Insights Fase 3 gecommit + gepush (`8e4087f`). | Claude |
+| 2026-12-01 | Insights Fase 3b (KPI's) gebou volgens Ruan se keuses. Unit-toetse 18/18, volle suite 1804, lint 0 foute. Migrasie 198 en E2E wag op Ruan. | Claude |
+| 2026-12-01 | Ruan het ja gesê: migrasie 198 gelaai (+ herloop: idempotent; 4 tabelle, RLS aan, 1 sneller). E2E 33/33 in 51 op die eerste lopie (KPI's = dashboard-kaarte). 4.6d SQL-kontroles: geen dubbele waarskuwings; 51 skoon herstel. | Claude |
 | 2026-12-01 | Ruan het ja gesê: migrasie 197 gelaai (+ herloop: idempotent; 3 tabelle, RLS aan, 2 snellers). E2E 37/37 in 51 op die eerste lopie (insluitend pariteit met Leo se P&L). 4.6c SQL-kontroles: alles 0. | Claude |

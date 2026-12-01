@@ -231,3 +231,30 @@ table.be-grid tr.inactive td:first-child { color: var(--muted); font-style: ital
 .pack-dialog select, .pack-dialog input[type="text"], .pack-dialog input[type="number"] { width: 100%; }
 td.good { color: var(--up); }
 td.bad { color: var(--down); }
+
+/* ── Key ratios + targets (Phase 3b, 2026-12-01) ───────────────────────── */
+.kpi-summary { margin: -4px 0 10px; }
+.kpi-pack-title { font-size: 0.8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin: 6px 0 8px; }
+.ratio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.ratio { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; position: relative; overflow: hidden; }
+.ratio::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--border); }
+.ratio.s-green::before { background: var(--up); }
+.ratio.s-amber::before { background: var(--warn); }
+.ratio.s-red::before { background: var(--down); }
+.ratio .r-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ratio .r-label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+.ratio .r-value { font-size: 1.35rem; font-weight: 700; margin: 6px 0 2px; white-space: nowrap; }
+.ratio .r-meta { font-size: 0.74rem; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ratio svg { display: block; margin-top: 6px; }
+.pill.s-green { color: var(--up); border-color: rgba(74, 222, 128, 0.4); }
+.pill.s-amber { color: var(--warn); border-color: rgba(250, 204, 21, 0.4); }
+.pill.s-red { color: var(--down); border-color: rgba(248, 113, 113, 0.4); }
+.pill.s-none, .pill.s-na { color: var(--muted); }
+.tg-table input[type="number"] { width: 110px; text-align: right; padding: 4px 6px; }
+.tg-table tr.off td { opacity: 0.5; }
+.tg-table td.pack { color: var(--accent-2); font-weight: 700; padding-top: 12px; }
+.tg-alert-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.tg-alert-row label { display: flex; flex-direction: column; gap: 4px; }
+.tg-alert-row label.grow { flex: 1; min-width: 260px; }
+.tg-alert-row input { width: 100%; }
+.tg-save { justify-content: flex-end; align-items: center; margin-bottom: 14px; }

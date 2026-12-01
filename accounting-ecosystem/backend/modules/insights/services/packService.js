@@ -160,12 +160,15 @@ async function deleteDraft(companyId, packId) {
 
 /** Freeze the dashboard figures for the pack's period and sections. */
 async function buildSnapshot(companyId, user, pack) {
+  const { filterForSections } = require('./kpiService');
   const overview = await buildOverview({ companyId, user, from: pack.period_from, to: pack.period_to, filters: {} });
   const sections = pack.sections || {};
   const out = { period: overview.period, comparison: overview.comparison, generatedAt: overview.generatedAt };
   for (const k of SECTIONS) {
     out[k] = sections[k] ? (overview[k] || { available: false, reason: 'no_data' }) : { available: false, reason: 'excluded' };
   }
+  // Phase 3b: key ratios, only those whose sources are all in the pack (frozen with their target status)
+  out.kpis = filterForSections(overview.kpis, sections);
   return out;
 }
 

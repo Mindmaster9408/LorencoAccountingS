@@ -30,6 +30,19 @@ function money(v) {
 function num(v) { return v == null ? '—' : Number(v).toLocaleString('en-ZA'); }
 function pct(v) { return v == null ? '—' : (v > 0 ? '+' : v < 0 ? '-' : '') + Math.abs(v).toFixed(1) + '%'; }
 function pts(v) { return v == null ? '—' : (v > 0 ? '+' : v < 0 ? '-' : '') + Math.abs(v).toFixed(1) + ' pts'; }
+function kpiValue(v, unit) {
+  if (v == null || isNaN(v)) return '—';
+  const n = Number(v);
+  switch (unit) {
+    case 'pct': return n.toFixed(1) + '%';
+    case 'days': return Math.round(n) + ' days';
+    case 'months': return n.toFixed(1) + ' months';
+    case 'ratio': return n.toFixed(2);
+    case 'times': return n.toFixed(1) + 'x';
+    case 'money': return money(n);
+    default: return n.toLocaleString('en-ZA');
+  }
+}
 function niceDate(s) {
   if (!s) return '';
   const d = new Date(String(s).length <= 10 ? s + 'T00:00:00' : s);
@@ -228,6 +241,15 @@ function renderPackPdf({ pack, companyName }) {
       }
     }
 
+    // ── Key ratios (Phase 3b) ──
+    const kp = snap.kpis;
+    if (kp && kp.available && kp.items && kp.items.length) {
+      heading(`Key ratios (targets ${kp.fyLabel || ''})`);
+      const STATUS = { green: 'On target', amber: 'Warning', red: 'Off target', none: 'No target', na: '—' };
+      table(kp.items.map(i => [i.label, kpiValue(i.value, i.unit), i.target == null ? '—' : kpiValue(i.target, i.unit), STATUS[i.status] || '']),
+        ['Ratio', 'Value', 'Target', 'Status']);
+    }
+
     // ── Footer on every page ──
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i++) {
@@ -244,4 +266,4 @@ function renderPackPdf({ pack, companyName }) {
   });
 }
 
-module.exports = { renderPackPdf, _internal: { money, pct, pts } };
+module.exports = { renderPackPdf, _internal: { money, pct, pts, kpiValue } };

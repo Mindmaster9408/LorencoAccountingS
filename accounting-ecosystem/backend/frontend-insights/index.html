@@ -25,6 +25,7 @@
                 <button class="btn btn-sm" id="viewGroup" role="tab" hidden>Group</button>
                 <button class="btn btn-sm" id="viewPacks" role="tab" hidden>Report packs</button>
                 <button class="btn btn-sm" id="viewBudgets" role="tab" hidden>Budgets</button>
+                <button class="btn btn-sm" id="viewTargets" role="tab" hidden>Targets</button>
             </div>
             <label class="inline" id="presetLabel">Period
                 <select id="preset">
@@ -191,6 +192,59 @@
                     </div>
                 </div>
             </div>
+        </section>
+
+        <!-- ── KPI targets (Phase 3b) ──────────────────────────────────── -->
+        <section id="targetsSection" hidden>
+            <div class="panel">
+                <div class="panel-head">
+                    <h3>Key ratio targets</h3>
+                    <label class="inline">Financial year <select id="tgYear"></select></label>
+                </div>
+                <p class="muted small" id="tgIntro"></p>
+                <div class="table-wrap">
+                    <table class="data tg-table">
+                        <thead><tr><th>Show</th><th>Ratio</th><th>Better when</th><th class="num">Target</th><th class="num">Warning level</th><th></th></tr></thead>
+                        <tbody id="tgRows"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="panel" id="tgAlertsPanel">
+                <div class="panel-head"><h3>Monthly alert e-mail</h3></div>
+                <label class="inline"><input type="checkbox" id="tgAlertsOn"> E-mail when key ratios are off target (red) for the previous month</label>
+                <div class="tg-alert-row">
+                    <label>Send from day<input type="number" id="tgAlertDay" min="1" max="28" step="1"></label>
+                    <label class="grow">Recipients (comma-separated; empty = the company's accountants, administrators and owners)<input type="text" id="tgRecipients" maxlength="2000" placeholder="name@example.com, other@example.com"></label>
+                </div>
+                <p class="muted small">The e-mail names the ratios only — no figures. Nothing is sent unless this is switched on.</p>
+                <div class="pack-actions">
+                    <button class="btn btn-sm" id="tgPreview">Preview last month's alert</button>
+                    <span class="muted small" id="tgPreviewText"></span>
+                </div>
+            </div>
+            <div class="pack-actions tg-save">
+                <span class="be-dirty" id="tgDirty" hidden>Unsaved changes</span>
+                <button class="btn btn-sm btn-primary" id="tgSave">Save</button>
+            </div>
+            <div class="panel">
+                <div class="panel-head"><h3>Change log</h3></div>
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+                        <tbody id="tgChanges"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── Key ratios (Phase 3b) ──────────────────────────────────── -->
+        <section id="kpiSection" hidden>
+            <div class="section-head">
+                <h2>Key ratios</h2>
+                <span class="source" id="kpiSource"></span>
+            </div>
+            <div class="kpi-summary muted small" id="kpiSummary"></div>
+            <div id="kpiPacks"></div>
         </section>
 
         <!-- ── Finance (Ledger Leo) ───────────────────────────────────── -->

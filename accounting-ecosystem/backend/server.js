@@ -1142,6 +1142,17 @@ async function start() {
     }
   }
 
+  // 4k. Insights KPI alerts (migration 198) — hourly; opt-in per company, the
+  // previous month is evaluated once from the company's alert day, 07:00 SAST
+  // (INSIGHTS_KPI_ALERT_SCHEDULER=off disables it).
+  if (connected) {
+    try {
+      require('./modules/insights/services/kpiAlertService').startKpiAlertScheduler();
+    } catch (schedErr) {
+      console.warn('  ⚠️  Insights KPI alert scheduler not started:', schedErr.message);
+    }
+  }
+
   // 5. Startup work done — let API traffic through (the port has been open since step 0b).
   appReady = true;
   {

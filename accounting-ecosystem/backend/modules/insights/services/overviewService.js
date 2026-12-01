@@ -16,6 +16,8 @@
  *   fleet   — Assets running costs + renewals/services due (peopleFleetSections.js).
  *             Phase 3: finance.budget = whole-company budget vs actual
  *             (budgetService.js), null when there is no budget.
+ *   kpis    — Phase 3b key ratios with targets (kpiService.js + kpiLibrary.js),
+ *             computed only from the sections above that the user may see.
  *   sales   — Checkout Charlie. Read through pos/services/salesAnalyticsService,
  *             which uses Charlie's report definitions (completed sales only,
  *             VAT-inclusive totals, endOfDay date rule).
@@ -42,6 +44,7 @@ const sales = require('../../pos/services/salesAnalyticsService');
 const db = require('../../accounting/config/database');
 const { peopleSection, fleetSection } = require('./peopleFleetSections');
 const { budgetForPeriod, compareWithActual } = require('./budgetService');
+const { buildKpiSection } = require('./kpiService');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TREND_MONTHS = 12;
@@ -182,37 +185,101 @@ async function profitAndLoss(companyId, from, to) {
  * Cash is the NET bank position: every bank_cash account debit-minus-credit,
  * so an overdraft (a bank_cash liability with a credit balance) lowers cash.
  */
-async function balancesAt(companyId, asOfDate) {
+// Reporting groups that make up current assets / current liabilities (Phase 3b KPIs).
+const CURRENT_ASSET_GROUPS = new Set(['debtors', 'inventory', 'prepayments', 'other_current_asset', 'other_current_assets', 'vat_asset']);
+const CURRENT_LIABILITY_GROUPS = new Set(['creditors', 'accruals', 'short_term_loans', 'paye_payable', 'tax_payable', 'vat_liability']);
+
+/**
+ * Pure: balance-sheet group totals from aggregated debit/credit per account.
+ * bank_cash is netted per account: a positive balance is a current asset, an
+ * overdraft (credit balance) a current liability — but cash itself stays the
+ * NET bank position, as on the dashboard card.
+ */
+function balanceGroups(accounts, agg) {
+  let cash = 0, debtors = 0, creditors = 0, inventory = 0, currentAssets = 0, currentLiabilities = 0;
+  for (const a of accounts) {
+    const g = a.reporting_group;
+    if (g === 'bank_cash') {
+      const b = parseFloat(agg[a.id]?.debit || 0) - parseFloat(agg[a.id]?.credit || 0);
+      cash += b;
+      if (b >= 0) currentAssets += b; else currentLiabilities += -b;
+      continue;
+    }
+    const b = balanceOf(agg, a);
+    if (g === 'debtors') debtors += b;
+    if (g === 'creditors') creditors += b;
+    if (g === 'inventory') inventory += b;
+    if (CURRENT_ASSET_GROUPS.has(g)) currentAssets += b;
+    if (CURRENT_LIABILITY_GROUPS.has(g)) currentLiabilities += b;
+  }
+  return {
+    cash: round2(cash), debtors: round2(debtors), creditors: round2(creditors), inventory: round2(inventory),
+    currentAssets: round2(currentAssets), currentLiabilities: round2(currentLiabilities),
+  };
+}
+
+/** Pure: group totals at the end of each month (cumulative lines up to the month end). */
+function balanceSeries(accounts, lines, monthKeys) {
+  const byMonth = aggregateLinesByMonth(lines);
+  const months = Object.keys(byMonth).sort();
+  const running = {};
+  const out = new Map();
+  let mi = 0;
+  for (const key of monthKeys) {
+    while (mi < months.length && months[mi] <= key) {
+      for (const [acc, v] of Object.entries(byMonth[months[mi]])) {
+        if (!running[acc]) running[acc] = { debit: 0, credit: 0 };
+        running[acc].debit += v.debit;
+        running[acc].credit += v.credit;
+      }
+      mi++;
+    }
+    out.set(key, balanceGroups(accounts, running));
+  }
+  return out;
+}
+
+async function balancesAt(companyId, asOfDate, seriesMonths = null) {
   const { accounts, lines } = await fetchAccountBalances(companyId, {
     asOfDate, types: ['asset', 'liability'],
   });
-  const agg = aggregateLines(lines);
-  let cash = 0, debtors = 0, creditors = 0;
-  for (const a of accounts) {
-    if (a.reporting_group === 'bank_cash') {
-      cash += (parseFloat(agg[a.id]?.debit || 0) - parseFloat(agg[a.id]?.credit || 0));
-    } else if (a.reporting_group === 'debtors') {
-      debtors += balanceOf(agg, a);
-    } else if (a.reporting_group === 'creditors') {
-      creditors += balanceOf(agg, a);
-    }
-  }
-  return { cash: round2(cash), debtors: round2(debtors), creditors: round2(creditors) };
+  const groups = balanceGroups(accounts, aggregateLines(lines));
+  if (seriesMonths) groups.series = balanceSeries(accounts, lines, seriesMonths);
+  return groups;
 }
 
-async function financeSection(companyId, period, compare, trendFrom) {
+/** Pure: Leo P&L totals per month from month-grouped lines. */
+function monthlyTotals(accounts, linesByMonth, monthKeys) {
+  return monthKeys.map(month => {
+    const agg = linesByMonth[month] || {};
+    return { month, pl: buildProfitLossTotals(accounts.map(a => classifyAccountBalance(a, agg[a.id]))).totals };
+  });
+}
+
+async function financeSection(companyId, period, compare, trendFrom, sink = null) {
+  const monthKeys = monthRangeLabels(trendFrom, period.to);
   // Each task below runs 2 queries in parallel itself, so 2 at a time = 4 connections max.
   const [cur, prev, balNow, balPrev, trendData] = await runLimited([
     () => profitAndLoss(companyId, period.from, period.to),
     () => profitAndLoss(companyId, compare.from, compare.to),
-    () => balancesAt(companyId, period.to),
+    () => balancesAt(companyId, period.to, monthKeys),
     () => balancesAt(companyId, compare.to),
     () => fetchAccountBalances(companyId, { fromDate: trendFrom, toDate: period.to, types: ['income', 'expense'] }),
   ], 2);
 
   const margin = t => (t.operatingIncome ? Math.round((t.grossProfit / t.operatingIncome) * 1000) / 10 : null);
-  const monthKeys = monthRangeLabels(trendFrom, period.to);
-  const trend = buildMonthlySeries(trendData.accounts, aggregateLinesByMonth(trendData.lines), monthKeys);
+  const linesByMonth = aggregateLinesByMonth(trendData.lines);
+  const trend = buildMonthlySeries(trendData.accounts, linesByMonth, monthKeys);
+
+  // Raw figures for the Phase 3b KPI section (never sent to the browser as such)
+  if (sink) {
+    sink.pl = cur;
+    sink.prevPl = prev;
+    sink.bal = { ...balNow, series: undefined };
+    sink.balPrev = balPrev;
+    sink.monthly = monthlyTotals(trendData.accounts, linesByMonth, monthKeys)
+      .map(m => ({ ...m, bal: balNow.series ? balNow.series.get(m.month) : null }));
+  }
 
   // Phase 3: whole-company budget vs actual (null when no budget touches the period).
   // A budget problem must never take the finance figures down.
@@ -308,6 +375,7 @@ async function buildOverview({ companyId, user: rawUser, from, to, filters = {} 
   const trendFrom = trendStart(to);
 
   const financeAllowed = canSee(user, 'GL_REPORTS', 'VIEW');
+  const financeRaw = {};
   const salesAllowed = canSee(user, 'REPORTS', 'VIEW_FINANCIAL');
   const ledger = financeAllowed ? await hasLedgerData(companyId) : false;
   const till = salesAllowed ? await sales.hasSalesData(companyId) : false;
@@ -315,7 +383,7 @@ async function buildOverview({ companyId, user: rawUser, from, to, filters = {} 
   // Sections run one after the other (not in parallel) — see runLimited().
   const finance = !financeAllowed ? { available: false, reason: 'no_permission' }
     : !ledger ? { available: false, reason: 'no_data' }
-    : await financeSection(companyId, period, compare, trendFrom);
+    : await financeSection(companyId, period, compare, trendFrom, financeRaw);
   const salesData = !salesAllowed ? { available: false, reason: 'no_permission' }
     : !till ? { available: false, reason: 'no_data' }
     : await salesSection(companyId, period, compare, trendFrom, filters);
@@ -330,6 +398,10 @@ async function buildOverview({ companyId, user: rawUser, from, to, filters = {} 
   };
   const people = await safe('people', () => peopleSection({ companyId, user, period, compare, trendFrom }));
   const fleet = await safe('fleet', () => fleetSection({ companyId, user, period, compare, trendFrom }));
+  // Phase 3b: key ratios from the sections above (only those this user may see)
+  const kpis = await safe('kpis', () => buildKpiSection({
+    companyId, period, compare, finance, raw: financeRaw.pl ? financeRaw : null, people, fleet, sales: salesData,
+  }));
 
   return {
     period,
@@ -339,6 +411,7 @@ async function buildOverview({ companyId, user: rawUser, from, to, filters = {} 
     sales: salesData,
     people,
     fleet,
+    kpis,
   };
 }
 
@@ -365,5 +438,5 @@ module.exports = {
   hasLedgerData,
   canSee,
   // exported for unit tests
-  _internal: { runLimited, isValidDate, comparisonPeriod, priorYearPeriod, trendStart, pctChange, minusMonths },
+  _internal: { runLimited, isValidDate, comparisonPeriod, priorYearPeriod, trendStart, pctChange, minusMonths, balanceGroups, balanceSeries, monthlyTotals },
 };
