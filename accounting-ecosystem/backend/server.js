@@ -68,7 +68,7 @@ const paytimeChatRoutes  = require('./modules/paytime-chat/routes');
 
 let posRoutes, payrollRoutes, accountingRoutes, seanRoutes, interCompanyRoutes, coachingRoutes;
 let receiptsRoutes, barcodesRoutes, reportsRoutes;
-let inventoryRoutes, practiceRoutes, commanderRoutes, collectorRoutes, collectorPublicRoutes, slipsRoutes, insightsRoutes;
+let inventoryRoutes, practiceRoutes, commanderRoutes, collectorRoutes, collectorPublicRoutes, slipsRoutes, insightsRoutes, hrRoutes, assetsRoutes;
 
 if (isModuleEnabled('pos')) {
   posRoutes = require('./modules/pos');
@@ -89,6 +89,8 @@ if (isModuleEnabled('collector')) {
 }
 if (isModuleEnabled('slips'))      slipsRoutes = require('./modules/slips');
 if (isModuleEnabled('insights'))   insightsRoutes = require('./modules/insights');
+if (isModuleEnabled('hr'))         hrRoutes = require('./modules/hr');
+if (isModuleEnabled('assets'))     assetsRoutes = require('./modules/assets');
 
 // Coaching module — always load routes (routing is separate from DB connection).
 // DB connection is lazy: coaching module only connects to Postgres when first route is called.
@@ -541,6 +543,33 @@ if (insightsRoutes) {
   console.log('  ⬜ Insights module (owner reporting) — disabled');
 }
 
+// HR (2026-12-01) — employee records next to Paytime (reads employees/leave, own hr_* tables).
+if (hrRoutes) {
+  app.use('/api/hr',
+    authenticateToken,
+    requireModule('hr'),
+    auditMiddleware,
+    hrRoutes
+  );
+  console.log('  ✅ HR module — ACTIVE');
+} else {
+  console.log('  ⬜ HR module — disabled');
+}
+
+// Assets (2026-12-01) — asset & fleet register (renewals, services, odometer, fuel, documents).
+if (assetsRoutes) {
+  app.use('/api/assets',
+    authenticateToken,
+    requireModule('assets'),
+    auditMiddleware,
+    assetsRoutes
+  );
+  console.log('  ✅ Assets module — ACTIVE');
+} else {
+  console.log('  ⬜ Assets module — disabled');
+}
+
+
 // ─── Static File Serving ─────────────────────────────────────────────────────
 
 const ecosystemFrontendPath = path.join(__dirname, '..', 'frontend-ecosystem');
@@ -556,6 +585,8 @@ const collectorFrontendPath       = path.join(__dirname, 'frontend-collector'); 
 const collectorPublicFrontendPath = path.join(__dirname, 'frontend-collector-public'); // client-facing, NO authentication
 const slipsFrontendPath           = path.join(__dirname, 'frontend-slips');            // phone-first PWA, own login
 const insightsFrontendPath        = path.join(__dirname, 'frontend-insights');         // owner dashboard, token from dashboard SSO
+const hrFrontendPath              = path.join(__dirname, 'frontend-hr');               // HR app, token from dashboard SSO
+const assetsFrontendPath          = path.join(__dirname, 'frontend-assets');           // Assets app, token from dashboard SSO
 
 // ── Cache-Control helper ──────────────────────────────────────────────────────
 // HTML files: never cache — browser must always revalidate on navigation.
@@ -846,6 +877,16 @@ app.get(['/slips', '/slips/*'], (req, res) => sendHtml(res, path.join(slipsFront
 // the page picks up the 'insights_token' the Eco dashboard's SSO launch stores.
 app.use('/insights', express.static(insightsFrontendPath, staticOptions));
 app.get(['/insights', '/insights/*'], (req, res) => sendHtml(res, path.join(insightsFrontendPath, 'index.html')));
+
+// HR — single-page app. Auth at the API layer (/api/hr); the page picks up the
+// 'hr_token' the Eco dashboard's SSO launch stores.
+app.use('/hr', express.static(hrFrontendPath, staticOptions));
+app.get(['/hr', '/hr/*'], (req, res) => sendHtml(res, path.join(hrFrontendPath, 'index.html')));
+
+// Assets — single-page app. Auth at the API layer (/api/assets); the page picks
+// up the 'assets_token' the Eco dashboard's SSO launch stores.
+app.use('/assets', express.static(assetsFrontendPath, staticOptions));
+app.get(['/assets', '/assets/*'], (req, res) => sendHtml(res, path.join(assetsFrontendPath, 'index.html')));
 
 // Accounting: multi-page frontend (30+ HTML pages)
 app.get('/accounting', (req, res) => {

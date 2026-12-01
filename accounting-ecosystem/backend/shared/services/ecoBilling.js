@@ -30,7 +30,7 @@ const { APP_LABELS, todaySA, addDays } = require('./appSubscriptions');
 const BILLING_COMPANY_ID = () => Number(process.env.ECO_BILLING_COMPANY_ID || 40);
 // Lorenco's practice = Lorenco Accounting Services (company 38) since 2026-11-20 — its clients are billed directly.
 const { LORENCO_PRACTICE_ID, SUPER_COMPANY_ID } = require('../utils/ecoCompanies');
-const EXTRA_LABELS = { slips: 'Slips', insights: 'Insights', collector: 'Collector', commander: 'Commander' };
+const EXTRA_LABELS = { slips: 'Slips', insights: 'Insights', collector: 'Collector', commander: 'Commander', hr: 'HR', assets: 'Assets' };
 const appLabel = k => APP_LABELS[k] || EXTRA_LABELS[k] || k;
 
 const blank = v => v == null || String(v).trim() === '';

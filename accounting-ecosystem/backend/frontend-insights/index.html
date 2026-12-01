@@ -20,6 +20,10 @@
             </div>
         </div>
         <div class="period">
+            <div class="view-switch" role="tablist" aria-label="View">
+                <button class="btn btn-sm active" id="viewCompany" role="tab">This company</button>
+                <button class="btn btn-sm" id="viewGroup" role="tab" hidden>Group</button>
+            </div>
             <label class="inline">Period
                 <select id="preset">
                     <option value="mtd">This month to date</option>
@@ -129,6 +133,72 @@
                         <tbody id="recentSales"></tbody>
                     </table>
                 </div>
+            </div>
+        </section>
+
+        <!-- ── People (Paytime + HR) ───────────────────────────────────── -->
+        <section id="peopleSection" hidden>
+            <div class="section-head">
+                <h2>People &amp; payroll</h2>
+                <span class="source" id="peopleSource"></span>
+            </div>
+            <div class="kpi-grid" id="peopleKpis"></div>
+            <div class="grid-2">
+                <div class="panel" id="payrollTrendPanel">
+                    <div class="panel-head">
+                        <h3>Payroll cost to company</h3>
+                        <span class="muted small">Last 12 months · finalized payroll only</span>
+                    </div>
+                    <div class="chart-box"><canvas id="payrollTrend"></canvas></div>
+                </div>
+                <div class="panel" id="hrPanel">
+                    <div class="panel-head">
+                        <h3>HR — needs attention</h3>
+                        <span class="muted small">Next 60 days · open HR for the full list</span>
+                    </div>
+                    <div class="table-wrap"><table class="data"><tbody id="hrItems"></tbody></table></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── Fleet (Assets) ───────────────────────────────────────────── -->
+        <section id="fleetSection" hidden>
+            <div class="section-head">
+                <h2>Fleet &amp; equipment</h2>
+                <span class="source" id="fleetSource"></span>
+            </div>
+            <div class="kpi-grid" id="fleetKpis"></div>
+            <div class="grid-2">
+                <div class="panel">
+                    <div class="panel-head"><h3>Running costs per month</h3><span class="muted small">Fuel, services &amp; renewals</span></div>
+                    <div class="chart-box"><canvas id="fleetTrend"></canvas></div>
+                </div>
+                <div class="panel">
+                    <div class="panel-head"><h3>Needs attention</h3><span class="muted small">Renewals and services · next 60 days</span></div>
+                    <div class="table-wrap"><table class="data"><tbody id="fleetItems"></tbody></table></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── Group view ───────────────────────────────────────────────── -->
+        <section id="groupSection" hidden>
+            <div class="section-head">
+                <h2>Group overview</h2>
+                <span class="source">Sum of your companies</span>
+            </div>
+            <div class="panel">
+                <div class="panel-head"><h3>Companies</h3><span class="muted small" id="groupPick"></span></div>
+                <div id="groupChecks" class="group-checks"></div>
+            </div>
+            <div class="kpi-grid" id="groupKpis"></div>
+            <div class="panel">
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead><tr><th>Company</th><th class="num">Revenue</th><th class="num">Net profit</th><th class="num">Cash</th><th class="num">Till sales</th><th class="num">Payroll cost</th><th class="num">Employees</th><th class="num">Fleet costs</th></tr></thead>
+                        <tbody id="groupRows"></tbody>
+                    </table>
+                </div>
+                <ul class="muted small" id="groupNotes"></ul>
             </div>
         </section>
 

@@ -12,6 +12,8 @@
  *             classification and sign convention). Revenue / gross profit /
  *             net profit here therefore always equal Leo's P&L for the same
  *             dates.
+ *   people  — Paytime finalized payroll + HR attention (peopleFleetSections.js).
+ *   fleet   — Assets running costs + renewals/services due (peopleFleetSections.js).
  *   sales   — Checkout Charlie. Read through pos/services/salesAnalyticsService,
  *             which uses Charlie's report definitions (completed sales only,
  *             VAT-inclusive totals, endOfDay date rule).
@@ -35,6 +37,7 @@ const {
 } = require('../../accounting/services/profitLossService');
 const sales = require('../../pos/services/salesAnalyticsService');
 const db = require('../../accounting/config/database');
+const { peopleSection, fleetSection } = require('./peopleFleetSections');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TREND_MONTHS = 12;
@@ -301,17 +304,50 @@ async function buildOverview({ companyId, user, from, to, filters = {} }) {
     : !till ? { available: false, reason: 'no_data' }
     : await salesSection(companyId, period, compare, trendFrom, filters);
 
+  // People (Paytime + HR) and Fleet (Assets) — each checks its own permission and data.
+  // A failure in one of these must never take the finance/sales dashboard down.
+  const safe = async (name, fn) => {
+    try { return await fn(); } catch (err) {
+      console.error('[insights] ' + name + ' section:', err.message);
+      return { available: false, reason: 'error' };
+    }
+  };
+  const people = await safe('people', () => peopleSection({ companyId, user, period, compare, trendFrom }));
+  const fleet = await safe('fleet', () => fleetSection({ companyId, user, period, compare, trendFrom }));
+
   return {
     period,
     comparison: compare,
     generatedAt: new Date().toISOString(),
     finance,
     sales: salesData,
+    people,
+    fleet,
+  };
+}
+
+/**
+ * Headline Leo figures for one company and period (used by the group view):
+ * same P&L and balance code as the single-company dashboard.
+ */
+async function companyFinanceSnapshot(companyId, from, to) {
+  const [pl, bal] = await runLimited([
+    () => profitAndLoss(companyId, from, to),
+    () => balancesAt(companyId, to),
+  ], 1);
+  return {
+    revenue: round2(pl.operatingIncome),
+    grossProfit: round2(pl.grossProfit),
+    netProfit: round2(pl.netProfit),
+    cash: bal.cash, debtors: bal.debtors, creditors: bal.creditors,
   };
 }
 
 module.exports = {
   buildOverview,
+  companyFinanceSnapshot,
+  hasLedgerData,
+  canSee,
   // exported for unit tests
   _internal: { runLimited, isValidDate, comparisonPeriod, priorYearPeriod, trendStart, pctChange, minusMonths },
 };

@@ -22,6 +22,7 @@ const express = require('express');
 const { supabase } = require('../../config/database');
 const { requireCompany } = require('../../middleware/auth');
 const { buildOverview, _internal: { isValidDate } } = require('./services/overviewService');
+const { buildGroup, groupCandidates } = require('./services/groupService');
 
 const router = express.Router();
 const MAX_RANGE_DAYS = 3 * 366; // keeps one request bounded
@@ -89,6 +90,40 @@ router.get('/overview', async (req, res) => {
   } catch (err) {
     console.error('[insights] overview:', err.message);
     res.status(500).json({ error: 'Could not build the dashboard' });
+  }
+});
+
+/**
+ * GET /api/insights/group?from=YYYY-MM-DD&to=YYYY-MM-DD[&companies=1,2,3]
+ * Consolidated figures over the user's own companies (see services/groupService.js).
+ */
+router.get('/group', async (req, res) => {
+  // Light mode: just the list of companies (decides whether the page shows the Group button).
+  if (req.query.candidatesOnly === '1') {
+    try {
+      const list = await groupCandidates(req.user);
+      return res.json({ candidates: list.map(c => ({ companyId: c.companyId, name: c.name })) });
+    } catch (err) {
+      console.error('[insights] group candidates:', err.message);
+      return res.status(500).json({ error: 'Could not list your companies' });
+    }
+  }
+  const { from, to } = req.query;
+  if (!isValidDate(from) || !isValidDate(to)) {
+    return res.status(400).json({ error: 'from and to are required as YYYY-MM-DD dates' });
+  }
+  if (from > to) return res.status(400).json({ error: 'from must be on or before to' });
+  const days = (Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000;
+  if (days > MAX_RANGE_DAYS) return res.status(400).json({ error: 'Date range may be at most 3 years' });
+
+  const companyIds = typeof req.query.companies === 'string' && req.query.companies.trim()
+    ? req.query.companies.split(',').map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 100)
+    : null;
+  try {
+    res.json(await buildGroup({ user: req.user, from, to, companyIds }));
+  } catch (err) {
+    console.error('[insights] group:', err.message);
+    res.status(500).json({ error: 'Could not build the group view' });
   }
 });
 

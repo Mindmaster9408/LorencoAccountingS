@@ -37,6 +37,7 @@ body {
     padding: 10px 16px; border-radius: 10px; cursor: pointer; font-size: 0.9rem;
     font-family: inherit;
 }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .btn:hover { background: var(--surface-hover); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-primary { background: linear-gradient(135deg, var(--accent-dark), var(--accent)); color: #04201c; border: none; font-weight: 700; }

@@ -120,6 +120,34 @@ const modules = {
     routePrefix: '/api/insights',
     requiredTables: ['journals', 'journal_lines', 'accounts', 'sales', 'sale_items'],
   },
+  hr: {
+    name: 'HR',
+    key: 'hr',
+    // HR (2026-12-01) — sits next to Paytime: reads its employees + leave,
+    // keeps its own records (contracts, documents, disciplinary, training).
+    // On unless explicitly switched off (MODULE_HR_ENABLED=false), same as
+    // slips/insights. Real clients only see it once 'hr' is in their
+    // companies.modules_enabled; super admins bypass that (Rule F1).
+    active: (process.env.MODULE_HR_ENABLED || 'true').toLowerCase() === 'true',
+    version: '0.1.0',
+    description: 'Employee records next to Paytime: contracts, documents with expiry dates, disciplinary, training.',
+    routePrefix: '/api/hr',
+    requiredTables: ['employees', 'hr_employee_profiles', 'hr_documents', 'hr_contracts', 'hr_disciplinary', 'hr_training'],
+  },
+  assets: {
+    name: 'Assets',
+    key: 'assets',
+    // Asset register (2026-12-01) — vehicles, trailers, equipment: renewals
+    // (licence disc, roadworthy, insurance), services, odometer, fuel, documents.
+    // On unless explicitly switched off (MODULE_ASSETS_ENABLED=false). Real
+    // clients only see it once 'assets' is in companies.modules_enabled; super
+    // admins bypass that (Rule F1).
+    active: (process.env.MODULE_ASSETS_ENABLED || 'true').toLowerCase() === 'true',
+    version: '0.1.0',
+    description: 'Asset and fleet register: licence discs, roadworthy, insurance, services, fuel and running costs.',
+    routePrefix: '/api/assets',
+    requiredTables: ['assets', 'asset_renewals', 'asset_service_schedules', 'asset_service_logs', 'asset_meter_readings', 'asset_fuel_logs', 'asset_documents'],
+  },
 };
 
 /**

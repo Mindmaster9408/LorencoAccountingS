@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Assets — Lorenco Ecosystem</title>
+    <link rel="stylesheet" href="/assets/css/assets.css">
+</head>
+<body>
+    <div class="bg-glow bg-glow-1"></div>
+    <div class="bg-glow bg-glow-2"></div>
+
+    <header class="topbar">
+        <div class="brand">
+            <a href="/dashboard" class="back" title="Back to the Eco dashboard">&larr;</a>
+            <div>
+                <h1>Assets</h1>
+                <div class="muted small" id="companyName">&nbsp;</div>
+            </div>
+        </div>
+        <nav class="tabs" aria-label="Asset sections">
+            <a href="#/" data-tab="overview" class="tab">Overview</a>
+            <a href="#/assets" data-tab="assets" class="tab">Assets</a>
+        </nav>
+    </header>
+
+    <main>
+        <div id="status" class="status">Loading…</div>
+        <div id="view"></div>
+    </main>
+
+    <!-- Generic form dialog, filled by hr.js -->
+    <dialog id="formDialog">
+        <form id="dialogForm" method="dialog" novalidate>
+            <h3 id="dialogTitle"></h3>
+            <div id="dialogFields"></div>
+            <div id="dialogError" class="form-error" hidden></div>
+            <div class="dialog-actions">
+                <button type="button" class="btn" id="dialogCancel">Cancel</button>
+                <button type="submit" class="btn btn-primary" id="dialogSave">Save</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="/assets/js/assets.js"></script>
+</body>
+</html>

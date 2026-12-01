@@ -11,7 +11,7 @@
 
     var TOKEN_KEY = 'insights_token';
     var charts = {};
-    var state = { from: null, to: null, filters: { store: '', category: '', paymentMethod: '' }, loading: 0 };
+    var state = { from: null, to: null, filters: { store: '', category: '', paymentMethod: '' }, loading: 0, view: 'company', groupIds: null };
 
     var money = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 });
     var money2 = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -233,6 +233,130 @@
         }).join('');
     }
 
+    // ── People (Paytime + HR) ────────────────────────────────────────────────
+    var KIND = { document: 'Document', training: 'Training', contract: 'Contract', probation: 'Probation', warning: 'Warning', renewal: 'Renewal', service: 'Service' };
+    function attentionRows(items, nameKey) {
+        if (!items.length) return '<tr><td class="muted">Nothing expires or falls due in the next 60 days.</td></tr>';
+        return items.map(function (i) {
+            var label = i.urgency === 'expired' ? (i.kind === 'service' ? 'Overdue' : 'Expired') : i.urgency === 'due' ? 'Due soon' : 'Upcoming';
+            var title = String(i.title || '').replace(/_/g, ' ');
+            return '<tr><td><span class="pill ' + i.urgency + '">' + label + '</span></td><td>' + esc(i[nameKey] || '') + '</td><td class="muted">' +
+                esc(KIND[i.kind] || i.kind) + ': ' + esc(title) + '</td><td class="num muted">' + esc(i.date ? niceDate(i.date) : '') + '</td></tr>';
+        }).join('');
+    }
+
+    function renderPeople(pp, compareLabel) {
+        $('peopleSource').textContent = pp.source;
+        var cards = [
+            card({ label: 'Employees', value: count.format(pp.headcount), color: '#a78bfa',
+                change: '<span class="flat">' + count.format(pp.starters.value) + ' joined · ' + count.format(pp.leavers.value) + ' left</span> in period',
+                tip: 'Active employees in Paytime today. Joined / left = start or termination dates inside the period.' }),
+        ];
+        if (pp.payroll) {
+            var py = pp.payroll;
+            var monthsNote = py.finalizedMonths + ' of ' + py.months.length + ' payroll month' + (py.months.length === 1 ? '' : 's') + ' finalized';
+            cards.push(card({ label: 'Payroll cost to company', value: money.format(py.costToCompany.value), color: '#f472b6',
+                change: changeHtml(py.costToCompany.changePct, compareLabel, true),
+                tip: 'Gross pay + employer UIF + SDL from FINALIZED Paytime payroll for the calendar months in this period (' + monthsNote + '). Same figures as Paytime\'s 12-month analysis.' }));
+            cards.push(card({ label: 'Gross pay', value: money.format(py.gross.value), color: '#38bdf8',
+                change: changeHtml(py.gross.changePct, compareLabel, true), tip: 'Total gross pay on finalized payslips. ' + monthsNote + '.' }));
+            cards.push(card({ label: 'Net pay', value: money.format(py.net.value), color: '#34d399',
+                change: changeHtml(py.net.changePct, compareLabel, true), tip: 'What employees received, from finalized payslips.' }));
+            cards.push(card({ label: 'PAYE', value: money.format(py.paye.value), color: '#fbbf24',
+                change: changeHtml(py.paye.changePct, compareLabel, true), tip: 'Employees\' tax withheld on finalized payslips.' }));
+        }
+        if (pp.hr) {
+            var h = pp.hr.counts;
+            cards.push(card({ label: 'HR items expired', value: count.format(h.expired), color: '#f87171',
+                change: '<span class="flat">' + count.format(h.due) + ' due within 14 days</span>',
+                tip: 'From the HR app: documents, training, contracts, probation' + ' (and warnings for owners/admins).' }));
+        }
+        $('peopleKpis').innerHTML = cards.join('');
+
+        $('payrollTrendPanel').hidden = !pp.payroll;
+        if (pp.payroll) {
+            drawChart('payrollTrend', {
+                data: {
+                    labels: pp.payroll.trend.months.map(monthLabel),
+                    datasets: [
+                        { type: 'bar', label: 'Cost to company', data: pp.payroll.trend.costToCompany, backgroundColor: 'rgba(244,114,182,0.55)', borderRadius: 4, yAxisID: 'y', order: 2 },
+                        { type: 'line', label: 'Employees paid', data: pp.payroll.trend.employeesPaid, borderColor: '#a78bfa', backgroundColor: '#a78bfa', tension: 0.3, yAxisID: 'y1', order: 1 },
+                    ],
+                },
+                options: { scales: { y: moneyAxis(), y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#94a3b8', precision: 0 } } } },
+            });
+        }
+        $('hrPanel').hidden = !pp.hr;
+        if (pp.hr) $('hrItems').innerHTML = attentionRows(pp.hr.items, 'employeeName');
+    }
+
+    // ── Fleet (Assets) ───────────────────────────────────────────────────────
+    function renderFleet(f, compareLabel) {
+        $('fleetSource').textContent = f.source;
+        var c = f.counts, b = f.breakdown;
+        $('fleetKpis').innerHTML = [
+            card({ label: 'Running costs', value: money.format(f.runningCosts.value), color: '#fb923c',
+                change: changeHtml(f.runningCosts.changePct, compareLabel, true),
+                tip: 'Fuel ' + money.format(b.fuel) + ' + services & repairs ' + money.format(b.service) + ' + renewals ' + money.format(b.renewal) + ' in the period. Purchase prices are not running costs.' }),
+            card({ label: 'Assets in use', value: count.format(c.live), color: '#38bdf8',
+                change: '<span class="flat">' + count.format(c.vehicles) + ' vehicles · ' + count.format(c.inRepair) + ' in repair</span>',
+                tip: 'Assets that are not disposed or sold.' }),
+            card({ label: 'Expired / overdue', value: count.format(c.expired), color: '#f87171',
+                change: '<span class="flat">' + count.format(c.due) + ' due within 14 days</span>',
+                tip: 'Licence discs, roadworthy, insurance and other renewals past their date, plus services overdue by date or km.' }),
+        ].join('');
+        drawChart('fleetTrend', {
+            data: {
+                labels: f.trend.map(function (m) { return monthLabel(m.month); }),
+                datasets: [
+                    { type: 'bar', label: 'Fuel', data: f.trend.map(function (m) { return m.fuel; }), backgroundColor: 'rgba(251,146,60,0.7)', stack: 'c', borderRadius: 3 },
+                    { type: 'bar', label: 'Services & repairs', data: f.trend.map(function (m) { return m.service; }), backgroundColor: 'rgba(56,189,248,0.7)', stack: 'c', borderRadius: 3 },
+                    { type: 'bar', label: 'Renewals', data: f.trend.map(function (m) { return m.renewal; }), backgroundColor: 'rgba(167,139,250,0.7)', stack: 'c', borderRadius: 3 },
+                ],
+            },
+            options: { scales: { x: { stacked: true, ticks: { color: '#94a3b8' }, grid: { display: false } }, y: Object.assign(moneyAxis(), { stacked: true }) } },
+        });
+        $('fleetItems').innerHTML = attentionRows(f.items, 'assetName');
+    }
+
+    // ── Group view ───────────────────────────────────────────────────────────
+    function renderGroup(g) {
+        var chosen = state.groupIds || g.companies.map(function (c) { return c.companyId; });
+        $('groupChecks').innerHTML = g.candidates.map(function (c) {
+            return '<label><input type="checkbox" value="' + c.companyId + '"' + (chosen.indexOf(c.companyId) !== -1 ? ' checked' : '') + '> ' + esc(c.name) + '</label>';
+        }).join('');
+        $('groupPick').textContent = g.companies.length + ' of ' + g.candidates.length + ' companies' + (g.truncated ? ' (first 25 only)' : '');
+        Array.prototype.forEach.call($('groupChecks').querySelectorAll('input'), function (el) {
+            el.onchange = function () {
+                var ids = Array.prototype.filter.call($('groupChecks').querySelectorAll('input'), function (x) { return x.checked; })
+                    .map(function (x) { return +x.value; });
+                if (!ids.length) { el.checked = true; return; }   // keep at least one company
+                state.groupIds = ids;
+                load();
+            };
+        });
+        var t = g.totals;
+        var m = function (v) { return v == null ? '—' : money.format(v); };
+        $('groupKpis').innerHTML = [
+            card({ label: 'Group revenue', value: m(t.revenue), color: '#34d399', change: '<span class="flat">excl. VAT</span>', tip: 'Sum of each company\'s P&L operating income (Ledger Leo). Intercompany sales are not eliminated.' }),
+            card({ label: 'Group net profit', value: m(t.netProfit), color: t.netProfit != null && t.netProfit < 0 ? '#f87171' : '#4ade80', change: '<span class="flat">sum of companies</span>', tip: 'Sum of each company\'s net profit (Ledger Leo).' }),
+            card({ label: 'Group cash', value: m(t.cash), color: '#a78bfa', change: '<span class="flat">at period end</span>', tip: 'Sum of each company\'s net bank and cash balance at the end of the period.' }),
+            card({ label: 'Payroll cost', value: m(t.payrollCost), color: '#f472b6', change: '<span class="flat">' + (t.headcount == null ? '—' : count.format(t.headcount)) + ' employees</span>', tip: 'Sum of finalized Paytime payroll cost to company.' }),
+        ].join('');
+        var cell = function (v, isCount) { return '<td class="num">' + (v == null ? '<span class="muted">—</span>' : (isCount ? count.format(v) : money.format(v))) + '</td>'; };
+        $('groupRows').innerHTML = g.companies.map(function (c) {
+            return '<tr><td>' + esc(c.name) + '</td>' + cell(c.revenue) + cell(c.netProfit) + cell(c.cash) + cell(c.tillSales) + cell(c.payrollCost) + cell(c.headcount, true) + cell(c.fleetCost) + '</tr>';
+        }).join('') + (g.companies.length > 1 ? '<tr class="total"><td>Total</td>' + cell(t.revenue) + cell(t.netProfit) + cell(t.cash) + cell(t.tillSales) + cell(t.payrollCost) + cell(t.headcount, true) + cell(t.fleetCost) + '</tr>' : '');
+        $('groupNotes').innerHTML = g.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
+    }
+
+    function setView(view) {
+        state.view = view;
+        $('viewCompany').classList.toggle('active', view === 'company');
+        $('viewGroup').classList.toggle('active', view === 'group');
+        load();
+    }
+
     // ── Charts ───────────────────────────────────────────────────────────────
     function moneyAxis() {
         return { ticks: { color: '#94a3b8', callback: function (v) { return compactMoney(v); } }, grid: { color: 'rgba(255,255,255,0.06)' } };
@@ -278,6 +402,23 @@
         Object.keys(state.filters).forEach(function (k) { if (state.filters[k]) q.set(k, state.filters[k]); });
         var ticket = ++state.loading;
         showStatus('Loading…');
+        var companySections = ['financeSection', 'salesSection', 'peopleSection', 'fleetSection'];
+        if (state.view === 'group') {
+            var gq = new URLSearchParams({ from: state.from, to: state.to });
+            if (state.groupIds) gq.set('companies', state.groupIds.join(','));
+            companySections.concat(['nothing']).forEach(function (id) { $(id).hidden = true; });
+            api('/api/insights/group?' + gq.toString()).then(function (g) {
+                if (ticket !== state.loading) return;
+                showStatus('');
+                var note = $('periodNote');
+                note.hidden = false;
+                note.textContent = niceDate(g.period.from) + ' – ' + niceDate(g.period.to) + '  ·  group of ' + g.companies.length + ' compan' + (g.companies.length === 1 ? 'y' : 'ies');
+                $('groupSection').hidden = false;
+                renderGroup(g);
+            }).catch(function (err) { if (ticket === state.loading) handleError(err); });
+            return;
+        }
+        $('groupSection').hidden = true;
         api('/api/insights/overview?' + q.toString()).then(function (data) {
             if (ticket !== state.loading) return; // a newer request superseded this one
             showStatus('');
@@ -291,14 +432,19 @@
             $('salesSection').hidden = !data.sales.available;
             if (data.finance.available) renderFinance(data.finance, label);
             if (data.sales.available) renderSales(data.sales, label);
+            var people = data.people || { available: false }, fleet = data.fleet || { available: false };
+            $('peopleSection').hidden = !people.available;
+            $('fleetSection').hidden = !fleet.available;
+            if (people.available) renderPeople(people, label);
+            if (fleet.available) renderFleet(fleet, label);
 
-            var none = !data.finance.available && !data.sales.available;
+            var none = !data.finance.available && !data.sales.available && !people.available && !fleet.available;
             $('nothing').hidden = !none;
             if (none) {
-                var perm = data.finance.reason === 'no_permission' && data.sales.reason === 'no_permission';
+                var perm = data.finance.reason === 'no_permission' && data.sales.reason === 'no_permission' && people.reason !== 'no_data' && fleet.reason !== 'no_data';
                 $('nothingText').textContent = perm
                     ? 'Your role does not include access to financial or sales reports for this company.'
-                    : 'This company has no posted accounting entries or till sales yet. Once Ledger Leo or Checkout Charlie is in use, the dashboard fills itself.';
+                    : 'This company has no posted accounting entries, till sales, payroll or assets yet. Once Ledger Leo, Checkout Charlie, Paytime or Assets is in use, the dashboard fills itself.';
             }
         }).catch(function (err) {
             if (ticket !== state.loading) return;
@@ -329,6 +475,13 @@
             $('companyName').textContent = ctx.company.name || ('Company ' + ctx.company.id);
             document.title = 'Insights — ' + (ctx.company.name || 'Lorenco Ecosystem');
         }).catch(function () { /* overview call reports the error */ });
+
+        $('viewCompany').addEventListener('click', function () { setView('company'); });
+        $('viewGroup').addEventListener('click', function () { setView('group'); });
+        // Show the Group button only for users with more than one company to consolidate.
+        api('/api/insights/group?candidatesOnly=1').then(function (g) {
+            $('viewGroup').hidden = !(g.candidates && g.candidates.length > 1);
+        }).catch(function () { /* no group view */ });
 
         $('preset').addEventListener('change', applyPreset);
         $('applyCustom').addEventListener('click', function () {

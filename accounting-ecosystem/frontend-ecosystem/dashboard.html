@@ -2190,6 +2190,34 @@
                 path: '/insights',
                 cssClass: 'insights',
                 testing: true,   // shows a "Testing" label on the tile (Ruan 2026-11-11)
+            },
+            {
+                // HR (2026-12-01) — employee records next to Paytime: contracts,
+                // documents with expiry reminders, disciplinary, training, leave view.
+                // Super admins see it automatically (Rule F1); real clients only once
+                // 'hr' is in modules_enabled.
+                key: 'hr',
+                name: 'HR',
+                subtitle: 'People & Compliance',
+                icon: '&#128101;',
+                desc: 'Contracts, employee documents with expiry reminders, disciplinary records and training, alongside Paytime.',
+                path: '/hr',
+                cssClass: 'insights',
+                testing: true,
+            },
+            {
+                // Assets (2026-12-01) — asset & fleet register: licence discs, roadworthy,
+                // insurance, services, odometer, fuel and running costs. Super admins see
+                // it automatically (Rule F1); real clients only once 'assets' is in
+                // modules_enabled.
+                key: 'assets',
+                name: 'Assets',
+                subtitle: 'Fleet & Equipment',
+                icon: '&#128666;',
+                desc: 'Vehicles and equipment in one register: licence disc, roadworthy and insurance reminders, services, fuel and cost per km.',
+                path: '/assets',
+                cssClass: 'insights',
+                testing: true,
             }
         ];
 
