@@ -60,7 +60,20 @@ function createPrivateFileStore(bucketName) {
     return result.url;
   }
 
-  return { bucketName, upload, signedUrl };
+  /** The stored file's bytes, for routes that stream a file through the API (auth + company check first). */
+  async function download(storagePath) {
+    const { data, error } = await db().storage.from(bucketName).download(storagePath);
+    if (error || !data) throw new Error((error && error.message) || 'Storage download failed');
+    return Buffer.from(await data.arrayBuffer());
+  }
+
+  /** Remove a stored file. Best effort for clean-up paths: the caller decides whether a failure matters. */
+  async function remove(storagePath) {
+    const { error } = await db().storage.from(bucketName).remove([storagePath]);
+    if (error) throw new Error(error.message || 'Storage remove failed');
+  }
+
+  return { bucketName, upload, signedUrl, download, remove };
 }
 
 module.exports = { createPrivateFileStore, sha256Hex, buildStoragePath };

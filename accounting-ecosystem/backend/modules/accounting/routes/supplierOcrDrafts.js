@@ -26,9 +26,8 @@
 const express    = require('express');
 const multer     = require('multer');
 const path       = require('path');
-const fs         = require('fs');
-const { v4: uuidv4 } = require('uuid');
 const router     = express.Router();
+const { createPrivateFileStore } = require('../../../shared/services/privateFileStore');
 
 const { supabase }      = require('../../../config/database');
 const { getRoleAccount, missingRoleMessage } = require('../services/accountRoles'); // audit R9: account roles, no hard-coded codes
@@ -38,23 +37,15 @@ const InvoiceOcrService = require('../../../sean/invoice-ocr-service');
 const AuditLogger       = require('../services/auditLogger');
 const { authenticate, hasPermission } = require('../middleware/auth');
 
-// ── Upload directory setup ────────────────────────────────────────────────────
-const UPLOAD_DIR = path.join(__dirname, '../../../uploads/accounting/supplier_invoice_ocr_drafts');
-if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-
-// Multer: disk storage — file must be retained for reviewer to see the original
-const ocrDraftStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
-  filename: (req, file, cb) => {
-    const companyId = req.companyId || 'unknown';
-    const uid = uuidv4().split('-')[0];
-    const ext = path.extname(file.originalname).toLowerCase() || '';
-    cb(null, `co${companyId}_${uid}_${Date.now()}${ext}`);
-  },
-});
+// ── Original invoice file storage ─────────────────────────────────────────────
+// The original must be retained for the reviewer (and the audit trail). It lives in a
+// PRIVATE Supabase Storage bucket, never on the server disk (2026-12-01, sellable-blocker
+// K5): Render's disk is wiped on every deploy. multer only buffers in memory.
+// supplier_invoice_ocr_drafts.file_path holds the storage path (<companyId>/ocr/<uuid>.<ext>).
+const ocrDraftFiles = createPrivateFileStore('leo-supplier-invoices');
 
 const ocrUpload = multer({
-  storage: ocrDraftStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024 }, // 20 MB
   fileFilter: (_req, file, cb) => {
     if (InvoiceOcrService.isAllowedFile(file.mimetype, file.originalname)) {
@@ -105,17 +96,15 @@ router.post(
   async (req, res) => {
     const companyId = req.companyId;
     const userId    = req.user?.userId || null;
-    let   savedFilePath = null;
+    let   storedPath = null;
 
     try {
       if (!req.file) {
         return res.status(400).json({ error: 'No file uploaded. Send the invoice PDF or image in form field "file".' });
       }
 
-      savedFilePath = req.file.path; // disk path set by multer
-
-      // Run OCR — in-memory buffer read from the saved file
-      const fileBuffer = fs.readFileSync(savedFilePath);
+      // Run OCR on the in-memory buffer (nothing is stored until OCR succeeded)
+      const fileBuffer = req.file.buffer;
       const isPdf = req.file.mimetype === 'application/pdf' ||
                     path.extname(req.file.originalname).toLowerCase() === '.pdf';
 
@@ -161,9 +150,14 @@ router.post(
         account_id:  null, // GL account — requires human mapping
       }));
 
-      // Relative path stored in DB (strip absolute prefix for portability)
-      const relPath = path.relative(path.join(__dirname, '../../../'), savedFilePath)
-                          .replace(/\\/g, '/');
+      // Keep the original in private storage; the DB stores only the storage path
+      ({ storagePath: storedPath } = await ocrDraftFiles.upload({
+        companyId,
+        ownerId:          'ocr',
+        buffer:           fileBuffer,
+        originalFilename: req.file.originalname,
+        contentType:      req.file.mimetype,
+      }));
 
       const { data: draft, error: insertErr } = await supabase
         .from('supplier_invoice_ocr_drafts')
@@ -174,7 +168,7 @@ router.post(
           original_filename:  req.file.originalname,
           file_mime_type:     req.file.mimetype,
           file_size_bytes:    req.file.size,
-          file_path:          relPath,
+          file_path:          storedPath,
           ocr_raw:            ocrResult,
           extracted_header:   extractedHeader,
           extracted_lines:    extractedLines,
@@ -212,9 +206,9 @@ router.post(
       });
 
     } catch (err) {
-      // Clean up saved file if draft insert failed
-      if (savedFilePath && fs.existsSync(savedFilePath)) {
-        try { fs.unlinkSync(savedFilePath); } catch (_) {}
+      // Clean up the stored file if the draft insert failed (no record → no orphan)
+      if (storedPath) {
+        await ocrDraftFiles.remove(storedPath).catch(() => {});
       }
       console.error('[supplierOcrDrafts/upload] Error:', err.message);
       if (err.message && err.message.includes('accepted for invoice OCR')) {
@@ -306,12 +300,18 @@ router.get('/:id/file', authenticate, hasPermission('ap.invoice.view'), async (r
     if (!draft) return res.status(404).json({ error: 'OCR draft not found' });
     if (!draft.file_path) return res.status(404).json({ error: 'No file stored for this draft' });
 
-    const absPath = path.join(__dirname, '../../../', draft.file_path);
-    if (!fs.existsSync(absPath)) return res.status(404).json({ error: 'File not found on disk' });
+    let buffer;
+    try {
+      buffer = await ocrDraftFiles.download(draft.file_path);
+    } catch (e) {
+      console.error('[supplierOcrDrafts GET /:id/file] storage download failed:', e.message);
+      return res.status(404).json({ error: 'File not found in storage' });
+    }
 
+    const safeName = String(draft.original_filename || 'invoice').replace(/["\r\n]/g, '');
     res.setHeader('Content-Type', draft.file_mime_type || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `inline; filename="${draft.original_filename}"`);
-    res.sendFile(absPath);
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.send(buffer);
   } catch (err) {
     console.error('[supplierOcrDrafts GET /:id/file] Error:', err.message);
     res.status(500).json({ error: err.message });

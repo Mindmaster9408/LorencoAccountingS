@@ -83,7 +83,7 @@ router.get('/check', authenticate, async (req, res) => {
     const { date } = req.query;
     if (!date) return res.status(400).json({ error: 'date query parameter is required' });
 
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('accounting_periods')
       .select('id, from_date, to_date')
       .eq('company_id', req.user.companyId)
@@ -91,6 +91,9 @@ router.get('/check', authenticate, async (req, res) => {
       .gte('to_date', date)
       .eq('is_locked', true)
       .limit(1);
+
+    // Fail closed (audit K3): never answer "open" when the lock state could not be read
+    if (error) throw new Error(error.message);
 
     const locked = !!(data && data.length > 0);
     res.json({

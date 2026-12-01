@@ -19,7 +19,7 @@
  *        net to retained earnings: CREDIT if profit, DEBIT if loss
  *   5. Validate journal balances (safety check — math guarantees balance)
  *   6. Atomic pg transaction: INSERT journal header (posted) + lines + close record
- *   7. Optionally lock the matching accounting_period
+ *   7. Same transaction: lock the WHOLE financial year (default; see planYearLock)
  *
  * Opening Balances logic:
  *   - Validate debits = credits via JournalService
@@ -57,6 +57,54 @@ function requireAccountant(req, res, next) {
   return res.status(403).json({ error: 'Year-end close requires accountant or admin access' });
 }
 
+// ─── Year lock planning (audit R7, 2026-12-01) ───────────────────────────────
+// A closed year must be fully locked: every day from fromDate to toDate. Periods never
+// overlap (enforced by POST /periods), so the plan is:
+//   - periods fully inside the year → lock them
+//   - days of the year no period covers → create locked periods for those gaps
+//   - a period that runs past either end of the year → STOP: locking it would also lock
+//     days outside the year (e.g. a 6-year period would lock future months). The user
+//     must split it first, or deliberately close with lockPeriod=false.
+
+function addDaysYmd(ymd, n) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + n));
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * @param {(text: string, params: any[]) => Promise<{rows: any[]}>} query  pg query fn (pool or tx client)
+ * @returns {Promise<{inside: object[], straddling: object[], gaps: {from: string, to: string}[]}>}
+ */
+async function planYearLock(query, companyId, fromDate, toDate, { forUpdate = false } = {}) {
+  const { rows } = await query(
+    `SELECT id, to_char(from_date, 'YYYY-MM-DD') AS from_date,
+            to_char(to_date, 'YYYY-MM-DD') AS to_date, is_locked
+       FROM accounting_periods
+      WHERE company_id = $1 AND from_date <= $3 AND to_date >= $2
+      ORDER BY from_date${forUpdate ? ' FOR UPDATE' : ''}`,
+    [companyId, fromDate, toDate]
+  );
+  const straddling = rows.filter(r => r.from_date < fromDate || r.to_date > toDate);
+  const inside     = rows.filter(r => r.from_date >= fromDate && r.to_date <= toDate);
+  const gaps = [];
+  let cursor = fromDate;
+  for (const r of inside) {
+    if (r.from_date > cursor) gaps.push({ from: cursor, to: addDaysYmd(r.from_date, -1) });
+    const next = addDaysYmd(r.to_date, 1);
+    if (next > cursor) cursor = next;
+  }
+  if (cursor <= toDate) gaps.push({ from: cursor, to: toDate });
+  return { inside, straddling, gaps };
+}
+
+function straddleError(straddling, fromDate, toDate) {
+  const list = straddling.map(p => `${p.from_date} to ${p.to_date}`).join(', ');
+  return `Accounting period ${list} runs past the financial year ${fromDate} to ${toDate}. ` +
+         'Locking it would also lock dates outside this year. Split that period on Accounting Periods first, ' +
+         'or close the year with lockPeriod=false to leave it open on purpose.';
+}
+
 // ─── Routes ──────────────────────────────────────────────────────────────────
 
 /**
@@ -88,11 +136,15 @@ router.get('/records', authenticate, hasPermission('report.view'), async (req, r
  *   fromDate           {string}  YYYY-MM-DD — start of financial year
  *   toDate             {string}  YYYY-MM-DD — end of financial year (closing journal date)
  *   financialYearLabel {string}  e.g. "2025" or "FY2025"
- *   lockPeriod         {boolean} if true, lock the accounting_period covering toDate (optional)
+ *   lockPeriod         {boolean} DEFAULT TRUE (audit R7, 2026-12-01): lock the whole financial
+ *                      year in the same transaction as the closing journal. Send false only to
+ *                      deliberately leave the year open (audited). Re-opening later = admin unlock
+ *                      on Accounting Periods, which is audited too.
  */
 router.post('/close', authenticate, requireAccountant, async (req, res) => {
   try {
-    const { fromDate, toDate, financialYearLabel, lockPeriod = false } = req.body;
+    const { fromDate, toDate, financialYearLabel } = req.body;
+    const lockPeriod = !(req.body.lockPeriod === false || req.body.lockPeriod === 'false');
     const companyId = req.user.companyId;
     const userId    = req.user.id;
 
@@ -157,6 +209,17 @@ router.post('/close', authenticate, requireAccountant, async (req, res) => {
         error: `The closing date ${toDate} falls within a locked accounting period. ` +
                'Unlock the period before running year-end close.'
       });
+    }
+
+    // ── 4b. Year lock must be possible BEFORE anything is written (audit R7) ──
+    if (lockPeriod) {
+      const plan = await planYearLock((t, p) => db.query(t, p), companyId, fromDate, toDate);
+      if (plan.straddling.length) {
+        return res.status(422).json({
+          error: straddleError(plan.straddling, fromDate, toDate),
+          straddlingPeriods: plan.straddling,
+        });
+      }
     }
 
     // ── 5 + 6. P&L balances for the year, summed in SQL ──────────────────────
@@ -281,6 +344,7 @@ router.post('/close', authenticate, requireAccountant, async (req, res) => {
     // year-end closing entries are not VAT-generating transactions.
     const client = await db.getClient();
     let closingJournalId;
+    let periodLockResult = null;
     try {
       await client.query('BEGIN');
 
@@ -334,6 +398,37 @@ router.post('/close', authenticate, requireAccountant, async (req, res) => {
         [companyId, financialYearLabel, fromDate, toDate, closingJournalId, userId, netIncome]
       );
 
+      // Lock the whole year in the SAME transaction: closed and locked together, or neither.
+      if (lockPeriod) {
+        const plan = await planYearLock((t, p) => client.query(t, p), companyId, fromDate, toDate, { forUpdate: true });
+        if (plan.straddling.length) throw new Error(straddleError(plan.straddling, fromDate, toDate));
+
+        const toLock = plan.inside.filter(p => !p.is_locked).map(p => p.id);
+        if (toLock.length) {
+          await client.query(
+            `UPDATE accounting_periods SET is_locked = true, locked_by_user_id = $2
+              WHERE company_id = $1 AND id = ANY($3::int[])`,
+            [companyId, userId, toLock]
+          );
+        }
+        const created = [];
+        for (const g of plan.gaps) {
+          const { rows } = await client.query(
+            `INSERT INTO accounting_periods (company_id, from_date, to_date, is_locked, locked_by_user_id)
+             VALUES ($1, $2, $3, true, $4) RETURNING id`,
+            [companyId, g.from, g.to, userId]
+          );
+          created.push({ id: rows[0].id, from_date: g.from, to_date: g.to });
+        }
+        periodLockResult = {
+          success: true,
+          message: 'Financial year locked',
+          lockedPeriodIds: toLock,
+          alreadyLockedPeriodIds: plan.inside.filter(p => p.is_locked).map(p => p.id),
+          createdPeriods: created,
+        };
+      }
+
       await client.query('COMMIT');
 
     } catch (txErr) {
@@ -343,41 +438,7 @@ router.post('/close', authenticate, requireAccountant, async (req, res) => {
       client.release();
     }
 
-    // ── 9. Optionally lock the accounting period ─────────────────────────────
-    // This step runs AFTER the main transaction. A lock failure does NOT undo the
-    // year-end close — the close record and journal are permanent. The user can
-    // lock the period manually via POST /api/accounting/periods/:id/lock if needed.
-    let periodLockResult = null;
-    if (lockPeriod) {
-      const { data: period, error: pErr } = await supabase
-        .from('accounting_periods')
-        .select('id, is_locked, from_date, to_date')
-        .eq('company_id', companyId)
-        .lte('from_date', toDate)
-        .gte('to_date', fromDate)
-        .limit(1)
-        .maybeSingle();
-
-      if (pErr) {
-        periodLockResult = { success: false, message: 'Failed to query accounting period: ' + pErr.message };
-      } else if (!period) {
-        periodLockResult = { success: false, message: 'No accounting period found covering this date range. Lock it manually if needed.' };
-      } else if (period.is_locked) {
-        periodLockResult = { success: true, message: 'Period was already locked', periodId: period.id };
-      } else {
-        const { error: lockErr } = await supabase
-          .from('accounting_periods')
-          .update({ is_locked: true, locked_by_user_id: userId })
-          .eq('id', period.id)
-          .eq('company_id', companyId);
-
-        periodLockResult = lockErr
-          ? { success: false, message: 'Close succeeded but period lock failed: ' + lockErr.message }
-          : { success: true, message: 'Period locked successfully', periodId: period.id };
-      }
-    }
-
-    // ── 10. Audit log ────────────────────────────────────────────────────────
+    // ── 9. Audit log (the year lock now happens inside the transaction above) ─
     await AuditLogger.logUserAction(
       req,
       'YEAR_END_CLOSE',
@@ -392,6 +453,9 @@ router.post('/close', authenticate, requireAccountant, async (req, res) => {
         closingJournalId,
         lineCount:    closingLines.length,
         periodLocked: lockPeriod && periodLockResult?.success === true,
+        // Leaving a closed year open is a deliberate choice — make it visible in the audit trail
+        leftOpenOnPurpose: !lockPeriod,
+        periodLock: periodLockResult,
       },
       `Year-end close completed for ${financialYearLabel}`
     );
@@ -514,3 +578,4 @@ router.post('/opening-balances', authenticate, requireAccountant, async (req, re
 });
 
 module.exports = router;
+module.exports.planYearLock = planYearLock; // exported for unit tests

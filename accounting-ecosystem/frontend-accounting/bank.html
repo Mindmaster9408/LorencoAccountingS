@@ -7,7 +7,6 @@
     <script src="js/navigation.js"></script>
     <script src="js/theme-guard.js"></script>
     <script src="js/polyfills.js"></script>
-    <script src="js/ledger.js"></script>
     <style>
         * {
             margin: 0;
@@ -1942,64 +1941,10 @@
 
         safeLocalStorage.setItem('seanAIEnabled', 'true');
 
-        // Store uploaded files for each transaction
-        const transactionFiles = {};
-        
+        // 📎 on a transaction row opens the real attachments modal (files are stored
+        // server-side in private storage — 2026-12-01; the old simulated upload is gone).
         function openUploadModal(transactionId) {
-            // Show upload modal/page for this transaction
-            const fileCount = transactionFiles[transactionId] ? transactionFiles[transactionId].length : 0;
-            
-            const uploadOptions = `
-📎 Upload Documents for Transaction #${transactionId}
-
-Current files: ${fileCount}
-
-In the full version, this would open a dedicated upload page where you can:
-• Drag and drop files
-• Take photos of receipts
-• Scan documents
-• Link to cloud storage (Google Drive, Dropbox)
-
-Sean AI will automatically:
-• Extract invoice details
-• Match to suppliers/customers
-• Suggest account allocation
-• Detect duplicate documents
-
-Click OK to simulate uploading a file.`;
-
-            if (confirm(uploadOptions)) {
-                // Simulate adding a file
-                if (!transactionFiles[transactionId]) {
-                    transactionFiles[transactionId] = [];
-                }
-                
-                transactionFiles[transactionId].push({
-                    name: 'Invoice_' + Date.now() + '.pdf',
-                    size: 125000,
-                    type: 'application/pdf',
-                    uploadedAt: new Date()
-                });
-                
-                const fileCount = transactionFiles[transactionId].length;
-                
-                // Update the paperclip link
-                const uploadLink = document.getElementById(`uploadLink${transactionId}`);
-                const fileCountSpan = document.getElementById(`fileCount${transactionId}`);
-                if (uploadLink && fileCountSpan) {
-                    uploadLink.classList.add('has-files');
-                    fileCountSpan.textContent = fileCount;
-                    fileCountSpan.style.display = 'inline';
-                }
-                
-                // Update attachment count
-                const attachCount = document.getElementById(`attachCount${transactionId}`);
-                if (attachCount) {
-                    attachCount.textContent = fileCount;
-                }
-                
-                alert(`✅ Document uploaded successfully!\n\nSean AI is analyzing the document...`);
-            }
+            showAttachments(transactionId);
         }
 
         function selectAccount(card, accountId) {
@@ -5683,57 +5628,54 @@ Click OK to simulate uploading a file.`;
             currentTransactionId = null;
         }
         
+        // Real attachment API (2026-12-01): files live in private server storage, scoped to the company.
+        function setAttachmentCount(transactionId, n) {
+            const countEl = document.getElementById(`attachCount${transactionId}`);
+            if (countEl) countEl.textContent = n;
+        }
+
         async function loadAttachments(transactionId) {
-            // For demo, show sample attachments
             const attachmentsListEl = document.getElementById('attachmentsList');
-            
-            // Demo data - in production this would fetch from API
-            const demoAttachments = transactionId === 1 ? [
-                {
-                    id: 1,
-                    original_filename: 'invoice_abc_corp.pdf',
-                    file_size: 245678,
-                    created_at: '2026-01-14T10:30:00',
-                    first_name: 'Demo',
-                    last_name: 'User'
-                },
-                {
-                    id: 2,
-                    original_filename: 'receipt.jpg',
-                    file_size: 125890,
-                    created_at: '2026-01-14T11:15:00',
-                    first_name: 'Demo',
-                    last_name: 'User'
-                }
-            ] : [];
-            
-            if (demoAttachments.length === 0) {
+            attachmentsListEl.innerHTML = '<div class="no-attachments">Loading attachments…</div>';
+
+            let attachments = [];
+            try {
+                const res = await fetch(`${API_URL}/bank/transactions/${encodeURIComponent(transactionId)}/attachments`, { headers: getAuthHeaders() });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+                attachments = data.attachments || [];
+            } catch (err) {
+                attachmentsListEl.innerHTML = '<div class="no-attachments">Could not load attachments: ' + escapeHtml(err.message) + '</div>';
+                return;
+            }
+            // The modal may have been closed or switched to another transaction meanwhile
+            if (String(currentTransactionId) !== String(transactionId)) return;
+
+            if (attachments.length === 0) {
                 attachmentsListEl.innerHTML = '<div class="no-attachments">No attachments yet. Upload files to get started.</div>';
             } else {
-                attachmentsListEl.innerHTML = demoAttachments.map(att => `
+                attachmentsListEl.innerHTML = attachments.map(att => {
+                    const who = [att.first_name, att.last_name].filter(Boolean).join(' ') || att.uploaded_by_email || 'unknown';
+                    return `
                     <div class="attachment-item">
                         <div class="attachment-info">
-                            <div class="attachment-icon">${getFileIcon(att.original_filename)}</div>
+                            <div class="attachment-icon">${getFileIcon(att.original_filename || '')}</div>
                             <div class="attachment-details">
-                                <div class="attachment-name">${att.original_filename}</div>
+                                <div class="attachment-name">${escapeHtml(att.original_filename || '')}</div>
                                 <div class="attachment-meta">
-                                    ${formatFileSize(att.file_size)} • Uploaded by ${att.first_name} ${att.last_name} • ${formatDate(att.created_at)}
+                                    ${formatFileSize(att.file_size || 0)} • Uploaded by ${escapeHtml(who)} • ${formatDate(att.created_at)}
                                 </div>
                             </div>
                         </div>
                         <div class="attachment-actions">
-                            <button onclick="downloadAttachment(${att.id})">Download</button>
-                            <button class="delete-btn" onclick="deleteAttachment(${att.id})">Delete</button>
+                            <button onclick="downloadAttachment(${parseInt(att.id, 10)})">Download</button>
+                            <button class="delete-btn" onclick="deleteAttachment(${parseInt(att.id, 10)})">Delete</button>
                         </div>
-                    </div>
-                `).join('');
+                    </div>`;
+                }).join('');
             }
-            
-            // Update count badge
-            const countEl = document.getElementById(`attachCount${transactionId}`);
-            if (countEl) {
-                countEl.textContent = demoAttachments.length;
-            }
+
+            setAttachmentCount(transactionId, attachments.length);
         }
         
         function getFileIcon(filename) {
@@ -5773,10 +5715,12 @@ Click OK to simulate uploading a file.`;
         async function handleFileUpload(event) {
             const file = event.target.files[0];
             if (!file) return;
+            const transactionId = currentTransactionId;
             
             // Validate file size (10MB max)
             if (file.size > 10 * 1024 * 1024) {
                 alert('File size must be less than 10MB');
+                event.target.value = '';
                 return;
             }
             
@@ -5788,28 +5732,66 @@ Click OK to simulate uploading a file.`;
             
             if (!allowedTypes.includes(file.type)) {
                 alert('Invalid file type. Allowed types: images, PDF, DOC, XLS, CSV, TXT');
+                event.target.value = '';
                 return;
             }
-            
-            // In demo mode, just show success message
-            alert(`File "${file.name}" uploaded successfully!\n\nIn production, this would upload to: /api/accounting/bank/transactions/${currentTransactionId}/attachments`);
-            
-            // Reload attachments
-            loadAttachments(currentTransactionId);
-            
-            // Reset file input
-            event.target.value = '';
-        }
-        
-        function downloadAttachment(attachmentId) {
-            alert(`Downloading attachment ${attachmentId}...\n\nIn production, this would download from: /api/accounting/bank/attachments/${attachmentId}/download`);
-        }
-        
-        function deleteAttachment(attachmentId) {
-            if (confirm('Are you sure you want to delete this attachment?')) {
-                alert(`Attachment ${attachmentId} deleted!\n\nIn production, this would call: DELETE /api/accounting/bank/attachments/${attachmentId}`);
-                loadAttachments(currentTransactionId);
+
+            const uploadArea = document.getElementById('uploadArea');
+            if (uploadArea) uploadArea.style.pointerEvents = 'none';
+            try {
+                const form = new FormData();
+                form.append('file', file);
+                // No Content-Type header: the browser sets the multipart boundary itself
+                const res = await fetch(`${API_URL}/bank/transactions/${encodeURIComponent(transactionId)}/attachments`, {
+                    method: 'POST',
+                    headers: { 'Authorization': 'Bearer ' + token },
+                    body: form
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+            } catch (err) {
+                alert('Upload failed: ' + err.message + '\n\nThe file was NOT saved.');
+            } finally {
+                if (uploadArea) uploadArea.style.pointerEvents = '';
+                event.target.value = '';
             }
+
+            loadAttachments(transactionId);
+        }
+        
+        async function downloadAttachment(attachmentId) {
+            try {
+                const res = await fetch(`${API_URL}/bank/attachments/${attachmentId}/download`, { headers: { 'Authorization': 'Bearer ' + token } });
+                if (!res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    throw new Error(data.error || ('HTTP ' + res.status));
+                }
+                const blob = await res.blob();
+                const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = match ? match[1] : ('attachment-' + attachmentId);
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 10000);
+            } catch (err) {
+                alert('Download failed: ' + err.message);
+            }
+        }
+        
+        async function deleteAttachment(attachmentId) {
+            if (!confirm('Are you sure you want to delete this attachment?')) return;
+            const transactionId = currentTransactionId;
+            try {
+                const res = await fetch(`${API_URL}/bank/attachments/${attachmentId}`, { method: 'DELETE', headers: getAuthHeaders() });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+            } catch (err) {
+                alert('Delete failed: ' + err.message);
+            }
+            loadAttachments(transactionId);
         }
         
         // Drag and drop functionality — deferred until DOM is fully parsed

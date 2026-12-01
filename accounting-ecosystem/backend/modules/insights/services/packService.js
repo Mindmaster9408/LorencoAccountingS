@@ -27,7 +27,17 @@ class PackError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-const LIST_COLUMNS = 'id, company_id, title, period_from, period_to, status, published_at, published_by_name, withdrawn_at, withdraw_reason, created_at, updated_at';
+/**
+ * Phase 4: group report packs live in the same table with group_id set
+ * (company_id = the group's parent). Company packs are group_id IS NULL —
+ * every company-scoped call below keeps to those, so a group pack never
+ * shows up in a company's pack list and vice versa.
+ */
+function scoped(q, groupId) {
+  return groupId ? q.eq('group_id', groupId) : q.is('group_id', null);
+}
+
+const LIST_COLUMNS = 'id, company_id, group_id, title, period_from, period_to, status, published_at, published_by_name, withdrawn_at, withdraw_reason, created_at, updated_at';
 
 function userName(user) {
   return String(user?.fullName || user?.full_name || user?.username || user?.email || 'User').slice(0, 200);
@@ -91,9 +101,9 @@ function validateDraft(body, { partial = false } = {}) {
 
 // ─── Reads ───────────────────────────────────────────────────────────────────
 
-async function listPacks(companyId, { includeDrafts }) {
-  let q = supabase.from('insights_report_packs').select(LIST_COLUMNS)
-    .eq('company_id', companyId).order('period_to', { ascending: false }).order('id', { ascending: false }).limit(200);
+async function listPacks(companyId, { includeDrafts, groupId = null }) {
+  let q = scoped(supabase.from('insights_report_packs').select(LIST_COLUMNS)
+    .eq('company_id', companyId), groupId).order('period_to', { ascending: false }).order('id', { ascending: false }).limit(200);
   if (!includeDrafts) q = q.neq('status', 'draft');
   const { data, error } = await q;
   if (error) throw error;
@@ -113,9 +123,9 @@ async function listPacks(companyId, { includeDrafts }) {
   return packs.map(p => ({ ...p, comment_count: stats.get(p.id)?.count || 0, last_comment_at: stats.get(p.id)?.last || null }));
 }
 
-async function getPack(companyId, packId, { includeDrafts }) {
-  const { data, error } = await supabase.from('insights_report_packs').select('*')
-    .eq('company_id', companyId).eq('id', packId).maybeSingle();
+async function getPack(companyId, packId, { includeDrafts, groupId = null }) {
+  const { data, error } = await scoped(supabase.from('insights_report_packs').select('*')
+    .eq('company_id', companyId).eq('id', packId), groupId).maybeSingle();
   if (error) throw error;
   if (!data || (data.status === 'draft' && !includeDrafts)) throw new PackError(404, 'Report pack not found');
   return data;
@@ -123,36 +133,36 @@ async function getPack(companyId, packId, { includeDrafts }) {
 
 // ─── Draft lifecycle ─────────────────────────────────────────────────────────
 
-async function createDraft(companyId, user, body) {
+async function createDraft(companyId, user, body, { groupId = null } = {}) {
   const cols = validateDraft(body);
   const { data, error } = await supabase.from('insights_report_packs').insert({
-    ...cols, company_id: companyId, status: 'draft',
+    ...cols, company_id: companyId, group_id: groupId, status: 'draft',
     created_by_user_id: user?.userId || null, updated_by_user_id: user?.userId || null,
   }).select('*').single();
   if (error) throw error;
   return data;
 }
 
-async function updateDraft(companyId, user, packId, body) {
+async function updateDraft(companyId, user, packId, body, { groupId = null } = {}) {
   const cols = validateDraft(body, { partial: true });
   if (!Object.keys(cols).length) throw new PackError(400, 'Nothing to update');
-  const current = await getPack(companyId, packId, { includeDrafts: true });
+  const current = await getPack(companyId, packId, { includeDrafts: true, groupId });
   if (current.status !== 'draft') throw new PackError(409, 'Only a draft can be edited. Withdraw the pack and publish a new one to correct it.');
   if (cols.period_from && !cols.period_to) cols.period_to = current.period_to;
-  const { data, error } = await supabase.from('insights_report_packs')
+  const { data, error } = await scoped(supabase.from('insights_report_packs')
     .update({ ...cols, updated_by_user_id: user?.userId || null, updated_at: new Date().toISOString() })
-    .eq('company_id', companyId).eq('id', packId).eq('status', 'draft')
+    .eq('company_id', companyId).eq('id', packId).eq('status', 'draft'), groupId)
     .select('*').maybeSingle();
   if (error) throw error;
   if (!data) throw new PackError(409, 'The pack was published in the meantime and can no longer be edited.');
   return data;
 }
 
-async function deleteDraft(companyId, packId) {
-  const current = await getPack(companyId, packId, { includeDrafts: true });
+async function deleteDraft(companyId, packId, { groupId = null } = {}) {
+  const current = await getPack(companyId, packId, { includeDrafts: true, groupId });
   if (current.status !== 'draft') throw new PackError(409, 'A published pack cannot be deleted — withdraw it instead.');
-  const { data, error } = await supabase.from('insights_report_packs')
-    .delete().eq('company_id', companyId).eq('id', packId).eq('status', 'draft').select('id');
+  const { data, error } = await scoped(supabase.from('insights_report_packs')
+    .delete().eq('company_id', companyId).eq('id', packId).eq('status', 'draft'), groupId).select('id');
   if (error) throw error;
   if (!data || !data.length) throw new PackError(409, 'The pack was published in the meantime and can no longer be deleted.');
   return { deleted: true };
@@ -172,8 +182,12 @@ async function buildSnapshot(companyId, user, pack) {
   return out;
 }
 
-async function publishPack(companyId, req, packId, { notify = false, recipientUserIds = [] } = {}) {
-  const pack = await getPack(companyId, packId, { includeDrafts: true });
+/**
+ * opts.groupId / opts.snapshotFn / opts.eligibleFn / opts.name — group packs (Phase 4):
+ * the snapshot is the consolidation, recipients are the group's owners, the e-mail names the group.
+ */
+async function publishPack(companyId, req, packId, { notify = false, recipientUserIds = [], groupId = null, snapshotFn = null, eligibleFn = null, name = null } = {}) {
+  const pack = await getPack(companyId, packId, { includeDrafts: true, groupId });
   if (pack.status !== 'draft') throw new PackError(409, 'This pack is already published.');
 
   // Validate recipients BEFORE freezing anything
@@ -181,42 +195,43 @@ async function publishPack(companyId, req, packId, { notify = false, recipientUs
   if (notify) {
     const ids = [...new Set((Array.isArray(recipientUserIds) ? recipientUserIds : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
     if (!ids.length) throw new PackError(400, 'Choose at least one person to e-mail, or publish without e-mail.');
-    const eligible = await eligibleRecipients(companyId);
+    const eligible = eligibleFn ? await eligibleFn() : await eligibleRecipients(companyId);
     const byId = new Map(eligible.map(r => [r.userId, r]));
     const bad = ids.filter(id => !byId.has(id));
     if (bad.length) throw new PackError(400, 'Some chosen people are not owners of this company or have no e-mail address.');
     recipients = ids.map(id => byId.get(id));
   }
 
-  const snapshot = await buildSnapshot(companyId, req.user, pack);
-  if (!SECTIONS.some(k => snapshot[k] && snapshot[k].available)) {
+  const snapshot = snapshotFn ? await snapshotFn(pack) : await buildSnapshot(companyId, req.user, pack);
+  if (!snapshotFn && !SECTIONS.some(k => snapshot[k] && snapshot[k].available)) {
     throw new PackError(422, 'None of the chosen sections has figures for this period, so there is nothing to publish.');
   }
 
   const now = new Date().toISOString();
-  const { data, error } = await supabase.from('insights_report_packs').update({
-    status: 'published', snapshot, snapshot_format: 1,
+  const upd = supabase.from('insights_report_packs').update({
+    status: 'published', snapshot, snapshot_format: groupId ? 2 : 1,
     published_at: now, published_by_user_id: req.user?.userId || null, published_by_name: userName(req.user),
     updated_by_user_id: req.user?.userId || null, updated_at: now,
-  }).eq('company_id', companyId).eq('id', packId).eq('status', 'draft').select('*').maybeSingle();
+  });
+  const { data, error } = await scoped(upd.eq('company_id', companyId).eq('id', packId).eq('status', 'draft'), groupId).select('*').maybeSingle();
   if (error) throw error;
   if (!data) throw new PackError(409, 'This pack was published by someone else in the meantime.');
 
   let notification = null;
-  if (notify) notification = await sendPublishNotice(companyId, req.user, data, recipients);
+  if (notify) notification = await sendPublishNotice(companyId, req.user, data, recipients, { name });
   return { pack: data, notification };
 }
 
-async function withdrawPack(companyId, user, packId, reason) {
+async function withdrawPack(companyId, user, packId, reason, { groupId = null } = {}) {
   const why = cleanText(reason, 2000, 'Reason');
   if (!why) throw new PackError(400, 'Give a reason for withdrawing the pack (the owner sees it).');
-  const pack = await getPack(companyId, packId, { includeDrafts: true });
+  const pack = await getPack(companyId, packId, { includeDrafts: true, groupId });
   if (pack.status !== 'published') throw new PackError(409, 'Only a published pack can be withdrawn.');
   const now = new Date().toISOString();
-  const { data, error } = await supabase.from('insights_report_packs').update({
+  const { data, error } = await scoped(supabase.from('insights_report_packs').update({
     status: 'withdrawn', withdrawn_at: now, withdrawn_by_user_id: user?.userId || null, withdraw_reason: why,
     updated_by_user_id: user?.userId || null, updated_at: now,
-  }).eq('company_id', companyId).eq('id', packId).eq('status', 'published').select('*').maybeSingle();
+  }).eq('company_id', companyId).eq('id', packId).eq('status', 'published'), groupId).select('*').maybeSingle();
   if (error) throw error;
   if (!data) throw new PackError(409, 'The pack changed in the meantime — reload and try again.');
   return data;
@@ -232,14 +247,14 @@ async function listComments(companyId, packId) {
   return data || [];
 }
 
-async function addComment(companyId, user, packId, body) {
+async function addComment(companyId, user, packId, body, { groupId = null } = {}) {
   const b = body || {};
   const text = cleanText(b.body, 4000, 'Comment');
   if (!text) throw new PackError(400, 'Write a comment first');
   const section = b.section == null || b.section === '' ? null : String(b.section);
   if (section && !COMMENT_SECTIONS.includes(section)) throw new PackError(400, 'Unknown section');
 
-  const pack = await getPack(companyId, packId, { includeDrafts: false });
+  const pack = await getPack(companyId, packId, { includeDrafts: false, groupId });
   if (pack.status !== 'published') throw new PackError(409, 'Comments can only be added to a published pack.');
 
   let parentId = null;
@@ -307,9 +322,9 @@ async function companyName(companyId) {
   return (data && (data.trading_name || data.company_name)) || `Company ${companyId}`;
 }
 
-async function sendPublishNotice(companyId, user, pack, recipients, { send } = {}) {
+async function sendPublishNotice(companyId, user, pack, recipients, { send, name: nameOverride } = {}) {
   const sender = send || require('../../../shared/services/email').sendEmail;
-  const name = await companyName(companyId);
+  const name = nameOverride || await companyName(companyId);
   const mail = renderNotice(name, pack, pack.published_by_name || userName(user), process.env.APP_URL || 'https://app.lorencoecosystem.com/dashboard');
   const emails = recipients.map(r => r.email);
   // One e-mail per person: owners never see each other's addresses

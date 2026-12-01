@@ -57,6 +57,7 @@ Paytime is op 18 Nov 2026 apart geoudit (`docs/paytime/OUDIT_2026-11-18.md`). H1
 - **Regstelling:** `express-rate-limit` op die auth-roetes, uitsluiting per rekening, en vir die PIN: 5 foute → 15 minute uitsluiting plus 'n audit-gebeurtenis en 'n waarskuwing aan die eienaar.
 
 ### K3 🟠 Supabase-foute word nie gelees nie, so kontroles faal in die verkeerde rigting
+> **STATUS 2026-12-01: DEELS REGGESTEL (op die commit-lys).** Periodeslot faal nou TOE: `isPeriodLocked` en `GET /periods/check` gooi 'n fout as die slot-toestand nie gelees kan word nie (niks word gestoor nie). **Nog oop:** `middleware/auth.js:154-167`.
 - `middleware/auth.js:154-167`: `const { data: user } = …` ignoreer `error`. 'n Kort DB-onderbreking word "Account not found", en daardie uitsluiting word **60 s lank gecache**. Die kommentaar sê die teenoorgestelde ("fail open").
 - `modules/accounting/services/journalService.js:181` (`isPeriodLocked`): ignoreer `error`. By 'n DB-fout word die periode as **oop** behandel, en dan kan daar in 'n gesluite periode gepos word.
 - **Regstelling:** lees `error` en kies doelbewus watter kant toe die kontrole faal. Vir periodeslotte moet dit altyd *toe* faal.
@@ -67,6 +68,7 @@ Paytime is op 18 Nov 2026 apart geoudit (`docs/paytime/OUDIT_2026-11-18.md`). H1
 - Accounting, Practice en Payroll gebruik baie meer escaping. POS het 87 templates teenoor 42 escape-roepe.
 
 ### K5 🟠 Lêers op die plaaslike skyf
+> **STATUS 2026-12-01: LEO REGGESTEL (op die commit-lys).** Bankbylaes en OCR-faktuur-oorspronklikes gaan na privaat Supabase Storage-emmers (`leo-bank-attachments`, `leo-supplier-invoices`) via `shared/services/privateFileStore.js` (nuut: `download`, `remove`). Albei tabelle het 0 rye gehad, so niks was verlore nie. **Vonds:** die bylae-skerm in `bank.html` was 'n demo (vals oplaai, "Sean AI is analyzing"); nou aan die regte API gekoppel. Lewendig nagegaan in co 51: oplaai, aflaai (identiese grepe), verwyder, emmers privaat.
 - `modules/accounting/routes/bank.js:155` (bankbylaes) en `supplierOcrDrafts.js:41` (oorspronklike faktuur-PDF's) skryf na `backend/uploads/`.
 - Slips en Collector gebruik reeds Supabase Storage (`shared/services/storage.js`). Hierdie twee moet ook daarheen.
 - **Nagaan:** is daar 'n Render Disk aan die diens gekoppel? Indien nie, is alle bestaande bylaes ná die laaste deploy reeds weg.
@@ -147,6 +149,7 @@ Paytime is op 18 Nov 2026 apart geoudit (`docs/paytime/OUDIT_2026-11-18.md`). H1
 `journalService.js:59` laat 'n joernaal toe wat tot 1c uit balans is (en vergelyk floats). Oor duisende joernale dryf die proefbalans weg. Rond eers albei kante tot sente af en eis dan presiese gelykheid.
 
 ### R7 🟠 Die jaareinde sluit nie die periode nie
+> **STATUS 2026-12-01: REGGESTEL (op die commit-lys).** `lockPeriod` is nou by verstek WAAR en sluit die HELE finansiële jaar in dieselfde transaksie as die afsluitingsjoernaal (periodes binne die jaar word gesluit; gapings kry nuwe geslote periodes). 'n Periode wat oor die jaargrens strek, word geweier (422). Voorheen sou co 7 se periode van 6 jaar (2020-03-01 tot 2026-04-30) gesluit gewees het, met toekomstige maande daarby. **Vonds:** daar is GEEN skerm vir die jaareinde-afsluiting nie (net die API).
 `yearEnd.js:95`: `lockPeriod = false` is die verstek. Ná die afsluitingsjoernaal kan nog in die afgesluite jaar gepos word. Dan klop behoue verdienste nie meer met die W&V nie. Maak die slot die verstek. 'n Heropening moet 'n doelbewuste, ge-audite aksie wees.
 
 ### R8 🟠 State ignoreer kredietnotas
@@ -168,7 +171,7 @@ Paytime is op 18 Nov 2026 apart geoudit (`docs/paytime/OUDIT_2026-11-18.md`). H1
 ### R11 🟡 Ander
 | # | Bevinding | Plek |
 |---|---|---|
-| R11a | Die bankrekon-lys van onafgestemde items word stilweg by 1000 rye afgesny (Supabase-limiet). | `reports.js:475` |
+| R11a | Die bankrekon-lys van onafgestemde items word stilweg by 1000 rye afgesny (Supabase-limiet). **REGGESTEL 2026-12-01** (`fetchAllRows`, fout word gelees). | `reports.js:475` |
 | R11b | BTW-koers val terug na 15% as 'n lyn geen koers het nie. Dit is gevaarlik vir die internasionale uitrol. | `customer-invoices.js` |
 | R11c | Bots (MCP) pos na die GL as 'n gewone gebruiker. Die Bot Review- en besluitreëls is goed, maar bevestig dat *geen* skryf-tool Bot Review omseil wanneer die beleid "menslike goedkeuring" sê nie. | `modules/mcp/tools.js` |
 | R11d | Paytime: data-items H3 (Turkstra-belastingnommers en bankbesonderhede), M2 (ABSA/FNB-kodes) en M4 (Annual Bonus) staan nog oop. Lees die 18 Nov-verslag. | |

@@ -8,8 +8,8 @@ const BankStagingService = require('../services/bankStagingService');
 const DuplicateDetectionService = require('../services/duplicateDetectionService');
 const multer = require('multer');
 const path = require('path');
-const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
+const { createPrivateFileStore } = require('../../../shared/services/privateFileStore');
 const PdfStatementImportService = require('../../../sean/pdf-statement-import-service');
 const BankFormatStore = require('../../../sean/bank-format/formatStore');
 const ImageStatementImportService = require('../../../sean/image-statement-import-service');
@@ -152,26 +152,14 @@ const imageUpload = multer({
   }
 });
 
-// Configure multer for file uploads
-const uploadDir = path.join(__dirname, '../../../uploads/accounting/bank_attachments');
-
-// Create uploads directory if it doesn't exist
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, uploadDir);
-  },
-  filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, 'attachment-' + uniqueSuffix + path.extname(file.originalname));
-  }
-});
+// Bank transaction attachments live in a PRIVATE Supabase Storage bucket, never on the
+// server disk (2026-12-01, sellable-blocker K5): Render's disk is wiped on every deploy,
+// so files written to backend/uploads/ silently disappeared. multer only buffers in memory.
+// bank_transaction_attachments.file_path holds the storage path (<companyId>/<txnId>/<uuid>.<ext>).
+const bankAttachmentFiles = createPrivateFileStore('leo-bank-attachments');
 
 const upload = multer({
-  storage: storage,
+  storage: multer.memoryStorage(),
   limits: {
     fileSize: 10 * 1024 * 1024 // 10MB max file size
   },
@@ -2577,7 +2565,7 @@ router.post('/transactions/:id/attachments', authenticate, hasPermission('bank.m
       return res.status(400).json({ error: 'No file uploaded' });
     }
 
-    // Verify transaction exists and belongs to user's company
+    // Verify transaction exists and belongs to user's company — before anything is stored
     const { data: txnCheck } = await supabase
       .from('bank_transactions')
       .select('id')
@@ -2586,10 +2574,16 @@ router.post('/transactions/:id/attachments', authenticate, hasPermission('bank.m
       .single();
 
     if (!txnCheck) {
-      // Delete uploaded file
-      fs.unlinkSync(req.file.path);
       return res.status(404).json({ error: 'Bank transaction not found' });
     }
+
+    const { storagePath } = await bankAttachmentFiles.upload({
+      companyId:        req.user.companyId,
+      ownerId:          txnCheck.id,
+      buffer:           req.file.buffer,
+      originalFilename: req.file.originalname,
+      contentType:      req.file.mimetype,
+    });
 
     // Save attachment record
     const { data: attachment, error } = await supabase
@@ -2597,9 +2591,9 @@ router.post('/transactions/:id/attachments', authenticate, hasPermission('bank.m
       .insert({
         company_id: req.user.companyId,
         bank_transaction_id: req.params.id,
-        filename: req.file.filename,
+        filename: path.basename(storagePath),
         original_filename: req.file.originalname,
-        file_path: req.file.path,
+        file_path: storagePath,
         file_size: req.file.size,
         mime_type: req.file.mimetype,
         uploaded_by_user_id: req.user.id
@@ -2608,10 +2602,9 @@ router.post('/transactions/:id/attachments', authenticate, hasPermission('bank.m
       .single();
 
     if (error) {
-      // Delete uploaded file if database operation failed
-      if (fs.existsSync(req.file.path)) {
-        fs.unlinkSync(req.file.path);
-      }
+      // No record → no orphan file in storage
+      await bankAttachmentFiles.remove(storagePath).catch(e =>
+        console.error('[bank attachments] orphan clean-up failed for', storagePath, e.message));
       throw new Error(error.message);
     }
 
@@ -2631,10 +2624,6 @@ router.post('/transactions/:id/attachments', authenticate, hasPermission('bank.m
     });
 
   } catch (error) {
-    // Delete uploaded file if database operation failed
-    if (req.file && fs.existsSync(req.file.path)) {
-      fs.unlinkSync(req.file.path);
-    }
     console.error('Error uploading attachment:', error);
     res.status(500).json({ error: error.message || 'Failed to upload attachment' });
   }
@@ -2690,11 +2679,18 @@ router.get('/attachments/:attachmentId/download', authenticate, hasPermission('b
       return res.status(404).json({ error: 'Attachment not found' });
     }
 
-    if (!fs.existsSync(attachment.file_path)) {
-      return res.status(404).json({ error: 'File not found on disk' });
+    let buffer;
+    try {
+      buffer = await bankAttachmentFiles.download(attachment.file_path);
+    } catch (e) {
+      console.error('[bank attachments] download failed for', attachment.file_path, e.message);
+      return res.status(404).json({ error: 'File not found in storage' });
     }
 
-    res.download(attachment.file_path, attachment.original_filename);
+    const safeName = String(attachment.original_filename || 'attachment').replace(/["\r\n]/g, '');
+    res.setHeader('Content-Type', attachment.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.send(buffer);
 
   } catch (error) {
     console.error('Error downloading attachment:', error);
@@ -2723,14 +2719,14 @@ router.delete('/attachments/:attachmentId', authenticate, hasPermission('bank.ma
     const { error: deleteErr } = await supabase
       .from('bank_transaction_attachments')
       .delete()
-      .eq('id', req.params.attachmentId);
+      .eq('id', req.params.attachmentId)
+      .eq('company_id', req.user.companyId);
 
     if (deleteErr) throw new Error(deleteErr.message);
 
-    // Delete file from disk
-    if (fs.existsSync(attachment.file_path)) {
-      fs.unlinkSync(attachment.file_path);
-    }
+    // Delete the stored file (record is already gone; a failed remove only leaves an orphan object)
+    await bankAttachmentFiles.remove(attachment.file_path).catch(e =>
+      console.error('[bank attachments] storage remove failed for', attachment.file_path, e.message));
 
     await AuditLogger.logUserAction(
       req,
@@ -2828,8 +2824,8 @@ router.delete('/transactions/bulk', authenticate, hasPermission('bank.manage'), 
       .in('bank_transaction_id', eligibleIds);
 
     for (const att of (attachments || [])) {
-      if (att.file_path && fs.existsSync(att.file_path)) {
-        try { fs.unlinkSync(att.file_path); } catch (_) { /* non-fatal */ }
+      if (att.file_path) {
+        await bankAttachmentFiles.remove(att.file_path).catch(() => { /* non-fatal */ });
       }
     }
 
@@ -2935,15 +2931,15 @@ router.delete('/transactions/:id', authenticate, hasPermission('bank.manage'), a
       }
     }
 
-    // Delete attachments from disk first, then DB
+    // Delete attachment files from storage first, then DB
     const { data: attachments } = await supabase
       .from('bank_transaction_attachments')
       .select('*')
       .eq('bank_transaction_id', id);
 
     for (const att of (attachments || [])) {
-      if (att.file_path && fs.existsSync(att.file_path)) {
-        try { fs.unlinkSync(att.file_path); } catch (_) { /* non-fatal */ }
+      if (att.file_path) {
+        await bankAttachmentFiles.remove(att.file_path).catch(() => { /* non-fatal */ });
       }
     }
 

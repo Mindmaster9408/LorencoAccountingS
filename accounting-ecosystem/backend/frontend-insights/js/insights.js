@@ -13,7 +13,7 @@
 
     var TOKEN_KEY = 'insights_token';
     var charts = {};
-    var state = { from: null, to: null, filters: { store: '', category: '', paymentMethod: '' }, loading: 0, view: 'company', groupIds: null };
+    var state = { from: null, to: null, filters: { store: '', category: '', paymentMethod: '' }, loading: 0, view: 'company', groupIds: null, groupId: null };
 
     var money = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 });
     var money2 = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -498,6 +498,10 @@
         showStatus('Loading…');
         var companySections = ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection'];
         if (state.view === 'group') {
+            $('groupBar').hidden = false;
+            companySections.concat(['nothing']).forEach(function (id) { $(id).hidden = true; });
+            if (state.groupId) { loadConsolidation(ticket); return; }
+            $('cgSection').hidden = true;
             var gq = new URLSearchParams({ from: state.from, to: state.to });
             if (state.groupIds) gq.set('companies', state.groupIds.join(','));
             companySections.concat(['nothing']).forEach(function (id) { $(id).hidden = true; });
@@ -513,6 +517,8 @@
             return;
         }
         $('groupSection').hidden = true;
+        $('groupBar').hidden = true;
+        $('cgSection').hidden = true;
         api('/api/insights/overview?' + q.toString()).then(function (data) {
             if (ticket !== state.loading) return; // a newer request superseded this one
             showStatus('');
@@ -534,7 +540,7 @@
     var STATUS_LABEL = { draft: 'Draft', published: 'Published', withdrawn: 'Withdrawn' };
 
     function hideOverviewSections() {
-        ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection', 'groupSection', 'nothing', 'packCommentsSection'].forEach(function (id) { $(id).hidden = true; });
+        ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection', 'groupSection', 'groupBar', 'cgSection', 'nothing', 'packCommentsSection'].forEach(function (id) { $(id).hidden = true; });
         $('periodNote').hidden = true;
     }
     function packPanels(which) {
@@ -1452,6 +1458,391 @@
         });
     }
 
+    // ── Saved groups + consolidation (Phase 4) ───────────────────────────────
+    // Everything comes from /api/insights/groups…; nothing is kept in the browser.
+    var gs = { groups: [], candidates: [], current: null, consolidation: null, frozenPack: null, elimAccounts: {} };
+
+    function cgMoney(v) { return v == null ? '—' : money.format(v); }
+
+    function refreshGroupList(selectId) {
+        return Promise.all([
+            api('/api/insights/groups').catch(function () { return { groups: [] }; }),
+            api('/api/insights/groups/candidates').catch(function () { return { companies: [] }; }),
+        ]).then(function (r) {
+            gs.groups = r[0].groups || [];
+            gs.candidates = r[1].companies || [];
+            var sel = $('groupSelect');
+            sel.innerHTML = '<option value="">My companies (simple sum)</option>' + gs.groups.map(function (g) {
+                return '<option value="' + g.id + '">' + esc(g.name) + (g.is_active ? '' : ' (inactive)') + '</option>';
+            }).join('');
+            if (selectId !== undefined) state.groupId = selectId;
+            sel.value = state.groupId ? String(state.groupId) : '';
+            if (state.groupId && !gs.groups.some(function (g) { return g.id === state.groupId; })) { state.groupId = null; sel.value = ''; }
+            $('cgNewGroup').hidden = gs.candidates.length < 2;
+            return gs;
+        });
+    }
+
+    function currentGroup() { return gs.groups.filter(function (g) { return g.id === state.groupId; })[0] || null; }
+
+    function updateGroupButtons() {
+        var g = currentGroup();
+        $('cgEditGroup').hidden = !(g && g.canManage);
+        $('cgShowElims').hidden = !g;
+        $('cgShowPacks').hidden = !g;
+    }
+
+    function loadConsolidation(ticket) {
+        var q = new URLSearchParams({ from: state.from, to: state.to });
+        $('groupSection').hidden = true;
+        gs.frozenPack = null;
+        api('/api/insights/groups/' + state.groupId + '/consolidation?' + q.toString()).then(function (c) {
+            if (ticket !== state.loading || state.view !== 'group') return;
+            showStatus('');
+            gs.consolidation = c;
+            renderConsolidation(c, null);
+        }).catch(function (err) { if (ticket === state.loading) handleError(err); });
+    }
+
+    function renderConsolidation(c, frozen) {
+        $('cgSection').hidden = false;
+        $('cgFrozen').hidden = !frozen;
+        if (frozen) $('cgFrozen').textContent = 'Frozen figures from the group pack “' + frozen.title + '” — published ' + niceDateTime(frozen.published_at) +
+            (frozen.status === 'withdrawn' ? ' · WITHDRAWN: ' + (frozen.withdraw_reason || '') : '') + '.';
+        var note = $('periodNote');
+        note.hidden = false;
+        note.textContent = niceDate(c.period.from) + ' – ' + niceDate(c.period.to) + '  ·  consolidated  ·  balance sheet at ' + niceDate(c.period.to);
+        $('cgTitle').textContent = c.group.name + ' — consolidated';
+        $('cgSource').textContent = 'Ledger Leo, all group companies, after eliminations';
+        $('cgMembers').textContent = c.members.map(function (m) { return m.name + (m.isParent ? ' (parent)' : ' — ' + m.ownershipPct + '%'); }).join(' · ');
+        $('cgWarnings').innerHTML = (c.warnings || []).map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('');
+
+        var d = c.dashboard;
+        $('cgKpis').innerHTML = [
+            card({ label: 'Group revenue', value: cgMoney(d.revenue), color: '#34d399', change: '<span class="flat">after eliminations</span>', tip: 'Sum of every group company\'s revenue (Ledger Leo P&L) less sales between group companies.' }),
+            card({ label: 'Group gross profit', value: cgMoney(d.grossProfit), color: '#38bdf8', change: '<span class="flat">after eliminations</span>', tip: 'Revenue − cost of sales for the group.' }),
+            card({ label: 'Group net profit', value: cgMoney(d.netProfit), color: d.netProfit >= 0 ? '#4ade80' : '#f87171',
+                change: '<span class="flat">owners ' + cgMoney(d.netProfitParent) + ' · minority ' + cgMoney(d.nci) + '</span>', tip: 'Full consolidation: 100% of every company. The part of the subsidiaries not owned by the group belongs to minority shareholders.' }),
+            card({ label: 'Group cash', value: cgMoney(d.cash), color: '#a78bfa', change: '<span class="flat">net of overdrafts</span>', tip: 'All bank and cash accounts of the group at the period end, less overdrafts.' }),
+            card({ label: 'Debtors (outside the group)', value: cgMoney(d.debtors), color: '#fbbf24', change: '<span class="flat">intercompany removed</span>', tip: 'Debtors at the period end, without amounts owed by other group companies.' }),
+            card({ label: 'Creditors (outside the group)', value: cgMoney(d.creditors), color: '#fb923c', change: '<span class="flat">intercompany removed</span>', tip: 'Creditors at the period end, without amounts owed to other group companies.' }),
+        ].join('');
+        drawChart('cgTrend', {
+            data: { labels: d.trend.map(function (t) { return monthLabel(t.month); }),
+                datasets: [
+                    { type: 'bar', label: 'Revenue', data: d.trend.map(function (t) { return t.revenue; }), backgroundColor: 'rgba(52,211,153,0.55)', borderRadius: 4, order: 2 },
+                    { type: 'line', label: 'Net profit', data: d.trend.map(function (t) { return t.netProfit; }), borderColor: '#fbbf24', backgroundColor: '#fbbf24', tension: 0.3, order: 1 },
+                ] },
+            options: { scales: { y: moneyAxis() } },
+        });
+        renderCgTables(c);
+        $('cgIcPanel').hidden = !(c.intercompany && c.intercompany.pairs.length);
+        $('cgIc').innerHTML = (c.intercompany.pairs || []).map(function (p) {
+            var diffCls = function (v) { return Math.abs(v) >= 0.01 ? ' class="num bad"' : ' class="num"'; };
+            return '<tr><td>' + esc(p.sellerName + ' → ' + p.buyerName) + '</td><td class="num">' + cgMoney(p.sellerPl) + '</td><td class="num">' + cgMoney(p.buyerPl) +
+                '</td><td' + diffCls(p.plDifference) + '>' + cgMoney(p.plDifference) + '</td><td class="num">' + cgMoney(p.receivable) + '</td><td class="num">' + cgMoney(p.payable) +
+                '</td><td' + diffCls(p.bsDifference) + '>' + cgMoney(p.bsDifference) + '</td></tr>';
+        }).join('');
+        $('cgRatiosWrap').hidden = !(c.ratios && c.ratios.length);
+        $('cgRatios').innerHTML = (c.ratios || []).map(function (i) {
+            return '<div class="ratio s-none"><div class="r-top"><span class="r-label">' + esc(i.label) + '</span><span class="info" tabindex="0" data-tip="' + esc(i.how) + '">i</span></div>' +
+                '<div class="r-value">' + esc(fmtKpi(i.value, i.unit)) + '</div><div class="r-meta"><span>' + (i.direction === 'higher' ? 'Higher is better' : 'Lower is better') + '</span></div></div>';
+        }).join('');
+        $('cgNotes').innerHTML = (c.notes || []).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
+    }
+
+    function renderCgTables(c) {
+        var per = $('cgPerCompany').checked;
+        var cols = per ? c.members : [];
+        var head = '<thead><tr><th></th>' + cols.map(function (m) { return '<th class="num">' + esc(m.name) + '</th>'; }).join('') +
+            '<th class="num">Companies</th><th class="num">Eliminations</th><th class="num">Group</th></tr></thead>';
+        var row = function (label, l, strong) {
+            return '<tr' + (strong ? ' class="total"' : '') + '><td>' + esc(label) + '</td>' + cols.map(function (m) { return '<td class="num">' + cgMoney(l.values ? l.values[m.companyId] : null) + '</td>'; }).join('') +
+                '<td class="num">' + cgMoney(l.own) + '</td><td class="num' + (l.elim ? ' elim' : '') + '">' + (l.elim ? cgMoney(l.elim) : '—') + '</td><td class="num"><strong>' + cgMoney(l.group) + '</strong></td></tr>';
+        };
+        var blank = function (label, value) {
+            return '<tr><td class="muted">' + esc(label) + '</td>' + cols.map(function () { return '<td></td>'; }).join('') + '<td></td><td></td><td class="num muted">' + cgMoney(value) + '</td></tr>';
+        };
+        $('cgPl').innerHTML = head + '<tbody>' + c.pl.lines.map(function (l) { return row(l.label, l, l.strong); }).join('') +
+            blank('of which: owners of the parent', c.pl.parentShare) + blank('of which: minority shareholders', c.pl.nci) + '</tbody>';
+        var bsRows = [];
+        c.bs.sections.forEach(function (s) {
+            s.lines.forEach(function (l) { bsRows.push(row(l.label, l, false)); });
+            bsRows.push(row('Total ' + s.label.toLowerCase(), s.total, true));
+        });
+        bsRows.push(blank('Equity: owners of the parent', c.bs.parentEquity));
+        bsRows.push(blank('Equity: minority shareholders', c.bs.nciEquity));
+        $('cgBs').innerHTML = head + '<tbody>' + bsRows.join('') + '</tbody>';
+        $('cgBsTitle').textContent = 'Consolidated balance sheet at ' + niceDate(c.period.to);
+        $('cgBalanced').textContent = c.bs.balanced ? 'Balances' : 'Does not balance';
+        $('cgBalanced').className = 'pill ' + (c.bs.balanced ? 's-green' : 's-red');
+    }
+
+    // ── Group editor ──
+    function openGroupDialog(editing) {
+        var g = editing ? currentGroup() : null;
+        $('gdlgTitle').textContent = g ? 'Edit group' : 'New group';
+        $('gdlgName').value = g ? g.name : '';
+        var pool = gs.candidates.slice();
+        if (g) g.members.forEach(function (m) { if (!pool.some(function (p) { return p.companyId === m.companyId; })) pool.push({ companyId: m.companyId, name: m.name }); });
+        pool.sort(function (a, b) { return a.name.localeCompare(b.name); });
+        $('gdlgParent').innerHTML = pool.map(function (p) { return '<option value="' + p.companyId + '">' + esc(p.name) + '</option>'; }).join('');
+        if (g) $('gdlgParent').value = String(g.parent_company_id);
+        $('gdlgParent').disabled = !!g;
+        var memberOf = function (id) { return g ? g.members.filter(function (m) { return m.companyId === id; })[0] : null; };
+        $('gdlgMembers').innerHTML = pool.map(function (p) {
+            var m = memberOf(p.companyId);
+            return '<div class="gm-row" data-id="' + p.companyId + '"><label class="inline"><input type="checkbox" data-f="in"' + (m ? ' checked' : '') + '> ' + esc(p.name) + '</label>' +
+                '<input type="number" data-f="pct" min="0.01" max="100" step="0.01" value="' + (m ? m.ownershipPct : 100) + '"> %</div>';
+        }).join('');
+        $('gdlgError').hidden = true;
+        syncParentRow();
+        $('groupDialog').showModal();
+    }
+    function syncParentRow() {
+        var parent = $('gdlgParent').value;
+        Array.prototype.forEach.call($('gdlgMembers').querySelectorAll('.gm-row'), function (r) {
+            var isP = r.getAttribute('data-id') === parent;
+            var cb = r.querySelector('input[data-f="in"]'), pct = r.querySelector('input[data-f="pct"]');
+            if (isP) { cb.checked = true; pct.value = 100; }
+            cb.disabled = isP; pct.disabled = isP;
+        });
+    }
+    function saveGroupDialog() {
+        var editing = $('gdlgTitle').textContent === 'Edit group';
+        var members = [];
+        Array.prototype.forEach.call($('gdlgMembers').querySelectorAll('.gm-row'), function (r) {
+            if (r.querySelector('input[data-f="in"]').checked) members.push({ companyId: +r.getAttribute('data-id'), ownershipPct: Number(r.querySelector('input[data-f="pct"]').value) });
+        });
+        var body = { name: $('gdlgName').value.trim(), parentCompanyId: +$('gdlgParent').value, members: members };
+        var req = editing ? api('/api/insights/groups/' + state.groupId, { method: 'PUT', body: body }) : api('/api/insights/groups', { method: 'POST', body: body });
+        $('gdlgSave').disabled = true;
+        req.then(function (r) {
+            $('groupDialog').close();
+            return refreshGroupList(r.group.id);
+        }).then(function () { updateGroupButtons(); load(); })
+          .catch(function (err) { $('gdlgError').textContent = errText(err, 'Could not save the group.'); $('gdlgError').hidden = false; })
+          .then(function () { $('gdlgSave').disabled = false; });
+    }
+
+    // ── Eliminations ──
+    function showElims() {
+        $('cgElimPanel').hidden = false;
+        $('cgPackPanel').hidden = true;
+        var g = currentGroup();
+        $('cgElimForm').hidden = !(g && g.canManage);
+        $('cgElimRows').innerHTML = '<tr><td colspan="7" class="muted">Loading…</td></tr>';
+        api('/api/insights/groups/' + state.groupId + '/eliminations').then(function (r) {
+            $('cgElimRows').innerHTML = r.eliminations.length === 0 ? '<tr><td colspan="7" class="muted">No manual eliminations yet.</td></tr>'
+                : r.eliminations.map(function (e) {
+                    var amt = e.lines.reduce(function (s, l) { return s + l.debit; }, 0);
+                    var applies = e.kind === 'pl' ? e.month : e.month + ' → ' + (e.to_month || 'open');
+                    var lines = e.lines.map(function (l) { return esc(l.company_name + ' · ' + l.code + ' ' + l.account_name + ' ' + (l.debit ? 'Dr ' + money2.format(l.debit) : 'Cr ' + money2.format(l.credit))); }).join('<br>');
+                    return '<tr' + (e.status === 'cancelled' ? ' class="cancelled"' : '') + '><td>' + e.id + '</td><td>' + (e.kind === 'pl' ? 'P&amp;L' : 'Balance sheet') + '</td><td>' + esc(applies) +
+                        '</td><td>' + esc(e.description) + '<div class="muted small">' + lines + '</div>' + (e.status === 'cancelled' ? '<div class="small bad">Cancelled: ' + esc(e.cancel_reason || '') + '</div>' : '') +
+                        '</td><td class="num">' + money2.format(amt) + '</td><td class="muted small">' + esc(e.created_by_name) + '<br>' + esc(niceDateTime(e.created_at)) + '</td><td>' +
+                        (g && g.canManage && e.status === 'active' ? '<button class="btn btn-sm btn-danger" data-cancel="' + e.id + '">Cancel</button>' : '') + '</td></tr>';
+                }).join('');
+        }).catch(function (err) { $('cgElimRows').innerHTML = ''; showStatus(errText(err, 'Could not load the eliminations.'), true); });
+        if (g && g.canManage && !$('elLines').children.length) { addElimLine(); addElimLine(); }
+    }
+    function memberOptions() {
+        var g = currentGroup();
+        return (g ? g.members : []).map(function (m) { return '<option value="' + m.companyId + '">' + esc(m.name) + '</option>'; }).join('');
+    }
+    function loadAccountsInto(sel, companyId) {
+        var kind = $('elKind').value, key = companyId + '|' + kind;
+        var fill = function (list) { sel.innerHTML = '<option value="">Account…</option>' + list.map(function (a) { return '<option value="' + a.id + '">' + esc(a.code + ' ' + a.name) + '</option>'; }).join(''); };
+        if (gs.elimAccounts[key]) { fill(gs.elimAccounts[key]); return; }
+        sel.innerHTML = '<option value="">Loading…</option>';
+        api('/api/insights/groups/' + state.groupId + '/accounts?companyId=' + companyId + '&kind=' + kind).then(function (r) { gs.elimAccounts[key] = r.accounts; fill(r.accounts); })
+            .catch(function () { sel.innerHTML = '<option value="">Could not load accounts</option>'; });
+    }
+    function addElimLine() {
+        var tr = document.createElement('tr');
+        tr.innerHTML = '<td><select data-f="co">' + memberOptions() + '</select></td><td><select data-f="acc"></select></td>' +
+            '<td class="num"><input type="number" step="0.01" min="0" data-f="dr"></td><td class="num"><input type="number" step="0.01" min="0" data-f="cr"></td>' +
+            '<td><button class="row-btn" data-f="rm" title="Remove line">✕</button></td>';
+        $('elLines').appendChild(tr);
+        loadAccountsInto(tr.querySelector('[data-f="acc"]'), tr.querySelector('[data-f="co"]').value);
+        elimTotals();
+    }
+    function elimTotals() {
+        var d = 0, c = 0;
+        Array.prototype.forEach.call($('elLines').querySelectorAll('tr'), function (tr) { d += Number(tr.querySelector('[data-f="dr"]').value) || 0; c += Number(tr.querySelector('[data-f="cr"]').value) || 0; });
+        $('elTotD').textContent = money2.format(d); $('elTotC').textContent = money2.format(c);
+        $('elTotD').className = $('elTotC').className = 'num' + (Math.round(d * 100) === Math.round(c * 100) && d > 0 ? ' good' : ' bad');
+    }
+    function saveElim() {
+        var lines = Array.prototype.map.call($('elLines').querySelectorAll('tr'), function (tr) {
+            return { companyId: +tr.querySelector('[data-f="co"]').value, accountId: +tr.querySelector('[data-f="acc"]').value,
+                debit: Number(tr.querySelector('[data-f="dr"]').value) || 0, credit: Number(tr.querySelector('[data-f="cr"]').value) || 0 };
+        });
+        var body = { kind: $('elKind').value, month: $('elMonth').value, toMonth: $('elKind').value === 'bs' ? ($('elTo').value || null) : null, description: $('elDesc').value.trim(), lines: lines };
+        $('elError').hidden = true;
+        api('/api/insights/groups/' + state.groupId + '/eliminations', { method: 'POST', body: body }).then(function () {
+            $('elLines').innerHTML = ''; $('elDesc').value = '';
+            showElims();
+            load();
+            showStatus('Elimination saved.');
+        }).catch(function (err) { $('elError').textContent = errText(err, 'Could not save the elimination.'); $('elError').hidden = false; });
+    }
+    function cancelElim(id) {
+        var reason = window.prompt('Why are you cancelling this elimination? (kept in the change log)');
+        if (!reason) return;
+        api('/api/insights/groups/' + state.groupId + '/eliminations/' + id + '/cancel', { method: 'POST', body: { reason: reason } })
+            .then(function () { showElims(); load(); }).catch(function (err) { showStatus(errText(err, 'Could not cancel.'), true); });
+    }
+
+    // ── Group packs ──
+    var gp = { editing: null, recipients: [] };
+    function showGroupPacks() {
+        $('cgPackPanel').hidden = false;
+        $('cgElimPanel').hidden = true;
+        $('cgPackForm').hidden = true;
+        var g = currentGroup();
+        $('gpNew').hidden = !(g && g.canManage);
+        $('cgPackRows').innerHTML = '<tr><td colspan="5" class="muted">Loading…</td></tr>';
+        api('/api/insights/groups/' + state.groupId + '/packs').then(function (r) {
+            $('cgPackRows').innerHTML = r.packs.length === 0 ? '<tr><td colspan="5" class="muted">No group packs yet.</td></tr>'
+                : r.packs.map(function (p) {
+                    return '<tr class="pack-list-row" data-id="' + p.id + '"><td>' + esc(p.title) + '</td><td class="muted">' + esc(niceDate(p.period_from)) + ' – ' + esc(niceDate(p.period_to)) +
+                        '</td><td><span class="pill ' + esc(p.status) + '">' + esc(STATUS_LABEL[p.status] || p.status) + '</span></td><td class="muted">' + esc(p.published_at ? niceDateTime(p.published_at) : '—') +
+                        '</td><td class="num">' + count.format(p.comment_count || 0) + '</td></tr>';
+                }).join('');
+            Array.prototype.forEach.call($('cgPackRows').querySelectorAll('tr[data-id]'), function (tr) { tr.addEventListener('click', function () { openGroupPack(+tr.getAttribute('data-id')); }); });
+        }).catch(function (err) { $('cgPackRows').innerHTML = ''; showStatus(errText(err, 'Could not load the group packs.'), true); });
+    }
+    function openGroupPackForm(pack) {
+        gp.editing = pack || null;
+        var lm = lastFullMonth();
+        $('gpFormTitle').textContent = pack ? 'Draft: ' + pack.title : 'New group pack';
+        $('gpTitle').value = pack ? pack.title : 'Group report — ' + lm.label;
+        $('gpFrom').value = pack ? pack.period_from : lm.from;
+        $('gpTo').value = pack ? pack.period_to : lm.to;
+        $('gpSummary').value = pack ? (pack.summary || '') : '';
+        $('gpNote').value = pack ? ((pack.section_notes || {}).finance || '') : '';
+        $('gpDelete').hidden = !pack;
+        $('gpNotify').checked = false;
+        $('gpRecipients').innerHTML = '';
+        $('gpError').hidden = true;
+        $('cgPackForm').hidden = false;
+        api('/api/insights/groups/' + state.groupId + '/packs/recipients').then(function (r) {
+            gp.recipients = r.recipients;
+            $('gpRecipients').innerHTML = r.recipients.length === 0 ? '<span class="muted small">No owners with an e-mail address can see the whole group.</span>'
+                : r.recipients.map(function (x) { return '<label><input type="checkbox" value="' + x.userId + '" checked> ' + esc(x.name) + ' <span class="muted small">' + esc(x.email) + '</span></label>'; }).join('');
+        }).catch(function () { /* recipients optional */ });
+    }
+    function groupPackBody() {
+        return { title: $('gpTitle').value.trim(), periodFrom: $('gpFrom').value, periodTo: $('gpTo').value, summary: $('gpSummary').value, sectionNotes: { finance: $('gpNote').value } };
+    }
+    function saveGroupPack() {
+        var base = '/api/insights/groups/' + state.groupId + '/packs';
+        var req = gp.editing ? api(base + '/' + gp.editing.id, { method: 'PUT', body: groupPackBody() }) : api(base, { method: 'POST', body: groupPackBody() });
+        return req.then(function (r) { gp.editing = r.pack; $('gpDelete').hidden = false; showStatus('Draft saved.'); return r.pack; })
+            .catch(function (err) { $('gpError').textContent = errText(err, 'Could not save the draft.'); $('gpError').hidden = false; throw err; });
+    }
+    function publishGroupPack() {
+        var notify = $('gpNotify').checked;
+        var ids = Array.prototype.filter.call($('gpRecipients').querySelectorAll('input'), function (x) { return x.checked; }).map(function (x) { return +x.value; });
+        if (!window.confirm('Publish now? The consolidated figures are frozen and the group owners can see the pack.')) return;
+        saveGroupPack().then(function (pack) {
+            return api('/api/insights/groups/' + state.groupId + '/packs/' + pack.id + '/publish', { method: 'POST', body: { notify: notify, recipientUserIds: ids } });
+        }).then(function (r) {
+            showStatus('Group pack published' + (r.notification ? ' — e-mail: ' + r.notification.status : '') + '.');
+            showGroupPacks();
+        }).catch(function (err) { $('gpError').textContent = errText(err, 'Could not publish.'); $('gpError').hidden = false; });
+    }
+    function deleteGroupPack() {
+        if (!gp.editing || !window.confirm('Delete this draft?')) return;
+        api('/api/insights/groups/' + state.groupId + '/packs/' + gp.editing.id, { method: 'DELETE' }).then(function () { showGroupPacks(); })
+            .catch(function (err) { showStatus(errText(err, 'Could not delete.'), true); });
+    }
+    function openGroupPack(id) {
+        api('/api/insights/groups/' + state.groupId + '/packs/' + id).then(function (r) {
+            if (r.pack.status === 'draft') { openGroupPackForm(r.pack); return; }
+            gs.frozenPack = r;
+            renderConsolidation(r.pack.snapshot, r.pack);
+            $('cgPackPanel').hidden = true;
+            $('cgPackDetail').hidden = false;
+            $('gdTitle').textContent = r.pack.title;
+            $('gdMeta').textContent = 'Published by ' + (r.pack.published_by_name || '—') + ' on ' + niceDateTime(r.pack.published_at) + (r.pack.status === 'withdrawn' ? ' · Withdrawn: ' + (r.pack.withdraw_reason || '') : '');
+            $('gdSummary').textContent = r.pack.summary || '';
+            var n = (r.pack.section_notes || {}).finance;
+            $('gdNote').hidden = !n; $('gdNote').textContent = n || '';
+            $('gdWithdraw').hidden = !(r.permissions.manage && r.pack.status === 'published');
+            $('gdCommentForm').hidden = !r.permissions.comment;
+            $('gdComments').innerHTML = r.comments.length === 0 ? '<p class="muted small">No comments yet.</p>' : r.comments.map(function (c) {
+                return '<div class="comment' + (c.parent_id ? ' reply' : '') + '"><div class="who"><strong>' + esc(c.user_name) + '</strong> · ' + esc(niceDateTime(c.created_at)) + '</div><div class="body">' + esc(c.body) + '</div></div>';
+            }).join('');
+        }).catch(function (err) { showStatus(errText(err, 'Could not open the group pack.'), true); });
+    }
+    function backToLive() {
+        $('cgPackDetail').hidden = true;
+        gs.frozenPack = null;
+        load();
+    }
+
+    function wireGroups() {
+        $('groupSelect').addEventListener('change', function () {
+            state.groupId = $('groupSelect').value ? +$('groupSelect').value : null;
+            $('cgElimPanel').hidden = true; $('cgPackPanel').hidden = true; $('cgPackDetail').hidden = true;
+            gs.elimAccounts = {}; $('elLines').innerHTML = '';
+            updateGroupButtons();
+            load();
+        });
+        $('cgPerCompany').addEventListener('change', function () { var c = gs.frozenPack ? gs.frozenPack.pack.snapshot : gs.consolidation; if (c) renderCgTables(c); });
+        $('cgNewGroup').addEventListener('click', function () { openGroupDialog(false); });
+        $('cgEditGroup').addEventListener('click', function () { openGroupDialog(true); });
+        $('gdlgParent').addEventListener('change', syncParentRow);
+        $('gdlgCancel').addEventListener('click', function () { $('groupDialog').close(); });
+        $('gdlgSave').addEventListener('click', saveGroupDialog);
+        $('cgShowElims').addEventListener('click', showElims);
+        $('cgElimClose').addEventListener('click', function () { $('cgElimPanel').hidden = true; });
+        $('elKind').addEventListener('change', function () {
+            $('elToWrap').hidden = $('elKind').value !== 'bs';
+            Array.prototype.forEach.call($('elLines').querySelectorAll('tr'), function (tr) { loadAccountsInto(tr.querySelector('[data-f="acc"]'), tr.querySelector('[data-f="co"]').value); });
+        });
+        $('elAddLine').addEventListener('click', addElimLine);
+        $('elLines').addEventListener('change', function (e) {
+            if (e.target.getAttribute('data-f') === 'co') loadAccountsInto(e.target.closest('tr').querySelector('[data-f="acc"]'), e.target.value);
+            elimTotals();
+        });
+        $('elLines').addEventListener('input', elimTotals);
+        $('elLines').addEventListener('click', function (e) { if (e.target.getAttribute('data-f') === 'rm') { e.target.closest('tr').remove(); elimTotals(); } });
+        $('elSave').addEventListener('click', saveElim);
+        $('cgElimRows').addEventListener('click', function (e) { var id = e.target.getAttribute('data-cancel'); if (id) cancelElim(+id); });
+        $('cgShowPacks').addEventListener('click', showGroupPacks);
+        $('cgPackClose').addEventListener('click', function () { $('cgPackPanel').hidden = true; });
+        $('gpNew').addEventListener('click', function () { openGroupPackForm(null); });
+        $('gpSave').addEventListener('click', function () { saveGroupPack().catch(function () {}); });
+        $('gpPublish').addEventListener('click', publishGroupPack);
+        $('gpDelete').addEventListener('click', deleteGroupPack);
+        $('gdBack').addEventListener('click', backToLive);
+        $('gdPdf').addEventListener('click', function () {
+            var p = gs.frozenPack && gs.frozenPack.pack; if (!p) return;
+            api('/api/insights/groups/' + state.groupId + '/packs/' + p.id + '/pdf', { blob: true }).then(function (blob) {
+                var url = URL.createObjectURL(blob), a = document.createElement('a');
+                a.href = url; a.download = (p.title || 'group_pack').replace(/[^a-z0-9 _-]+/gi, '').trim().replace(/\s+/g, '_') + '.pdf';
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+            }).catch(function (err) { showStatus(errText(err, 'Could not download the PDF.'), true); });
+        });
+        $('gdWithdraw').addEventListener('click', function () {
+            var p = gs.frozenPack && gs.frozenPack.pack; if (!p) return;
+            var reason = window.prompt('Why are you withdrawing this group pack? (the owners see it)');
+            if (!reason) return;
+            api('/api/insights/groups/' + state.groupId + '/packs/' + p.id + '/withdraw', { method: 'POST', body: { reason: reason } })
+                .then(function () { openGroupPack(p.id); }).catch(function (err) { showStatus(errText(err, 'Could not withdraw.'), true); });
+        });
+        $('gdCommentPost').addEventListener('click', function () {
+            var p = gs.frozenPack && gs.frozenPack.pack; var text = $('gdCommentText').value.trim();
+            if (!p || !text) return;
+            api('/api/insights/groups/' + state.groupId + '/packs/' + p.id + '/comments', { method: 'POST', body: { body: text, section: 'finance' } })
+                .then(function () { $('gdCommentText').value = ''; openGroupPack(p.id); }).catch(function (err) { showStatus(errText(err, 'Could not post the comment.'), true); });
+        });
+    }
+
     function applyPreset() {
         var preset = $('preset').value;
         $('customRange').hidden = preset !== 'custom';
@@ -1486,9 +1877,15 @@
         $('viewCompany').addEventListener('click', function () { setView('company'); });
         $('viewGroup').addEventListener('click', function () { setView('group'); });
         // Show the Group button only for users with more than one company to consolidate.
-        api('/api/insights/group?candidatesOnly=1').then(function (g) {
-            $('viewGroup').hidden = !(g.candidates && g.candidates.length > 1);
-        }).catch(function () { /* no group view */ });
+        Promise.all([
+            api('/api/insights/group?candidatesOnly=1').catch(function () { return { candidates: [] }; }),
+            refreshGroupList(),
+        ]).then(function (r) {
+            var adhoc = r[0].candidates && r[0].candidates.length > 1;
+            $('viewGroup').hidden = !(adhoc || gs.groups.length > 0 || gs.candidates.length > 1);
+            updateGroupButtons();
+        });
+        wireGroups();
 
         $('preset').addEventListener('change', applyPreset);
         $('applyCustom').addEventListener('click', function () {

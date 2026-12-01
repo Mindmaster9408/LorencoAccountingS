@@ -21,6 +21,7 @@
 11. [Part G — Checkout Charlie Deployment Timing (PERMANENT — HARD RULE)](#11-part-g--checkout-charlie-deployment-timing)
 12. [Part H — Designated Test/Sandbox Company (PERMANENT — HARD RULE)](#12-part-h--designated-testsandbox-company)
 13. [Part I — Lorenco Company Structure (PERMANENT)](#13-part-i--lorenco-company-structure-permanent--2026-11-20)
+14. [Part J — Sellable-First Rollout Verdict (PERMANENT)](#14-part-j--sellable-first-rollout-verdict-permanent--2026-12-01)
 
 ---
 
@@ -1050,13 +1051,26 @@ This company is a fully isolated `companies` row — its own data silo, complete
 
 **Whenever any app or feature is tested — POS, Payroll, Accounting, Storehouse, Practice, Sean, or any future app — the test must happen inside this company's data.** Never test in a real client's data, and never test directly in The Infinite Legacy's own live company record (id 1).
 
+**Second sandbox (added 2026-12-01, Ruan):** for tests that need TWO companies (Insights groups / consolidation, inter-company links, anything cross-company), a second permanent sandbox exists. It follows every rule in this Part exactly like company 51:
+
+| Field | Value |
+|---|---|
+| Company name | `Infinite Legacy — TEST 2` |
+| Managed under (eco_client `company_id`) | company 1 (super profile) |
+| Client's own data silo (`client_company_id`) | company id **61** |
+| `eco_clients.id` | 64 |
+| `client_code` | `CLT-8C6F8164` |
+| Billing | `billing_excluded = true` |
+
+Provisioned by `accounting-ecosystem/backend/scripts/provision_sandbox_test2.js` (same apps/addons as 51, Leo default SA chart of accounts). Cross-company tests use **51 + 61 only** — never a real company as the second party. Read-only checks against real companies (e.g. an in-memory consolidation that saves nothing) need Ruan's explicit OK each time.
+
 ---
 
 ### RULE H2 — ALL APPS AND ADDONS DEFAULT ON, INCLUDING FUTURE ONES
 
 This company's `apps` (`pos`, `payroll`, `accounting`, `inventory`, `practice`) and `addons` (`serial_tracking`, `sean`, `sean_accounting`) are all enabled by default.
 
-**Whenever a new app or addon is added to the ecosystem in the future, Claude must also enable it on this test company by default** (both in `eco_clients.apps`/`addons` and the mirrored `companies.modules_enabled` for client_company_id 51), so the sandbox always has full platform coverage for testing.
+**Whenever a new app or addon is added to the ecosystem in the future, Claude must also enable it on this test company by default** (both in `eco_clients.apps`/`addons` and the mirrored `companies.modules_enabled` for client_company_id 51 **and 61**), so both sandboxes always have full platform coverage for testing.
 
 ---
 
@@ -1094,6 +1108,36 @@ Being "just test data" does not suspend any other rule in this file. In particul
 - **Firmflow-only clients (2026-11-26).** A client added in Firmflow gets an identity record in eco_clients but no company of
   its own (`client_company_id` null) and does not show in the ECO Hub. "Activate on the ecosystem" in Firmflow
   (POST /api/practice/clients/:id/activate-ecosystem) gives it its own company; apps are then switched on in the ECO Hub.
+
+---
+
+## 14. PART J — SELLABLE-FIRST ROLLOUT VERDICT (PERMANENT — 2026-12-01)
+
+> Set by Ruan on 2026-12-01. Applies to every app, every phase report, every future app.
+
+### RULE J1 — EVERY APP REPORT ENDS WITH "GEREED VIR KLIËNTE?"
+
+Every report on an app (phase report, audit, evaluation) must end with a plain verdict:
+
+- **Ja / Nee / Amper**: can this be rolled out to paying clients now?
+- The **shortest list of blockers** that stand between the app and sellable.
+
+### RULE J2 — THE BAR IS SELLABLE, NOT BEST-IN-MARKET
+
+"Sellable" = a client would pay for it **and** it works reliably for them. It does not have to be the best product in the
+market. Build so each app reaches sellable **as fast as possible**.
+
+Priority order when choosing what to build next:
+
+1. Blockers to sellable: reliability, data correctness, onboarding (can a new client get started alone?), pricing/billing
+   hooks, help text/support.
+2. Everything else (nice-to-haves, polish, competitive extras) goes to the app's TODO list.
+
+### RULE J3 — SPEED NEVER OVERRIDES THE OTHER RULES
+
+Sellable-first is never a reason to skip data integrity, Part A audits, Part D (no browser storage), the Paytime lock
+(Part E), testing in company 51 (Part H) or any other rule in this file. An app that loses or miscalculates data is by
+definition **not** sellable.
 
 ---
 

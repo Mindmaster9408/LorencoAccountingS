@@ -386,6 +386,111 @@
         </section>
 
         <!-- ── Group view ───────────────────────────────────────────────── -->
+        <!-- ── Group selector (Phase 4) ─────────────────────────────────── -->
+        <section id="groupBar" class="panel group-bar" hidden>
+            <label class="inline">Group
+                <select id="groupSelect"><option value="">My companies (simple sum)</option></select>
+            </label>
+            <span class="be-spacer"></span>
+            <button class="btn btn-sm" id="cgNewGroup" hidden>+ New group</button>
+            <button class="btn btn-sm" id="cgEditGroup" hidden>Edit group</button>
+            <button class="btn btn-sm" id="cgShowElims" hidden>Eliminations</button>
+            <button class="btn btn-sm" id="cgShowPacks" hidden>Group packs</button>
+        </section>
+
+        <!-- ── Consolidated group (Phase 4) ─────────────────────────────── -->
+        <section id="cgSection" hidden>
+            <div class="banner-withdrawn" id="cgFrozen" hidden></div>
+            <div class="section-head">
+                <h2 id="cgTitle">Consolidated</h2>
+                <span class="source" id="cgSource"></span>
+            </div>
+            <div class="muted small" id="cgMembers"></div>
+            <ul class="cg-warnings" id="cgWarnings"></ul>
+            <div class="kpi-grid" id="cgKpis"></div>
+            <div class="panel">
+                <div class="panel-head"><h3>Group revenue &amp; net profit (after eliminations)</h3><span class="muted small">Last 12 months</span></div>
+                <div class="chart-box"><canvas id="cgTrend"></canvas></div>
+            </div>
+            <div class="panel">
+                <div class="panel-head"><h3>Consolidated profit &amp; loss</h3><label class="inline small"><input type="checkbox" id="cgPerCompany"> Show each company</label></div>
+                <div class="table-wrap"><table class="data cg-table" id="cgPl"></table></div>
+            </div>
+            <div class="panel">
+                <div class="panel-head"><h3 id="cgBsTitle">Consolidated balance sheet</h3><span class="pill" id="cgBalanced"></span></div>
+                <div class="table-wrap"><table class="data cg-table" id="cgBs"></table></div>
+            </div>
+            <div class="panel" id="cgIcPanel">
+                <div class="panel-head"><h3>Intercompany (eliminated automatically)</h3><span class="info" tabindex="0" data-tip="From Ledger Leo invoices between group companies: customers and suppliers linked to another company in the group. Sales/purchases for the period; balances at the period end from the customer and supplier statements.">i</span></div>
+                <div class="table-wrap"><table class="data"><thead><tr><th>Seller → buyer</th><th class="num">Sales</th><th class="num">Purchases</th><th class="num">Difference</th><th class="num">Receivable</th><th class="num">Payable</th><th class="num">Difference</th></tr></thead><tbody id="cgIc"></tbody></table></div>
+            </div>
+            <div id="cgRatiosWrap">
+                <div class="kpi-pack-title">Group key ratios (after eliminations)</div>
+                <div class="ratio-grid" id="cgRatios"></div>
+            </div>
+            <ul class="muted small" id="cgNotes"></ul>
+
+            <!-- Eliminations -->
+            <div class="panel" id="cgElimPanel" hidden>
+                <div class="panel-head"><h3>Manual eliminations</h3><button class="btn btn-sm" id="cgElimClose">Close</button></div>
+                <p class="muted small">For what Leo cannot match automatically: loans between group companies, management fees, the parent's investment in a subsidiary. Each elimination is a balanced journal across the group companies. It cannot be changed afterwards — cancel it and enter a new one.</p>
+                <div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>Type</th><th>Applies</th><th>Description</th><th class="num">Amount</th><th>By</th><th></th></tr></thead><tbody id="cgElimRows"></tbody></table></div>
+                <div id="cgElimForm" class="cg-elim-form">
+                    <h4>New elimination</h4>
+                    <div class="row">
+                        <label>Type<select id="elKind"><option value="pl">Profit &amp; loss (one month)</option><option value="bs">Balance sheet (standing)</option></select></label>
+                        <label>Month<input type="month" id="elMonth"></label>
+                        <label id="elToWrap" hidden>Until (optional)<input type="month" id="elTo"></label>
+                        <label class="grow">Description<input type="text" id="elDesc" maxlength="300" placeholder="Management fee A → B"></label>
+                    </div>
+                    <table class="data"><thead><tr><th>Company</th><th>Account</th><th class="num">Debit</th><th class="num">Credit</th><th></th></tr></thead><tbody id="elLines"></tbody>
+                        <tfoot><tr><td colspan="2"><button class="btn btn-sm" id="elAddLine">+ Line</button></td><td class="num" id="elTotD"></td><td class="num" id="elTotC"></td><td></td></tr></tfoot></table>
+                    <div class="pack-actions"><button class="btn btn-sm btn-primary" id="elSave">Save elimination</button><span class="status error" id="elError" hidden></span></div>
+                </div>
+            </div>
+
+            <!-- Group packs -->
+            <div class="panel" id="cgPackPanel" hidden>
+                <div class="panel-head"><h3>Group report packs</h3><button class="btn btn-sm" id="cgPackClose">Close</button></div>
+                <div class="table-wrap"><table class="data"><thead><tr><th>Pack</th><th>Period</th><th>Status</th><th>Published</th><th class="num">Comments</th></tr></thead><tbody id="cgPackRows"></tbody></table></div>
+                <div id="cgPackForm" class="pack-form" hidden>
+                    <h4 id="gpFormTitle">New group pack</h4>
+                    <div class="row">
+                        <label>Title<input type="text" id="gpTitle" maxlength="200" placeholder="Group report — November 2026"></label>
+                        <label>From<input type="date" id="gpFrom"></label>
+                        <label>To<input type="date" id="gpTo"></label>
+                    </div>
+                    <label>Summary for the owners<textarea id="gpSummary" class="big" maxlength="20000"></textarea></label>
+                    <label>Note on the consolidated figures<textarea id="gpNote" maxlength="5000"></textarea></label>
+                    <label class="inline"><input type="checkbox" id="gpNotify"> E-mail the group owners a link when publishing</label>
+                    <div class="recipients" id="gpRecipients"></div>
+                    <div class="pack-actions">
+                        <button class="btn btn-sm" id="gpSave">Save draft</button>
+                        <button class="btn btn-sm btn-primary" id="gpPublish">Publish (freeze figures)</button>
+                        <button class="btn btn-sm btn-danger" id="gpDelete" hidden>Delete draft</button>
+                        <span class="status error" id="gpError" hidden></span>
+                    </div>
+                </div>
+                <div class="pack-actions"><button class="btn btn-sm btn-primary" id="gpNew" hidden>+ New group pack</button></div>
+            </div>
+            <div class="panel" id="cgPackDetail" hidden>
+                <div class="panel-head"><h3 id="gdTitle"></h3><button class="btn btn-sm" id="gdBack">&larr; Back to live figures</button></div>
+                <div class="muted small" id="gdMeta"></div>
+                <div class="pack-summary" id="gdSummary"></div>
+                <div class="pack-note" id="gdNote" hidden></div>
+                <div class="pack-actions">
+                    <button class="btn btn-sm" id="gdPdf">Download PDF</button>
+                    <button class="btn btn-sm btn-danger" id="gdWithdraw" hidden>Withdraw&hellip;</button>
+                </div>
+                <h4>Questions &amp; comments</h4>
+                <div id="gdComments"></div>
+                <div class="comment-form" id="gdCommentForm" hidden>
+                    <textarea id="gdCommentText" maxlength="4000" placeholder="Ask a question or comment on these figures"></textarea>
+                    <div class="row"><button class="btn btn-sm btn-primary" id="gdCommentPost">Post</button><span class="muted small">Comments cannot be edited or deleted afterwards.</span></div>
+                </div>
+            </div>
+        </section>
+
         <section id="groupSection" hidden>
             <div class="section-head">
                 <h2>Group overview</h2>
@@ -457,6 +562,20 @@
         <div class="actions">
             <button class="btn btn-sm" id="wdCancel">Cancel</button>
             <button class="btn btn-sm btn-danger" id="wdConfirm">Withdraw</button>
+        </div>
+    </dialog>
+
+    <dialog class="pack-dialog" id="groupDialog">
+        <h3 id="gdlgTitle">New group</h3>
+        <label>Name<input type="text" id="gdlgName" maxlength="120" placeholder="Smith Group"></label>
+        <label>Parent (holding) company<select id="gdlgParent"></select></label>
+        <div class="kpi-label" style="margin:6px 0">Companies in the group and the % the group owns</div>
+        <div class="recipients" id="gdlgMembers"></div>
+        <p class="muted small">Only companies where you build report packs (accountant / practice) and where Insights is switched on can be grouped. The parent cannot be changed later.</p>
+        <div class="status error" id="gdlgError" hidden></div>
+        <div class="actions">
+            <button class="btn btn-sm" id="gdlgCancel">Cancel</button>
+            <button class="btn btn-sm btn-primary" id="gdlgSave">Save</button>
         </div>
     </dialog>
 

@@ -179,7 +179,7 @@ class JournalService {
    * Check if period is locked (accounting_periods — existing general lock)
    */
   static async isPeriodLocked(companyId, date) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('accounting_periods')
       .select('id')
       .eq('company_id', companyId)
@@ -188,7 +188,13 @@ class JournalService {
       .eq('is_locked', true)
       .limit(1);
 
-    return data && data.length > 0;
+    // FAIL CLOSED (audit K3, 2026-12-01): if the lock state cannot be read, nobody may
+    // write. Before, a DB error returned "not locked" and a closed period could be posted to.
+    if (error) {
+      throw new Error(`Could not check whether ${date} is in a locked accounting period — nothing was saved. Try again. (${error.message})`);
+    }
+
+    return Array.isArray(data) && data.length > 0;
   }
 
   /**

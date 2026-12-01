@@ -23,6 +23,8 @@
  * dashboard, in packs (frozen) and per budget.
  * Phase 3b (2026-12-01): key ratios (kpiLibrary.js) with targets + opt-in
  * monthly "in the red" e-mail (kpiRoutes.js, kpiAlertService.js, migration 198).
+ * Phase 4 (2026-12-01): saved groups + consolidation with eliminations and a
+ * minority line, group dashboard and group packs (groupRoutes.js, migration 199).
  * ============================================================================
  */
 
@@ -37,7 +39,7 @@ const router = express.Router();
 const MAX_RANGE_DAYS = 3 * 366; // keeps one request bounded
 
 router.get('/status', (req, res) => {
-  res.json({ module: 'insights', status: 'active', version: '0.4.0' });
+  res.json({ module: 'insights', status: 'active', version: '0.5.0' });
 });
 
 router.use(requireCompany);
@@ -151,5 +153,7 @@ router.use(require('./packRoutes'));
 router.use(require('./budgetRoutes'));
 // KPI targets, settings and alerts (Phase 3b)
 router.use(require('./kpiRoutes'));
+// Saved groups, consolidation, group packs (Phase 4)
+router.use(require('./groupRoutes'));
 
 module.exports = router;

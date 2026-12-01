@@ -1,4 +1,4 @@
-# Oudit-gids — HR, Bates (Assets) en Insights (metrieke, verslagpakke, begrotings, KPI's)
+# Oudit-gids — HR, Bates (Assets) en Insights (metrieke, verslagpakke, begrotings, KPI's, groepe)
 
 > **Doel:** hierdie dokument maak 'n latere oudit vinnig. Dit sê wat gebou is, waar dit sit, watter reëls dit moet nakom, hoe om elke reël te toets (lees-alleen SQL plus E2E-skripte), wat Ruan besluit het, en wat nog oop is.
 > **Begin:** 2026-12-01. **Hou dit by:** voeg by elke nuwe fase of regstelling 'n reël by onder "Wysigingslog" (onderaan) en werk "Nog oop" by.
@@ -16,7 +16,8 @@
 | Bates Fase 2 (Leo-waardevermindering + afskrywing, herinnerings, Paytime-motor, Stockton-onderdele) | Live | `52beb3d` | 194 + 195 (gelaai 2026-12-01) |
 | Insights Fase 2 (verslagpakke, kommentaar, PDF, e-pos; lees-alleen eienaar-rol `owner_viewer`) | Live | `cbffc3a` | 196 (gelaai 2026-12-01) |
 | Insights Fase 3 (begrotings: begroting teenoor werklik op die dashboard, in pakke en per begroting) | Live | `8e4087f` | 197 (gelaai 2026-12-01) |
-| Insights Fase 3b (KPI-biblioteek: 19 sleutelverhoudings, teikens groen/oranje/rooi, maandelikse "in die rooi"-e-pos) | **Gebou + getoets, nog nie gecommit nie** | — | 198 (**gelaai 2026-12-01**, idempotent herloop) |
+| Insights Fase 4 (gestoorde groepe, konsolidasie met eliminasies + minderheidslyn, groep-dashboard, groeppakke) | **Gebou + getoets, nog nie gecommit nie** | — | 199 (**gelaai 2026-12-01**, idempotent herloop) |
+| Insights Fase 3b (KPI-biblioteek: 19 sleutelverhoudings, teikens groen/oranje/rooi, maandelikse "in die rooi"-e-pos) | Live | `d84b8de` | 198 (**gelaai 2026-12-01**, idempotent herloop) |
 
 Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metrics.md` (repo-wortel).
 
@@ -77,6 +78,14 @@ Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metr
   - `overviewService.js`: `balancesAt` gee nou ook voorraad, bedryfsbates en -laste + maandeinde-reeks (dieselfde navraag); `financeSection` deel sy rou P&L-totale; `buildOverview` gee `kpis`
   - `packService.buildSnapshot` vries die KPI's van die gekose afdelings; `packPdf.js` druk "Key ratios"
   - frontend: afdeling "Key ratios" (kaarte met verkeerslig + 12-maande-lyntjie) en oortjie "Targets"
+- **Fase 4 (groepe + konsolidasie):**
+  - migrasie `199_insights_groups.sql`: `insights_groups`, `insights_group_members` (eienaarskap-%), `insights_group_eliminations` + `…_lines` (handmatige eliminasies: gebalanseer by COMMIT, net kanselleer), `insights_group_changes` (log), en `insights_report_packs.group_id` (groeppakke; die pak-sneller vries ook group_id)
+  - `modules/insights/services/groupAccess.js`: wie 'n groep sien/bestuur — direkte lidmaatskap **of deur 'n praktyk** (`clientAccess.js`) + Insights-hekke, vir **elke** lid
+  - `modules/insights/services/consolidationService.js`: die enjin (elke maatskappy deur Leo se eie kode; outomatiese eliminasie uit fakture, kredietnotas en betalings tussen groepmaatskappye — P&L-lyne én die debiteure/krediteure-beheerlyne uit die **grootboek**; handmatige eliminasies; minderheidsbelang; groep-KPI's)
+  - `modules/insights/services/groupAdminService.js`: groepe, lede, eliminasies, log
+  - `modules/insights/groupRoutes.js`: `/api/insights/groups…` (ook groeppakke)
+  - `packService.js`: opsionele `groupId` — maatskappypakke filter op `group_id IS NULL`; `packPdf.js`: gedeelde `createWriter`/`writeFooter` + `renderGroupPackPdf`
+  - frontend: "Group"-aansig kry 'n keuselys (ad-hoc som of gestoorde groep), gekonsolideerde dashboard/P&L/balansstaat/onderlinge tabel/verhoudings, groep-redigeerder, eliminasie-paneel, groeppakke
 - **Lees-alleen eienaar (`owner_viewer`):**
   - `config/permissions.js`: rol `owner_viewer` (vlak 10, in geen rolgroep nie), `INSIGHTS_PACKS`-toestemmings, `canManageRole`-reël (net rolle wat finansies mag sien, mag die rol toeken)
   - `shared/services/restrictedRoles.js`: die **harde gewitlys** van API's vir die rol (standaard WEIER)
@@ -114,7 +123,16 @@ Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metr
 
 | 2026-12-01 | Insights Fase 3b: **vaste standaard KPI-biblioteek** (rekenmeester skakel KPI's per maatskappy af); **teiken + waarskuwingsvlak** per boekjaar (groen/oranje/rooi), gestel deur dieselfde mense as begrotings; pakke **algemeen + kleinhandel** (hotel wag vir die PMS); KPI's op die dashboard, **gevries in pakke + PDF**, en 'n **e-pos as KPI's rooi is**. |
 
+| 2026-12-01 | Insights Fase 4: **gestoorde groepe** (rekenmeester/praktyk of super admin skep: moeder + lede + eienaarskap-%; wie toegang tot ALLE lede het, sien dit; ad-hoc-aansig bly); **volle konsolidasie + minderheidslyn**; eliminasies **outomaties (Leo-fakture tussen groepmaatskappye) + handmatig**; uitsette: **gekonsolideerde P&L + balansstaat, groep-dashboard, groeppakke**. |
+| 2026-12-01 | Ruan (vaste reël, CLAUDE.md Deel J): elke app-verslag eindig met **"Gereed vir kliënte?"** (ja/nee/amper + korste lys blokkeerders); bou na **verkoopbaar** so vinnig moontlik. |
+
 Keuses wat Claude self gemaak het (bevestig by 'n oudit):
+- Groepe: bestuur = 'n pak-bou-rol in **elke** lid (of praktyk-eienaar deur die praktyk); 'n kliënt se eie besigheidseienaar lees net. Die moeder kan nie verander nie (skep 'n nuwe groep). Lede moet Insights aan hê. Maks 25 maatskappye.
+- Outomatiese P&L-eliminasie keer die **presiese grootboeklyne** van onderlinge fakture/kredietnotas om (plus hul omkeringsjoernale); balansstaat: onderlinge saldo's op die einddatum uit die **grootboek-beheerlyne** van daardie fakture, kredietnotas en betalings (+ omkerings). **Nie** uit Leo se staat-kode nie: die E2E het gewys dat die staat 'n nietige faktuur heeltemal weglaat, ook as die nietigverklaring eers in 'n latere maand gepos is — dan sou November se grootboek-debiteur onge-elimineer bly. Die grootboek-weg stem altyd met die maatskappy se eie debiteure/krediteure ooreen. Verskille tussen verkoper- en koperkant word **gewys** (waarskuwing + eie lyn "Intercompany difference — investigate"), nooit weggesteek nie.
+- Minderheidsbelang = (100% − eienaarskap) × filiaal se **eie** wins / netto bates. Geen ongerealiseerde wins of klandisiewaarde nie; die belegging van die moeder in filiale word **nie** outomaties geëlimineer nie (waarskuwing tot daar 'n handmatige balansstaat-eliminasie is).
+- Handmatige eliminasies: 'pl' = een maand; 'bs' = staande vanaf 'n maand (opsioneel tot 'n maand). Gebalanseer, net kanselleer. Eie kapitaal in die balansstaat = rekeninge + kumulatiewe P&L (soos Leo s'n), so elke maatskappy balanseer.
+- Groeppakke: dieselfde tabel en vriesreëls as maatskappypakke (`group_id`, maatskappy = moeder); e-pos aan eienaars van lede wat die hele groep kan sien.
+- Groep-KPI's: net die finansies-verhoudings, sonder teikens (teikens is per maatskappy).
 - KPI's word nooit gestoor nie: altyd regstreeks bereken uit die dashboard se eie syfers (Leo, Paytime, Assets, Charlie). Net 'n gepubliseerde pak vries hulle.
 - 'n KPI word net gewys as die gebruiker die bron-afdeling mag sien (bv. loon-% net met payroll-toegang); KPI's wat nie eerlik bereken kan word nie (geen omset, geen voorraad, onvolledige payroll-maande) wys "—", nooit 'n valse 0.
 - Debiteurdae gebruik debiteure (insl. BTW) teenoor omset (eksl. BTW) — lees effens hoog; die info-ikoon sê dit. Krediteurdae teen koste van verkope + bedryfsuitgawes (dienste-besighede het dikwels geen koste van verkope nie).
@@ -329,6 +347,30 @@ SELECT company_id, period_month, COUNT(*) FROM insights_kpi_alert_log WHERE stat
 SELECT company_id, period_month, error, created_at FROM insights_kpi_alert_log WHERE status = 'failed' AND created_at > NOW() - INTERVAL '60 days';
 ```
 
+### 4.6e Insights-groepe en konsolidasie
+| Reël | Toets |
+|---|---|
+| Elke maatskappykolom = daardie maatskappy se eie Leo-P&L. | E2E `insights_groups_e2e` (vs `/overview`) + unit-toets met gemockte Leo |
+| Onderlinge verkope/aankope en saldo's word geëlimineer; die groep balanseer. | `tests/insights-groups.test.js` (A verkoop aan B: groepomset 8 000, netto 7 500, minderheid 800, balanseer) |
+| Minderheid = (100% − %) × filiaal se eie wins / netto bates. | Unit-toets + E2E |
+| Sien = toegang + Insights + finansies-rol in **elke** lid; bestuur = pak-bou-rol in elke lid. | Unit-toets + E2E (owner_viewer van een lid sien nie; met albei: lees-alleen) |
+| Handmatige eliminasie gebalanseer, regte rekeningsoort, lede-maatskappye; nooit verander/uitgevee nie. | DB-snellers `insights_group_elims_guard`, `…_lines_guard`, `…_balanced` (by COMMIT) + E2E |
+| Groeppakke verskyn nooit in 'n maatskappy se paklys nie (en omgekeerd); `group_id` is bevrore. | Unit-toets (scoped) + E2E + pak-sneller |
+
+```sql
+-- Handmatige eliminasies wat nie balanseer nie (moet 0 wees)
+SELECT e.id FROM insights_group_eliminations e JOIN insights_group_elimination_lines l ON l.elimination_id = e.id GROUP BY e.id HAVING SUM(l.debit) <> SUM(l.credit) OR COUNT(*) < 2;
+-- Eliminasielyne op 'n maatskappy wat nie (meer) in die groep is nie (inligting: word oorgeslaan met 'n waarskuwing)
+SELECT l.id, e.group_id, l.company_id FROM insights_group_elimination_lines l JOIN insights_group_eliminations e ON e.id = l.elimination_id
+ WHERE e.status = 'active' AND NOT EXISTS (SELECT 1 FROM insights_group_members m WHERE m.group_id = e.group_id AND m.company_id = l.company_id);
+-- Groepe waarvan die moeder nie 'n lid op 100% is nie (moet 0 wees)
+SELECT g.id FROM insights_groups g LEFT JOIN insights_group_members m ON m.group_id = g.id AND m.company_id = g.parent_company_id WHERE m.id IS NULL OR m.ownership_pct <> 100;
+-- Groeppakke waarvan die maatskappy nie die groep se moeder is nie (moet 0 wees)
+SELECT p.id FROM insights_report_packs p JOIN insights_groups g ON g.id = p.group_id WHERE p.company_id <> g.parent_company_id;
+-- Lede met Insights af (inligting: die groep word dan vir nie-super-gebruikers onsigbaar)
+SELECT m.group_id, m.company_id FROM insights_group_members m JOIN companies c ON c.id = m.company_id WHERE NOT ('insights' = ANY(c.modules_enabled));
+```
+
 ### 4.7 Herinnerings-e-posse
 | Reël | Toets |
 |---|---|
@@ -353,9 +395,10 @@ Unit-toetse (`backend/tests/`):
 - `insights-people-fleet-group.test.js`
 - `insights-packs.test.js` (gewitlys, rol-opstelling, pak-validering, e-pos sonder syfers, PDF)
 - `insights-budgets.test.js` (datums en boekjaar-etiket, pro rata, Leo-groepering, afwykings, selvalidering, toegang, dashboard-begroting met gemockte DB, PDF)
+- `insights-groups.test.js` (volledige konsolidasie teen gemockte Leo: eliminasies, minderheid, balanseer; balansstaat-lyne, eliminasie-datums, lede- en eliminasie-validering, toegang, pakke gemeng nie, groep-PDF)
 - `insights-kpis.test.js` (biblioteek volledig, elke formule, null-gevalle, groen/oranje/rooi, teikenvalidering, sigbaarheid per afdeling, pak-filter, balansgroepe + oortrekking, maandeinde-reeks, e-pos sonder syfers, toegang, PDF)
 
-Volle suite: `npm test` (1804 het geslaag op 2026-12-01, ná Fase 3b). Lint: `npm run lint` (0 foute).
+Volle suite: `npm test` (1818 het geslaag op 2026-12-01, ná Fase 4). Lint: `npm run lint` (0 foute).
 
 E2E-skripte (`backend/scripts/e2e/`). Loop dit vanuit `accounting-ecosystem/backend`. Hulle bou 'n mini-Express-app met dieselfde middleware-ketting as `server.js`:
 
@@ -367,6 +410,8 @@ E2E-skripte (`backend/scripts/e2e/`). Loop dit vanuit `accounting-ecosystem/back
 | `node scripts/e2e/insights_e2e.js` | nee (net lees; groep oor gebruiker 1 se maatskappye) | 18/18 |
 | `node scripts/e2e/payroll_parity.js` | nee (net lees) | presies |
 | `node scripts/e2e/insights_packs_e2e.js` | ja, net in 51: skep 'n toets-`owner_viewer` (fiktiewe e-pos; word aan die einde gedeaktiveer), publiseer en onttrek 'n toetspak (bly, want gepubliseerde pakke is onuitveebaar), stuur **geen** regte e-pos nie (stub) | **47/47 op 2026-12-01** (toetsgebruiker 47 gedeaktiveer; 3 onttrekte toetspakke bly in 51 — 2 van herlope terwyl die script self reggemaak is) |
+| `node scripts/e2e/insights_groups_ic_e2e.js . 61` | ja, net in 51 + 61: gekoppelde kliënt (51→61) en verskaffer (61→51) — bly; pos 'n R1 000 + BTW onderlinge faktuur deur **Leo se eie roetes** aan albei kante, toets die outomatiese eliminasie, en verklaar albei dan deur Leo nietig (omkeringsjoernale bly, soos in die regte lewe) | **19/19 op 2026-12-01** (het 'n regte fout in die ontwerp gevind: saldo's moet uit die grootboek kom, nie die staat nie — reggemaak) |
+| `node scripts/e2e/insights_groups_e2e.js . <2de TEST-maatskappy> [--live-read]` | Deel A ja, **net in sandboxes** (51 + 'n tweede aktiewe maatskappy met "TEST" in die naam; weier anders): toetsgroep (gedeaktiveer aan die einde), eliminasies (gekanselleer), 1 onttrekte groeppak, log bly. Deel B (opsioneel) **net lees**: konsolideer maatskappye 1+2 in die geheue (regte gekoppelde paar), druk net slaag/druip | **50/50 op 2026-12-01** (met 61 = TEST 2; live-read: skakels tussen 1 en 2 gevind, maar geen geposte onderlinge fakture nie — dus 0 om te elimineer; konsolidasie balanseer; niks gestoor nie). Toetsgroepe 1–3 bly gedeaktiveer in 51+61 |
 | `node scripts/e2e/insights_kpis_e2e.js` | ja, net in 51: stel teikens/instellings en herstel dit aan die einde (geen teikens, alle KPI's aan, waarskuwings af); weier as 51 reeds teikens het; waarskuwing-e-pos met 'n **stub** (geen regte e-pos), sy log-rye word verwyder; 1 onttrekte toetspak bly; die KPI-log bly (onveranderlik) | **33/33 op 2026-12-01** (eerste lopie; 51 herstel: 0 teikens, alle KPI's aan, waarskuwings af, 0 e-poslog-rye; 7 log-rye + 1 onttrekte toetspak bly; toetsgebruiker gedeaktiveer) |
 | `node scripts/e2e/insights_budgets_e2e.js` | ja, net in 51: skep 'n begroting vir 51 se **huidige** boekjaar (weier as daar reeds een is), toets dit teen Leo, vries dit in 'n toetspak (onttrek; bly), en vee die begroting uit. Die veranderingslog bly (onveranderlik). Heraktiveer en deaktiveer weer die toets-`owner_viewer` | **37/37 op 2026-12-01** (eerste lopie; begroting uitgevee, 29 log-rye bly, 1 onttrekte toetspak bly in 51, toetsgebruiker gedeaktiveer) |
 
@@ -418,6 +463,8 @@ Toetsdata wat in 51 gelos is: bates 1–12 (sommige verkoop of ontkoppel), toets
    - KPI's later: hotelpak (RevPAR/ADR/besetting) sodra die hotel-PMS bestaan; vervaardigingspak (Stockton-werkorders — eers die bekende voltooiings-fout); tilmarge as Charlie kospryse per reël stoor; eie formules (nie gekies nie); maandelikse teikens vir seisoensbesighede.
    - begrotings: Excel/CSV-invoer (nie gekies nie); segmentkeuse op die dashboard; 'n tweede "hersiene" begroting per jaar; begroting vir balansstaat/kontantvloei.
 8. Die hotel-onderhoudsprogram bly apart; niks om te doen tensy Ruan dit vra nie.
+9. Insights Fase 4 later: valuta-omskakeling (al 58 maatskappye is tans ZAR); ongerealiseerde wins op voorraad tussen groepmaatskappye; klandisiewaarde/verkrygingsdatum; groep-KPI-teikens; groepbegrotings; outomatiese eliminasie van onderlinge lenings (nou handmatig).
+10. **Gereed vir kliënte (Deel J) — Insights: AMPER.** Blokkeerders: (a) pryse in `app-pricing.js` leeg; (b) visuele blaaier-kontrole van pakke, begrotings, KPI's en groepe ná deploy nooit gedoen nie; (c) help-artikels vir Insights (soos Pip/Lenny) bestaan nie; (d) spoed van die dashboard op 'n groot maatskappy nie gemeet nie; (e) hang af van Leo, wat self AMPER is (sien Leo se blokkeerders).
 
 ---
 
@@ -436,5 +483,8 @@ Toetsdata wat in 51 gelos is: bates 1–12 (sommige verkoop of ontkoppel), toets
 | 2026-12-01 | Insights Fase 3 (begrotings) gebou volgens Ruan se keuses. Unit-toetse 16/16, volle suite 1786, lint 0 foute. Migrasie 197 en E2E wag op Ruan. | Claude |
 | 2026-12-01 | Insights Fase 3 gecommit + gepush (`8e4087f`). | Claude |
 | 2026-12-01 | Insights Fase 3b (KPI's) gebou volgens Ruan se keuses. Unit-toetse 18/18, volle suite 1804, lint 0 foute. Migrasie 198 en E2E wag op Ruan. | Claude |
+| 2026-12-01 | Insights Fase 3b gecommit + gepush (`d84b8de`). | Claude |
+| 2026-12-01 | Insights Fase 4 (groepe + konsolidasie) gebou volgens Ruan se keuses. Unit-toetse 14/14 (insl. volledige konsolidasie teen gemockte Leo), volle suite 1818, lint 0 foute. Migrasie 199, 'n tweede sandbox en die E2E wag op Ruan. | Claude |
+| 2026-12-01 | Ruan het ja gesê: migrasie 199 gelaai (+ herloop); **TEST 2 = maatskappy 61** geskep (`scripts/provision_sandbox_test2.js`; eco_client 64, CLT-8C6F8164; CLAUDE.md Deel H bygewerk). E2E 50/50 + live-read. Nuwe E2E met regte Leo-fakture 51↔61 het 'n **ontwerpfout** gevind (onderlinge saldo's uit die staat-kode het 'n faktuur wat in 'n latere maand nietig verklaar is, weggelaat); reggemaak: saldo's uit die grootboek-beheerlyne. 19/19. 4.6e SQL-kontroles: alles 0. | Claude |
 | 2026-12-01 | Ruan het ja gesê: migrasie 198 gelaai (+ herloop: idempotent; 4 tabelle, RLS aan, 1 sneller). E2E 33/33 in 51 op die eerste lopie (KPI's = dashboard-kaarte). 4.6d SQL-kontroles: geen dubbele waarskuwings; 51 skoon herstel. | Claude |
 | 2026-12-01 | Ruan het ja gesê: migrasie 197 gelaai (+ herloop: idempotent; 3 tabelle, RLS aan, 2 snellers). E2E 37/37 in 51 op die eerste lopie (insluitend pariteit met Leo se P&L). 4.6c SQL-kontroles: alles 0. | Claude |

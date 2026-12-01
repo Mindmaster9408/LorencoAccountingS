@@ -53,6 +53,64 @@ function monthLabel(key) {
   return new Date(+y, +m - 1, 1).toLocaleDateString('en-ZA', { month: 'short', year: 'numeric' });
 }
 
+/**
+ * Shared writing helpers for the pack PDFs (company and group packs).
+ * table(rows, headers, widths?) — widths as fractions of the page width.
+ */
+function createWriter(doc, L, W, ensure) {
+  const heading = t => {
+    ensure(60);
+    doc.font('Helvetica-Bold').fontSize(13).fillColor(ACCENT).text(t, L, doc.y, { width: W });
+    doc.moveDown(0.4);
+  };
+  const paragraph = t => {
+    if (!t) return;
+    doc.font('Helvetica').fontSize(10).fillColor(TEXT).text(t, L, doc.y, { width: W, lineGap: 2 });
+    doc.moveDown(0.6);
+  };
+  const table = (rows, headers, fractions) => {
+    const cols = headers.length;
+    const widths = fractions ? fractions.map(x => W * x) : (cols === 3 ? [W * 0.5, W * 0.25, W * 0.25] : Array(cols).fill(W / cols));
+    const rowH = 18;
+    const drawRow = (cells, bold, fill) => {
+      ensure(rowH);
+      const y = doc.y;
+      if (fill) doc.rect(L, y, W, rowH).fill(fill);
+      let x = L;
+      cells.forEach((c, i) => {
+        doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).fillColor(bold ? MUTED : TEXT)
+          .text(String(c == null ? '' : c), x + 4, y + 5, { width: widths[i] - 8, align: i === 0 ? 'left' : 'right', lineBreak: false, ellipsis: true });
+        x += widths[i];
+      });
+      doc.y = y + rowH;
+      doc.moveTo(L, doc.y).lineTo(L + W, doc.y).strokeColor(LINE).stroke();
+    };
+    drawRow(headers, true, '#f9fafb');
+    rows.forEach(r => (r && r.__strong ? drawRow(r.cells, true, '#f3f4f6') : drawRow(r, false)));
+    doc.moveDown(0.8);
+  };
+  const subheading = t => {
+    ensure(40);
+    doc.font('Helvetica-Bold').fontSize(10).fillColor(TEXT).text(t, L, doc.y, { width: W });
+    doc.moveDown(0.3);
+  };
+  return { heading, paragraph, table, subheading };
+}
+
+function writeFooter(doc, L, W, text) {
+  const range = doc.bufferedPageRange();
+  for (let i = range.start; i < range.start + range.count; i++) {
+    doc.switchToPage(i);
+    const savedBottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0; // writing in the margin must not start a new page
+    const y = doc.page.height - savedBottom + 10;
+    doc.font('Helvetica').fontSize(7.5).fillColor(MUTED)
+      .text(text, L, y, { width: W - 60, lineBreak: false })
+      .text(`Page ${i - range.start + 1} of ${range.count}`, L + W - 60, y, { width: 60, align: 'right', lineBreak: false });
+    doc.page.margins.bottom = savedBottom;
+  }
+}
+
 function renderPackPdf({ pack, companyName }) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true, info: { Title: pack.title, Author: 'Lorenco Ecosystem — Insights' } });
@@ -91,43 +149,7 @@ function renderPackPdf({ pack, companyName }) {
     doc.moveTo(L, doc.y).lineTo(L + W, doc.y).strokeColor(LINE).stroke();
     doc.moveDown(0.8);
 
-    const heading = t => {
-      ensure(60);
-      doc.font('Helvetica-Bold').fontSize(13).fillColor(ACCENT).text(t, L, doc.y, { width: W });
-      doc.moveDown(0.4);
-    };
-    const paragraph = t => {
-      if (!t) return;
-      doc.font('Helvetica').fontSize(10).fillColor(TEXT).text(t, L, doc.y, { width: W, lineGap: 2 });
-      doc.moveDown(0.6);
-    };
-    // rows: [label, value, change]
-    const table = (rows, headers) => {
-      const cols = headers.length;
-      const widths = cols === 3 ? [W * 0.5, W * 0.25, W * 0.25] : Array(cols).fill(W / cols);
-      const rowH = 18;
-      const drawRow = (cells, bold, fill) => {
-        ensure(rowH);
-        const y = doc.y;
-        if (fill) doc.rect(L, y, W, rowH).fill(fill);
-        let x = L;
-        cells.forEach((c, i) => {
-          doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).fillColor(bold ? MUTED : TEXT)
-            .text(String(c == null ? '' : c), x + 4, y + 5, { width: widths[i] - 8, align: i === 0 ? 'left' : 'right', lineBreak: false, ellipsis: true });
-          x += widths[i];
-        });
-        doc.y = y + rowH;
-        doc.moveTo(L, doc.y).lineTo(L + W, doc.y).strokeColor(LINE).stroke();
-      };
-      drawRow(headers, true, '#f9fafb');
-      rows.forEach(r => drawRow(r, false));
-      doc.moveDown(0.8);
-    };
-    const subheading = t => {
-      ensure(40);
-      doc.font('Helvetica-Bold').fontSize(10).fillColor(TEXT).text(t, L, doc.y, { width: W });
-      doc.moveDown(0.3);
-    };
+    const { heading, paragraph, table, subheading } = createWriter(doc, L, W, ensure);
 
     if (pack.summary) {
       heading('Summary');
@@ -251,19 +273,86 @@ function renderPackPdf({ pack, companyName }) {
     }
 
     // ── Footer on every page ──
-    const range = doc.bufferedPageRange();
-    for (let i = range.start; i < range.start + range.count; i++) {
-      doc.switchToPage(i);
-      const savedBottom = doc.page.margins.bottom;
-      doc.page.margins.bottom = 0; // writing in the margin must not start a new page
-      const y = doc.page.height - savedBottom + 10;
-      doc.font('Helvetica').fontSize(7.5).fillColor(MUTED)
-        .text(`${companyName} · ${pack.title} · Lorenco Ecosystem Insights — figures frozen when published`, L, y, { width: W - 60, lineBreak: false })
-        .text(`Page ${i - range.start + 1} of ${range.count}`, L + W - 60, y, { width: 60, align: 'right', lineBreak: false });
-      doc.page.margins.bottom = savedBottom;
-    }
+    writeFooter(doc, L, W, `${companyName} · ${pack.title} · Lorenco Ecosystem Insights — figures frozen when published`);
     doc.end();
   });
 }
 
-module.exports = { renderPackPdf, _internal: { money, pct, pts, kpiValue } };
+
+/**
+ * Group report pack (Phase 4): the frozen consolidation (snapshot_format 2).
+ * Columns: companies together | eliminations | group, plus the minority lines.
+ */
+function renderGroupPackPdf({ pack, groupName }) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true, info: { Title: pack.title, Author: 'Lorenco Ecosystem — Insights' } });
+    const chunks = [];
+    doc.on('data', c => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+    const L = doc.page.margins.left;
+    const W = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const bottom = () => doc.page.height - doc.page.margins.bottom - 20;
+    const ensure = h => { if (doc.y + h > bottom()) doc.addPage(); };
+    const { heading, paragraph, table, subheading } = createWriter(doc, L, W, ensure);
+    const c = pack.snapshot || {};
+    const notes = pack.section_notes || {};
+
+    doc.font('Helvetica-Bold').fontSize(9).fillColor(MUTED).text(`GROUP · ${String(groupName || '').toUpperCase()}`, L, doc.y, { width: W });
+    doc.moveDown(0.3);
+    doc.font('Helvetica-Bold').fontSize(20).fillColor(TEXT).text(pack.title, { width: W });
+    doc.moveDown(0.2);
+    doc.font('Helvetica').fontSize(10).fillColor(MUTED)
+      .text(`Consolidated · period ${niceDate(pack.period_from)} – ${niceDate(pack.period_to)} · balance sheet at ${niceDate(pack.period_to)}`, { width: W });
+    doc.text(`Published by ${pack.published_by_name || '—'} on ${niceDate(pack.published_at)}. Figures as at publishing.`, { width: W });
+    if (c.members) doc.text('Companies: ' + c.members.map(m => `${m.name}${m.isParent ? ' (parent)' : ` (${m.ownershipPct}%)`}`).join(', '), { width: W });
+    doc.moveDown(0.6);
+    if (pack.status === 'withdrawn') {
+      const y = doc.y;
+      doc.rect(L, y, W, 38).fill('#fef2f2');
+      doc.font('Helvetica-Bold').fontSize(10).fillColor(RED).text(`WITHDRAWN on ${niceDate(pack.withdrawn_at)}`, L + 10, y + 7, { width: W - 20 });
+      doc.font('Helvetica').fontSize(9).fillColor(RED).text(`Reason: ${pack.withdraw_reason || ''}`, L + 10, y + 21, { width: W - 20, height: 14, ellipsis: true });
+      doc.y = y + 48;
+    }
+    doc.moveTo(L, doc.y).lineTo(L + W, doc.y).strokeColor(LINE).stroke();
+    doc.moveDown(0.8);
+
+    if (pack.summary) { heading('Summary'); paragraph(pack.summary); }
+    const fr = [0.46, 0.18, 0.18, 0.18];
+    if (c.pl) {
+      heading('Consolidated profit & loss');
+      paragraph(notes.finance);
+      const rows = c.pl.lines.map(l => (l.strong ? { __strong: true, cells: [l.label, money(l.own), money(l.elim), money(l.group)] } : [l.label, money(l.own), money(l.elim), money(l.group)]));
+      rows.push(['  of which: owners of the parent', '', '', money(c.pl.parentShare)]);
+      rows.push(['  of which: minority shareholders', '', '', money(c.pl.nci)]);
+      table(rows, ['', 'Companies', 'Eliminations', 'Group'], fr);
+    }
+    if (c.bs) {
+      heading(`Consolidated balance sheet at ${niceDate(pack.period_to)}`);
+      const rows = [];
+      for (const sec of c.bs.sections) {
+        for (const l of sec.lines) rows.push([l.label, money(l.own), money(l.elim), money(l.group)]);
+        rows.push({ __strong: true, cells: [`Total ${sec.label.toLowerCase()}`, money(sec.total.own), money(sec.total.elim), money(sec.total.group)] });
+      }
+      rows.push(['  Equity: owners of the parent', '', '', money(c.bs.parentEquity)]);
+      rows.push(['  Equity: minority shareholders', '', '', money(c.bs.nciEquity)]);
+      table(rows, ['', 'Companies', 'Eliminations', 'Group'], fr);
+      if (!c.bs.balanced) paragraph('Note: the consolidated balance sheet does not balance — see the points below.');
+    }
+    if (c.intercompany && c.intercompany.pairs && c.intercompany.pairs.length) {
+      subheading('Intercompany (eliminated)');
+      table(c.intercompany.pairs.map(p => [`${p.sellerName} → ${p.buyerName}`, money(p.sellerPl), money(p.buyerPl), money(p.receivable), money(p.payable)]),
+        ['Seller → buyer', 'Sales', 'Purchases', 'Receivable', 'Payable'], [0.36, 0.16, 0.16, 0.16, 0.16]);
+    }
+    const pts = [...(c.warnings || []), ...(c.notes || [])];
+    if (pts.length) {
+      subheading('Points to note');
+      doc.font('Helvetica').fontSize(8.5).fillColor(TEXT);
+      for (const p of pts) { ensure(24); doc.text('• ' + p, L, doc.y, { width: W }); doc.moveDown(0.2); }
+    }
+    writeFooter(doc, L, W, `${groupName} · ${pack.title} · Lorenco Ecosystem Insights — consolidated figures frozen when published`);
+    doc.end();
+  });
+}
+
+module.exports = { renderPackPdf, renderGroupPackPdf, _internal: { money, pct, pts, kpiValue } };

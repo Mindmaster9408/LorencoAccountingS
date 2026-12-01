@@ -258,3 +258,20 @@ td.bad { color: var(--down); }
 .tg-alert-row label.grow { flex: 1; min-width: 260px; }
 .tg-alert-row input { width: 100%; }
 .tg-save { justify-content: flex-end; align-items: center; margin-bottom: 14px; }
+
+/* ── Groups + consolidation (Phase 4, 2026-12-01) ──────────────────────── */
+.group-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cg-warnings { margin: 0 0 12px; padding-left: 18px; color: var(--warn); font-size: 0.82rem; }
+.cg-warnings:empty { display: none; }
+.cg-table td.elim { color: var(--accent-2); }
+.cg-elim-form { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.cg-elim-form .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+.cg-elim-form label { display: flex; flex-direction: column; gap: 4px; }
+.cg-elim-form label.grow { flex: 1; min-width: 220px; }
+.cg-elim-form input[type="number"] { width: 110px; text-align: right; }
+.cg-elim-form select { max-width: 260px; }
+tr.cancelled td { opacity: 0.55; }
+.gm-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gm-row input[type="number"] { width: 90px; text-align: right; }
+td.bad, .bad { color: var(--down); }
+td.good, .good { color: var(--up); }

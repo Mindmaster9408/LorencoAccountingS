@@ -270,7 +270,6 @@ function createNavigation() {
         <div class="dropdown">
           <div class="dropdown-header">AI Features</div>
           <a href="#">AI Review Queue</a>
-          <a href="/accounting/company.html#teach-sean">Teach Sean</a>
           <div class="dropdown-header">Automation</div>
           <a href="#">Document Upload</a>
           <a href="#">OCR Processing</a>

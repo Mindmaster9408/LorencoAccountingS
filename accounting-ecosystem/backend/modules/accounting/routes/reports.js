@@ -4,6 +4,7 @@ const db = require('../config/database'); // direct pg Pool — avoids .in() URL
 const { authenticate, hasPermission } = require('../middleware/auth');
 const { getBadge } = require('../services/reportTruthBadge');
 const { getRoleAccount } = require('../services/accountRoles'); // audit R9
+const { fetchAllRows } = require('../../payroll/services/fetchAllRows'); // shared paging helper (Supabase 1000-row cap), read-only use
 const {
   classifyAccountBalance,
   buildProfitLossTotals,
@@ -472,12 +473,18 @@ router.get('/bank-reconciliation', authenticate, hasPermission('report.view'), a
       }
     }
 
-    // Unreconciled transactions
-    const { data: unrecon } = await supabase.from('bank_transactions').select('*')
-      .eq('company_id', req.user.companyId)
-      .eq('bank_account_id', bankAccountId).lte('date', date)
-      .in('status', ['unmatched', 'matched'])
-      .order('date').order('id');
+    // Unreconciled transactions — EVERY row (audit R11a, 2026-12-01): a plain Supabase read
+    // stops silently at 1000 rows, so a busy account got a wrong unreconciled total and a
+    // reconciliation that looked out of balance. Errors are no longer ignored either.
+    const { data: unrecon, error: unreconErr } = await fetchAllRows(
+      () => supabase.from('bank_transactions').select('*')
+        .eq('company_id', req.user.companyId)
+        .eq('bank_account_id', bankAccountId).lte('date', date)
+        .in('status', ['unmatched', 'matched'])
+        .order('date', { ascending: true }),
+      { orderBy: 'id' }
+    );
+    if (unreconErr) throw new Error(unreconErr.message);
 
     const unreconciledTransactions = (unrecon || []).map(t => ({ ...t, amount: parseFloat(t.amount) }));
     const unreconciledTotal   = unreconciledTransactions.reduce((s, t) => s + t.amount, 0);
