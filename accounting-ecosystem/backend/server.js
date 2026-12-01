@@ -1153,6 +1153,16 @@ async function start() {
     }
   }
 
+  // 4l. Insights low-cash e-mail (migration 201) — hourly; opt-in per company (minimum cash set),
+  // one evaluation per company per week from Monday 07:00 SAST (INSIGHTS_CASH_ALERT_SCHEDULER=off disables it).
+  if (connected) {
+    try {
+      require('./modules/insights/services/forecastAlertService').startForecastAlertScheduler();
+    } catch (schedErr) {
+      console.warn('  ⚠️  Insights low-cash scheduler not started:', schedErr.message);
+    }
+  }
+
   // 5. Startup work done — let API traffic through (the port has been open since step 0b).
   appReady = true;
   {

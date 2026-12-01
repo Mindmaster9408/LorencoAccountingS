@@ -463,32 +463,44 @@ async function budgetVsActual(companyId, id, { throughMonth, today } = {}) {
  * whole-company budget touches it. Part-months are pro-rated by days.
  * Also returns full-month budget series for the trend months.
  */
-async function budgetForPeriod(companyId, from, to, trendMonths = []) {
-  // One query for every whole-company budget touching the trend window or the period
-  const windowFrom = trendMonths.length && trendMonths[0] + '-01' < from ? trendMonths[0] + '-01' : from;
+/**
+ * Whole-company budget amounts per month in a window (shared by the dashboard's
+ * budget vs actual and the Phase 5 3-way forecast). null when no budget with
+ * lines touches the window. byMonth: { 'YYYY-MM': { accountId: amount } }.
+ */
+async function budgetByMonth(companyId, windowFrom, windowTo) {
   const { rows: found } = await db.query(
     `SELECT id, name, to_char(fy_start, 'YYYY-MM-DD') AS fy_start FROM insights_budgets
       WHERE company_id = $1 AND segment_value_id IS NULL
         AND fy_start <= $3::date AND (fy_start + INTERVAL '12 months') > $2::date`,
-    [companyId, windowFrom, to]);
+    [companyId, windowFrom, windowTo]);
   const all = new Map(found.map(b => [b.id, b]));
   if (!all.size) return null;
-  // budgets that touch the period itself (the trend may reach further back)
-  const budgets = found.filter(b => b.fy_start <= to && budgetEnd(b.fy_start) >= from);
-
   const { rows: lineRows } = await db.query(
     `SELECT budget_id, account_id, month_index, amount FROM insights_budget_lines WHERE company_id = $1 AND budget_id = ANY($2::int[])`,
     [companyId, [...all.keys()]]);
   if (!lineRows.length) return null;
   const accounts = await budgetAccounts(companyId, lineRows.map(r => r.account_id));
-
-  // amounts per month key per account
   const byMonth = {};
   for (const r of lineRows) {
     const m = monthKeyAt(all.get(r.budget_id).fy_start, r.month_index);
     if (!byMonth[m]) byMonth[m] = {};
     byMonth[m][r.account_id] = (byMonth[m][r.account_id] || 0) + Number(r.amount);
   }
+  // months inside a budget year (a month without lines in a budget year counts as budgeted at 0)
+  const covered = new Set();
+  for (const b of found) for (const m of budgetMonths(b.fy_start)) covered.add(m);
+  return { found, accounts, byMonth, covered };
+}
+
+async function budgetForPeriod(companyId, from, to, trendMonths = []) {
+  // One query for every whole-company budget touching the trend window or the period
+  const windowFrom = trendMonths.length && trendMonths[0] + '-01' < from ? trendMonths[0] + '-01' : from;
+  const data = await budgetByMonth(companyId, windowFrom, to);
+  if (!data) return null;
+  const { found, accounts, byMonth } = data;
+  // budgets that touch the period itself (the trend may reach further back)
+  const budgets = found.filter(b => b.fy_start <= to && budgetEnd(b.fy_start) >= from);
 
   // period: pro-rated
   const periodAmounts = {};
@@ -553,6 +565,7 @@ module.exports = {
   lastYearActuals,
   budgetVsActual,
   budgetForPeriod,
+  budgetByMonth,
   compareWithActual,
   _internal: { monthKeyAt, budgetMonths, budgetEnd, monthShare, fyLabel, totalsFromAmounts, actualAmounts, variance, validateCells },
 };

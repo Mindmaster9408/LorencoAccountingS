@@ -144,7 +144,8 @@ describe('pack validation', () => {
   test('valid draft is cleaned', () => {
     const v = S.validateDraft(good);
     expect(v).toMatchObject({ title: 'Nov', period_from: '2026-11-01', period_to: '2026-11-30', summary: 'ok', section_notes: { finance: 'x' } });
-    expect(v.sections).toEqual({ finance: true, sales: true, people: true, fleet: true });
+    // Phase 5: the forecast is a pack section too (on by default for a new pack)
+    expect(v.sections).toEqual({ finance: true, sales: true, people: true, fleet: true, forecast: true });
   });
 
   test('rejects bad input', () => {

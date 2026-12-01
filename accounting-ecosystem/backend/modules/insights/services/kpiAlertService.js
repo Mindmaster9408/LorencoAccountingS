@@ -167,4 +167,4 @@ function startKpiAlertScheduler() {
   console.log('🔁 Insights KPI alert scheduler started (hourly, from 07:00 SAST on each company\'s alert day)');
 }
 
-module.exports = { sendCompanyAlert, runDueAlerts, startKpiAlertScheduler, _internal: { renderAlert, previousMonth, nowInSA } };
+module.exports = { sendCompanyAlert, runDueAlerts, startKpiAlertScheduler, recipientsFor, nowInSA, _internal: { renderAlert, previousMonth, nowInSA } };

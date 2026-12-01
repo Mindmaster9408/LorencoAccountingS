@@ -320,6 +320,12 @@ const PERMISSIONS = {
   INSIGHTS_TARGETS: {
     MANAGE: ['super_admin', 'business_owner', 'practice_manager', 'administrator', 'accountant'],
   },
+  // Insights Phase 5 forecast lines, scenarios + low-cash e-mail settings
+  // (2026-12-01, Ruan): same people as budgets. Seeing the forecast follows
+  // GL_REPORTS.VIEW; owner_viewer reads only.
+  INSIGHTS_FORECAST: {
+    MANAGE: ['super_admin', 'business_owner', 'practice_manager', 'administrator', 'accountant'],
+  },
 };
 
 /**

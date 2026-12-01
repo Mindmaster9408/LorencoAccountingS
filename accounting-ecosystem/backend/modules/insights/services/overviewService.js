@@ -171,12 +171,18 @@ async function hasLedgerData(companyId) {
 // ─── Finance (Ledger Leo) ────────────────────────────────────────────────────
 
 async function profitAndLoss(companyId, from, to) {
+  return (await profitAndLossDetailed(companyId, from, to)).totals;
+}
+
+/** Leo P&L totals + the classified account entries (Phase 5 commentary names the accounts that moved). */
+async function profitAndLossDetailed(companyId, from, to) {
   const { accounts, lines } = await fetchAccountBalances(companyId, {
     fromDate: from, toDate: to, types: ['income', 'expense'],
   });
   const agg = aggregateLines(lines);
-  const { totals } = buildProfitLossTotals(accounts.map(a => classifyAccountBalance(a, agg[a.id])));
-  return totals;
+  const entries = accounts.map(a => classifyAccountBalance(a, agg[a.id]));
+  const { totals } = buildProfitLossTotals(entries);
+  return { totals, entries };
 }
 
 /**
@@ -259,14 +265,15 @@ function monthlyTotals(accounts, linesByMonth, monthKeys) {
 async function financeSection(companyId, period, compare, trendFrom, sink = null) {
   const monthKeys = monthRangeLabels(trendFrom, period.to);
   // Each task below runs 2 queries in parallel itself, so 2 at a time = 4 connections max.
-  const [cur, prev, balNow, balPrev, trendData] = await runLimited([
-    () => profitAndLoss(companyId, period.from, period.to),
-    () => profitAndLoss(companyId, compare.from, compare.to),
+  const [curD, prevD, balNow, balPrev, trendData] = await runLimited([
+    () => profitAndLossDetailed(companyId, period.from, period.to),
+    () => profitAndLossDetailed(companyId, compare.from, compare.to),
     () => balancesAt(companyId, period.to, monthKeys),
     () => balancesAt(companyId, compare.to),
     () => fetchAccountBalances(companyId, { fromDate: trendFrom, toDate: period.to, types: ['income', 'expense'] }),
   ], 2);
 
+  const cur = curD.totals, prev = prevD.totals;
   const margin = t => (t.operatingIncome ? Math.round((t.grossProfit / t.operatingIncome) * 1000) / 10 : null);
   const linesByMonth = aggregateLinesByMonth(trendData.lines);
   const trend = buildMonthlySeries(trendData.accounts, linesByMonth, monthKeys);
@@ -277,6 +284,8 @@ async function financeSection(companyId, period, compare, trendFrom, sink = null
     sink.prevPl = prev;
     sink.bal = { ...balNow, series: undefined };
     sink.balPrev = balPrev;
+    // account-level P&L for the Phase 5 commentary (never sent to the browser as such)
+    sink.entries = { cur: curD.entries, prev: prevD.entries };
     sink.monthly = monthlyTotals(trendData.accounts, linesByMonth, monthKeys)
       .map(m => ({ ...m, bal: balNow.series ? balNow.series.get(m.month) : null }));
   }
@@ -402,6 +411,11 @@ async function buildOverview({ companyId, user: rawUser, from, to, filters = {} 
   const kpis = await safe('kpis', () => buildKpiSection({
     companyId, period, compare, finance, raw: financeRaw.pl ? financeRaw : null, people, fleet, sales: salesData,
   }));
+  // Phase 5: plain-language commentary from the figures above (rules; local-AI rewrite only for a real user's view)
+  const commentary = await safe('commentary', () => require('./commentaryService').buildCommentary({
+    companyId, finance, raw: financeRaw.pl ? financeRaw : null, kpis, period, comparison: compare,
+    enqueue: !!(rawUser && rawUser.userId),
+  }));
 
   return {
     period,
@@ -412,6 +426,7 @@ async function buildOverview({ companyId, user: rawUser, from, to, filters = {} 
     people,
     fleet,
     kpis,
+    commentary,
   };
 }
 
@@ -435,6 +450,7 @@ async function companyFinanceSnapshot(companyId, from, to) {
 module.exports = {
   buildOverview,
   companyFinanceSnapshot,
+  balancesAt,
   hasLedgerData,
   canSee,
   // exported for unit tests

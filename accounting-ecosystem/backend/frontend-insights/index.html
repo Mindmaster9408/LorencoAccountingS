@@ -26,6 +26,7 @@
                 <button class="btn btn-sm" id="viewPacks" role="tab" hidden>Report packs</button>
                 <button class="btn btn-sm" id="viewBudgets" role="tab" hidden>Budgets</button>
                 <button class="btn btn-sm" id="viewTargets" role="tab" hidden>Targets</button>
+                <button class="btn btn-sm" id="viewForecast" role="tab" hidden>Forecast</button>
             </div>
             <label class="inline" id="presetLabel">Period
                 <select id="preset">
@@ -83,6 +84,7 @@
                             <label><input type="checkbox" id="pkSecSales" checked> Till sales</label>
                             <label><input type="checkbox" id="pkSecPeople" checked> People &amp; payroll</label>
                             <label><input type="checkbox" id="pkSecFleet" checked> Fleet &amp; equipment</label>
+                            <label><input type="checkbox" id="pkSecForecast" checked> Cash &amp; 12-month forecast</label>
                         </div>
                     </div>
                     <label>Summary for the owner<textarea id="pkSummary" class="big" maxlength="20000" placeholder="How did the business do this month? What should the owner know or do?"></textarea></label>
@@ -90,6 +92,7 @@
                     <label>Note on till sales<textarea id="pkNoteSales" maxlength="5000"></textarea></label>
                     <label>Note on people &amp; payroll<textarea id="pkNotePeople" maxlength="5000"></textarea></label>
                     <label>Note on fleet &amp; equipment<textarea id="pkNoteFleet" maxlength="5000"></textarea></label>
+                    <label>Note on the forecast<textarea id="pkNoteForecast" maxlength="5000"></textarea></label>
                     <p class="muted small">Figures are frozen when you publish. Until then the preview shows the live figures for the period. To correct a published pack, withdraw it and publish a new one.</p>
                     <div class="pack-actions">
                         <button class="btn btn-sm" id="pkSave">Save draft</button>
@@ -195,6 +198,121 @@
         </section>
 
         <!-- ── KPI targets (Phase 3b) ──────────────────────────────────── -->
+        <!-- ── Forecast (Phase 5) ─────────────────────────────────────── -->
+        <section id="forecastSection" hidden>
+            <div class="panel fc-bar">
+                <label class="inline">Forecast for <select id="fcScope"><option value="company">This company</option></select></label>
+                <div class="view-switch" role="tablist" aria-label="Scenario">
+                    <button class="btn btn-sm active" id="fcScenBase" data-scen="base" role="tab">Base</button>
+                    <button class="btn btn-sm" id="fcScenBest" data-scen="best" role="tab">Best case</button>
+                    <button class="btn btn-sm" id="fcScenWorst" data-scen="worst" role="tab">Worst case</button>
+                </div>
+                <span class="muted small" id="fcScenText"></span>
+            </div>
+            <div class="section-head">
+                <h2>13-week cash forecast</h2>
+                <span class="source" id="fcSource"></span>
+            </div>
+            <div class="kpi-grid" id="fcCards"></div>
+            <div class="panel">
+                <div class="panel-head"><h3>Cash at the end of each week</h3><span class="muted small" id="fcChartNote"></span></div>
+                <div class="chart-box"><canvas id="fcChart"></canvas></div>
+            </div>
+            <div class="panel">
+                <div class="panel-head">
+                    <h3>Week by week</h3>
+                    <label class="inline small"><input type="checkbox" id="fcDetail"> Show each account</label>
+                </div>
+                <div class="table-wrap"><table class="data fc-table" id="fcWeeks"></table></div>
+                <ul class="cg-warnings fc-notes" id="fcNotes"></ul>
+                <div class="muted small" id="fcIrregular"></div>
+            </div>
+
+            <div id="fcThreeWay" hidden>
+                <div class="section-head">
+                    <h2>12-month forecast — profit, cash and balance sheet</h2>
+                    <span class="source" id="fc3Source"></span>
+                </div>
+                <div class="kpi-grid" id="fc3Cards"></div>
+                <div class="panel">
+                    <div class="table-wrap"><table class="data fc-table" id="fc3Table"></table></div>
+                    <ul class="cg-warnings fc-notes" id="fc3Notes"></ul>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-head">
+                    <h3>Your own forecast lines</h3>
+                    <span class="info" tabindex="0" data-tip="Things Leo cannot know yet: a loan you will take, a vehicle you will buy, a new contract, drawings. Each line can apply to some scenarios only.">i</span>
+                </div>
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead><tr><th>Description</th><th>Kind</th><th class="num">Amount</th><th>When</th><th>Scenarios</th><th></th></tr></thead>
+                        <tbody id="fcLines"></tbody>
+                    </table>
+                </div>
+                <div class="fc-line-form" id="fcLineForm" hidden>
+                    <div class="row">
+                        <label class="grow">Description<input type="text" id="flLabel" maxlength="120" placeholder="Bank loan for the new oven"></label>
+                        <label>Kind<select id="flKind"></select></label>
+                        <label>Amount (R)<input type="number" id="flAmount" min="0.01" step="0.01"></label>
+                    </div>
+                    <div class="row">
+                        <label>Date<input type="date" id="flStart"></label>
+                        <label>Repeat<select id="flRecurrence"><option value="once">Once</option><option value="weekly">Every week</option><option value="monthly">Every month</option></select></label>
+                        <label>Until (optional)<input type="date" id="flEnd"></label>
+                        <div class="fl-scen">
+                            <span class="kpi-label">Scenarios</span>
+                            <label class="inline"><input type="checkbox" id="flScenBase" checked> Base</label>
+                            <label class="inline"><input type="checkbox" id="flScenBest" checked> Best</label>
+                            <label class="inline"><input type="checkbox" id="flScenWorst" checked> Worst</label>
+                        </div>
+                    </div>
+                    <div class="status error" id="flError" hidden></div>
+                    <div class="pack-actions">
+                        <button class="btn btn-sm" id="flCancel" hidden>Cancel</button>
+                        <button class="btn btn-sm btn-primary" id="flSave">Add line</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel" id="fcSettingsPanel" hidden>
+                <div class="panel-head"><h3>Forecast settings</h3></div>
+                <div id="fcCompanySettings">
+                    <div class="row fc-set-row">
+                        <label>Minimum cash to keep (R)<input type="number" id="fsMinCash" step="100" placeholder="e.g. 50000"></label>
+                        <label>3-way forecast based on<select id="fsBasis"></select></label>
+                    </div>
+                    <label class="inline"><input type="checkbox" id="fsAlertsOn"> E-mail every Monday when the forecast goes below the minimum</label>
+                    <label class="grow fs-recipients">Recipients (comma-separated; empty = the company's accountants, administrators and owners)<input type="text" id="fsRecipients" maxlength="2000" placeholder="name@example.com"></label>
+                    <p class="muted small">The e-mail names the week only — no figures. Nothing is sent unless this is switched on and a minimum is set.</p>
+                </div>
+                <div class="kpi-label" style="margin:10px 0 6px">Scenarios (base = the figures as they are)</div>
+                <div class="table-wrap">
+                    <table class="data fc-scen-table">
+                        <thead><tr><th></th><th class="num">Other money in (%)</th><th class="num">Other money out (%)</th><th class="num">Customer invoices collected (%)</th><th class="num">Customers pay later (weeks)</th></tr></thead>
+                        <tbody id="fsScenarios"></tbody>
+                    </table>
+                </div>
+                <div class="status error" id="fsError" hidden></div>
+                <div class="pack-actions">
+                    <button class="btn btn-sm" id="fsPreview">Check this week's low-cash e-mail</button>
+                    <span class="muted small" id="fsPreviewText"></span>
+                    <button class="btn btn-sm btn-primary" id="fsSave">Save settings</button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-head"><h3>Change log</h3></div>
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+                        <tbody id="fcChanges"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
         <section id="targetsSection" hidden>
             <div class="panel">
                 <div class="panel-head">
@@ -254,6 +372,12 @@
                 <span class="source" id="financeSource"></span>
             </div>
             <div class="pack-note" data-note="finance" hidden></div>
+            <div class="panel commentary" id="commentaryPanel" hidden>
+                <div class="panel-head"><h3>What changed</h3><span class="muted small" id="commentarySource"></span></div>
+                <p class="commentary-text" id="commentaryText" hidden></p>
+                <ul class="commentary-facts" id="commentaryFacts"></ul>
+                <button class="btn btn-sm" id="commentaryToggle" hidden>Show the facts</button>
+            </div>
             <div class="kpi-grid" id="financeKpis"></div>
             <div class="panel">
                 <div class="panel-head">
@@ -386,6 +510,16 @@
         </section>
 
         <!-- ── Group view ───────────────────────────────────────────────── -->
+        <!-- ── Forecast frozen in a report pack (Phase 5) ──────────────── -->
+        <section id="packForecastSection" hidden>
+            <div class="section-head">
+                <h2>Forecast</h2>
+                <span class="source" id="packForecastSource"></span>
+            </div>
+            <div class="pack-note" data-note="forecast" hidden></div>
+            <div id="packForecastBody"></div>
+        </section>
+
         <!-- ── Group selector (Phase 4) ─────────────────────────────────── -->
         <section id="groupBar" class="panel group-bar" hidden>
             <label class="inline">Group
@@ -421,7 +555,7 @@
                 <div class="table-wrap"><table class="data cg-table" id="cgBs"></table></div>
             </div>
             <div class="panel" id="cgIcPanel">
-                <div class="panel-head"><h3>Intercompany (eliminated automatically)</h3><span class="info" tabindex="0" data-tip="From Ledger Leo invoices between group companies: customers and suppliers linked to another company in the group. Sales/purchases for the period; balances at the period end from the customer and supplier statements.">i</span></div>
+                <div class="panel-head"><h3>Intercompany (eliminated automatically)</h3><span class="info" tabindex="0" data-tip="From Ledger Leo invoices between group companies: customers and suppliers linked to another company in the group. Sales/purchases for the period; balances at the period end from the debtors / creditors lines of those invoices and payments in the general ledger.">i</span></div>
                 <div class="table-wrap"><table class="data"><thead><tr><th>Seller → buyer</th><th class="num">Sales</th><th class="num">Purchases</th><th class="num">Difference</th><th class="num">Receivable</th><th class="num">Payable</th><th class="num">Difference</th></tr></thead><tbody id="cgIc"></tbody></table></div>
             </div>
             <div id="cgRatiosWrap">
@@ -429,6 +563,7 @@
                 <div class="ratio-grid" id="cgRatios"></div>
             </div>
             <ul class="muted small" id="cgNotes"></ul>
+            <div id="cgForecast"></div>
 
             <!-- Eliminations -->
             <div class="panel" id="cgElimPanel" hidden>

@@ -43,7 +43,7 @@ function loadConfig() {
     ollamaUrl: get('OLLAMA_URL', 'http://127.0.0.1:11434').replace(/\/+$/, ''),
     model: get('OLLAMA_MODEL', 'qwen2.5vl:3b'),          // slips (vision)
     textModel: get('OLLAMA_TEXT_MODEL', 'qwen2.5:3b'),    // help chatbot answers (text)
-    kinds: get('JOB_KINDS', 'slip_read,help_answer,bank_format').split(',').map(s => s.trim()).filter(Boolean),
+    kinds: get('JOB_KINDS', 'slip_read,help_answer,bank_format,insights_commentary').split(',').map(s => s.trim()).filter(Boolean),
     ollamaExe: get('OLLAMA_EXE', 'ollama'),
     idleSeconds: Number(get('IDLE_SECONDS', '20')),
     workerId: get('WORKER_ID', os.hostname()),
@@ -172,6 +172,34 @@ async function answerHelp(cfg, payload) {
 }
 
 /**
+ * Generic text job (Insights commentary, 2026-12-01): the SERVER sends the whole
+ * chat ready-made (its rules + the facts), so the wording lives on the server and
+ * the server checks the answer (every number must be in the facts).
+ */
+async function chatJob(cfg, payload) {
+  const started = Date.now();
+  const messages = (Array.isArray(payload.messages) ? payload.messages : [])
+    .filter(m => m && ['system', 'user', 'assistant'].includes(m.role))
+    .map(m => ({ role: m.role, content: String(m.content || '').slice(0, 12000) }));
+  if (messages.length < 2) throw new Error('No messages in the job');
+  const res = await fetch(cfg.ollamaUrl + '/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: cfg.textModel, stream: false, keep_alive: cfg.keepAlive || '24h',
+      options: { temperature: 0.2, num_predict: Math.min(800, Number(payload.max_tokens) || 350) },
+      messages
+    }),
+    signal: AbortSignal.timeout(cfg.timeoutSeconds * 1000)
+  });
+  if (!res.ok) throw new Error('Ollama HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
+  const data = await res.json();
+  const text = String(data.message && data.message.content || '').trim();
+  if (!text) throw new Error('Empty answer');
+  return { fields: { text }, duration_ms: Date.now() - started, model: cfg.textModel };
+}
+
+/**
  * Earlier slips from the same supplier (same company only — the server picks
  * them), with the values a person confirmed. They show the model how this
  * supplier prints its slips; it must not copy their values.
@@ -283,6 +311,7 @@ async function main() {
       try {
         const out = job.kind === 'help_answer' ? await answerHelp(cfg, claim.payload)
           : job.kind === 'bank_format' ? await learnBankFormat(cfg, claim.payload)
+          : job.kind === 'insights_commentary' ? await chatJob(cfg, claim.payload)
           : await readSlip(cfg, claim.payload);
         const res = await api(cfg, `/jobs/${job.id}/result`, { model: out.model || cfg.model, duration_ms: out.duration_ms, fields: out.fields });
         log(`Job ${job.id} done in ${Math.round(out.duration_ms / 1000)} s — needs review: ${res.needs_review}`);
@@ -301,4 +330,4 @@ async function main() {
 }
 
 if (require.main === module) main();
-module.exports = { loadConfig, readSlip, answerHelp, learnBankFormat, bankFormatPrompt, slipPrompt, examplesText, PROMPT, HELP_PROMPT };
+module.exports = { loadConfig, readSlip, answerHelp, chatJob, learnBankFormat, bankFormatPrompt, slipPrompt, examplesText, PROMPT, HELP_PROMPT };

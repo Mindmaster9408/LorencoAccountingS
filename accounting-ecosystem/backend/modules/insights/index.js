@@ -25,6 +25,9 @@
  * monthly "in the red" e-mail (kpiRoutes.js, kpiAlertService.js, migration 198).
  * Phase 4 (2026-12-01): saved groups + consolidation with eliminations and a
  * minority line, group dashboard and group packs (groupRoutes.js, migration 199).
+ * Phase 5 (2026-12-01): 13-week cash + 12-month 3-way forecasts with own lines and
+ * scenarios, low-cash e-mail, group cash forecast (forecastRoutes.js, migration 201)
+ * and plain-language commentary (commentaryService.js; rules + local-AI rewrite).
  * ============================================================================
  */
 
@@ -33,13 +36,13 @@ const { supabase } = require('../../config/database');
 const { requireCompany } = require('../../middleware/auth');
 const { buildOverview, _internal: { isValidDate } } = require('./services/overviewService');
 const { buildGroup, groupCandidates } = require('./services/groupService');
-const { canViewPacks, canCommentPacks, canManagePacks, canViewBudgets, canManageBudgets, canManageTargets } = require('./services/packAccess');
+const { canViewPacks, canCommentPacks, canManagePacks, canViewBudgets, canManageBudgets, canManageTargets, canManageForecast } = require('./services/packAccess');
 
 const router = express.Router();
 const MAX_RANGE_DAYS = 3 * 366; // keeps one request bounded
 
 router.get('/status', (req, res) => {
-  res.json({ module: 'insights', status: 'active', version: '0.5.0' });
+  res.json({ module: 'insights', status: 'active', version: '0.6.0' });
 });
 
 router.use(requireCompany);
@@ -69,6 +72,7 @@ router.get('/context', async (req, res) => {
         viewBudgets: canViewBudgets(req),
         manageBudgets: canManageBudgets(req),
         manageTargets: canManageTargets(req),
+        manageForecast: canManageForecast(req),
         readOnly: req.user?.role === 'owner_viewer',
       },
     });
@@ -155,5 +159,7 @@ router.use(require('./budgetRoutes'));
 router.use(require('./kpiRoutes'));
 // Saved groups, consolidation, group packs (Phase 4)
 router.use(require('./groupRoutes'));
+// Forecasts (Phase 5) — company + group
+router.use(require('./forecastRoutes'));
 
 module.exports = router;

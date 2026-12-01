@@ -29,9 +29,10 @@ function handlerFor(kind) {
   if (kind === 'slip_read') return require('../../modules/slips/services/localAiSlipJob');
   if (kind === 'help_answer') return require('../../sean/help/helpJob');
   if (kind === 'bank_format') return require('../../sean/bank-format/bankFormatJob');
+  if (kind === 'insights_commentary') return require('../../modules/insights/services/commentaryService');
   return null;
 }
-const KINDS = ['slip_read', 'help_answer', 'bank_format'];
+const KINDS = ['slip_read', 'help_answer', 'bank_format', 'insights_commentary'];
 
 function tokenOk(req) {
   const want = process.env.LOCAL_AI_WORKER_TOKEN || '';

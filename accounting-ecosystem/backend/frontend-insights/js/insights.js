@@ -386,14 +386,16 @@
         $('viewPacks').classList.toggle('active', view === 'packs');
         $('viewBudgets').classList.toggle('active', view === 'budgets');
         $('viewTargets').classList.toggle('active', view === 'targets');
-        var packs = view === 'packs', budgetsView = view === 'budgets', targetsView = view === 'targets';
-        var own = packs || budgetsView || targetsView;   // views without the period picker
+        $('viewForecast').classList.toggle('active', view === 'forecast');
+        var packs = view === 'packs', budgetsView = view === 'budgets', targetsView = view === 'targets', forecastView = view === 'forecast';
+        var own = packs || budgetsView || targetsView || forecastView;   // views without the period picker
         document.body.classList.toggle('pack-mode', packs);
         $('presetLabel').hidden = own;
         if (own) $('customRange').hidden = true; else $('customRange').hidden = $('preset').value !== 'custom';
         $('packsSection').hidden = !packs;
         $('budgetsSection').hidden = !budgetsView;
         $('targetsSection').hidden = !targetsView;
+        $('forecastSection').hidden = !forecastView;
         if (!own) {
             $('packCommentsSection').hidden = true;
             Array.prototype.forEach.call(document.querySelectorAll('.pack-note'), function (el) { el.hidden = true; });
@@ -402,6 +404,8 @@
             showPackList();
         } else if (budgetsView) {
             showBudgetList();
+        } else if (forecastView) {
+            showForecast();
         } else {
             showTargets();
         }
@@ -470,6 +474,10 @@
         var kp = data.kpis || none;
         $('kpiSection').hidden = !kp.available;
         if (kp.available) renderKpis(kp, label);
+        // Phase 5: commentary (live or frozen) + the forecast frozen in a pack
+        renderCommentary(data.commentary);
+        $('packForecastSection').hidden = !renderFrozenForecast(data.forecast, 'packForecastBody');
+        $('packForecastSource').textContent = data.forecast && data.forecast.asOf ? 'As at publishing (' + niceDate(data.forecast.asOf) + '), base scenario, incl. own lines' : '';
 
         Array.prototype.forEach.call(document.querySelectorAll('.pack-note'), function (el) {
             var t = notes && notes[el.getAttribute('data-note')];
@@ -491,12 +499,12 @@
 
     // ── Load ─────────────────────────────────────────────────────────────────
     function load() {
-        if (state.view === 'packs' || state.view === 'budgets' || state.view === 'targets') return; // these views load themselves
+        if (state.view === 'packs' || state.view === 'budgets' || state.view === 'targets' || state.view === 'forecast') return; // these views load themselves
         var q = new URLSearchParams({ from: state.from, to: state.to });
         Object.keys(state.filters).forEach(function (k) { if (state.filters[k]) q.set(k, state.filters[k]); });
         var ticket = ++state.loading;
         showStatus('Loading…');
-        var companySections = ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection'];
+        var companySections = ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection', 'packForecastSection'];
         if (state.view === 'group') {
             $('groupBar').hidden = false;
             companySections.concat(['nothing']).forEach(function (id) { $(id).hidden = true; });
@@ -534,13 +542,13 @@
     // figure snapshot and comment is on the server — nothing in the browser.
     var perms = { viewPacks: false, commentPacks: false, managePacks: false, readOnly: false };
     var pk = { current: null, editingId: null, replyTo: null, dialogMode: 'publish' };
-    var SECTION_KEYS = ['finance', 'sales', 'people', 'fleet'];
-    var SECTION_IDS = { finance: 'Finance', sales: 'Sales', people: 'People', fleet: 'Fleet' };
-    var SECTION_NAMES = { summary: 'Summary', finance: 'Financial performance', sales: 'Till sales', people: 'People & payroll', fleet: 'Fleet & equipment' };
+    var SECTION_KEYS = ['finance', 'sales', 'people', 'fleet', 'forecast'];
+    var SECTION_IDS = { finance: 'Finance', sales: 'Sales', people: 'People', fleet: 'Fleet', forecast: 'Forecast' };
+    var SECTION_NAMES = { summary: 'Summary', finance: 'Financial performance', sales: 'Till sales', people: 'People & payroll', fleet: 'Fleet & equipment', forecast: 'Forecast' };
     var STATUS_LABEL = { draft: 'Draft', published: 'Published', withdrawn: 'Withdrawn' };
 
     function hideOverviewSections() {
-        ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection', 'groupSection', 'groupBar', 'cgSection', 'nothing', 'packCommentsSection'].forEach(function (id) { $(id).hidden = true; });
+        ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection', 'packForecastSection', 'groupSection', 'groupBar', 'cgSection', 'nothing', 'packCommentsSection'].forEach(function (id) { $(id).hidden = true; });
         $('periodNote').hidden = true;
     }
     function packPanels(which) {
@@ -1516,6 +1524,7 @@
         $('cgSource').textContent = 'Ledger Leo, all group companies, after eliminations';
         $('cgMembers').textContent = c.members.map(function (m) { return m.name + (m.isParent ? ' (parent)' : ' — ' + m.ownershipPct + '%'); }).join(' · ');
         $('cgWarnings').innerHTML = (c.warnings || []).map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('');
+        renderFrozenForecast(frozen ? c.forecast : null, 'cgForecast');   // Phase 5: only a group pack carries a frozen forecast
 
         var d = c.dashboard;
         $('cgKpis').innerHTML = [
@@ -1843,6 +1852,368 @@
         });
     }
 
+    // ── Forecast + commentary (Phase 5) ──────────────────────────────────────
+    // Every figure is built on the server from Ledger Leo; the people's own
+    // lines and settings are saved there too — nothing is kept in the browser.
+    var fc = { scenario: 'base', data: null, editingLineId: null, detail: false };
+    var FC_PATTERN = { weekly: 'every week', monthly: 'every month', bimonthly: 'every 2nd month' };
+
+    function fcScopeUrl() {
+        var v = $('fcScope').value;
+        return v && v.indexOf('g:') === 0 ? '/api/insights/groups/' + v.slice(2) + '/forecast' : '/api/insights/forecast';
+    }
+    function fcIsGroup() { return ($('fcScope').value || '').indexOf('g:') === 0; }
+    function shortDate(s) {
+        var p = s.split('-');
+        return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
+    }
+    function fcCard(o) {
+        return '<div class="kpi" style="--kpi-color:' + (o.cls === 'bad' ? '#f87171' : '#38bdf8') + '"><div class="kpi-top"><span class="kpi-label">' + esc(o.label) + '</span></div>' +
+            '<div class="kpi-value' + (o.cls ? ' ' + o.cls : '') + '">' + esc(o.value) + '</div><div class="kpi-change">' + esc(o.sub || '') + '</div></div>';
+    }
+    function fcCell(v, cls) { return '<td class="num' + (cls ? ' ' + cls : '') + '">' + (v ? money.format(v) : '—') + '</td>'; }
+
+    /** 13-week table: weeks as columns (live tab) — detail adds one row per account / own line. */
+    function fc13Html(c, detail) {
+        var head = '<thead><tr><th></th>' + c.weeks.map(function (w) { return '<th class="num">w/c ' + esc(shortDate(w.start)) + '</th>'; }).join('') + '<th class="num">13 weeks</th></tr></thead>';
+        var tot = function (fn) { return c.weeks.reduce(function (t, w) { return t + fn(w); }, 0); };
+        var row = function (label, fn, cls, noTotal) {
+            return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + label + '</td>' + c.weeks.map(function (w) { return fcCell(fn(w)); }).join('') + (noTotal ? '<td></td>' : fcCell(tot(fn))) + '</tr>';
+        };
+        var detailRows = function (rows, sign) {
+            if (!detail) return '';
+            return rows.map(function (r) {
+                var name = (r.companyName ? r.companyName + ': ' : '') + (r.code ? r.code + ' ' : '') + (r.name || r.label) + (r.pattern ? ' <span class="muted small">(' + esc(FC_PATTERN[r.pattern] || r.pattern) + ')</span>' : '');
+                return '<tr class="sub"><td>&nbsp;&nbsp;' + (r.pattern ? name : esc(name)) + '</td>' + r.amounts.map(function (v) { return fcCell(v * sign); }).join('') +
+                    fcCell(r.amounts.reduce(function (t, v) { return t + v; }, 0) * sign) + '</tr>';
+            }).join('');
+        };
+        var manualIn = c.rows.manual.filter(function (r) { return r.amounts.some(function (v) { return v > 0; }); });
+        var manualOut = c.rows.manual.filter(function (r) { return r.amounts.some(function (v) { return v < 0; }); });
+        var body = [
+            row('<strong>Cash at the start</strong>', function (w) { return w.opening; }, 'total', true),
+            row('Customers — open invoices', function (w) { return w.receipts.customers; }),
+            row('Other money in', function (w) { return w.receipts.other; }),
+            detailRows(c.rows.otherReceipts, 1),
+            row('Your own lines — in', function (w) { return w.receipts.manual; }),
+            detailRows(manualIn.map(function (r) { return { label: r.label, companyName: r.companyName, amounts: r.amounts.map(function (v) { return Math.max(0, v); }) }; }), 1),
+            row('Suppliers — open invoices', function (w) { return -w.payments.suppliers; }),
+            row('Other money out', function (w) { return -w.payments.other; }),
+            detailRows(c.rows.otherPayments, 1),
+            row('Your own lines — out', function (w) { return -w.payments.manual; }),
+            detailRows(manualOut.map(function (r) { return { label: r.label, companyName: r.companyName, amounts: r.amounts.map(function (v) { return Math.min(0, v); }) }; }), 1),
+            row('Net movement', function (w) { return w.net; }, 'total'),
+        ].join('');
+        var closing = '<tr class="total"><td><strong>Cash at the end</strong></td>' + c.weeks.map(function (w) {
+            var bad = w.closing < 0 || (c.minCash != null && w.closing < c.minCash);
+            return '<td class="num' + (bad ? ' bad' : '') + '"><strong>' + money.format(w.closing) + '</strong></td>';
+        }).join('') + '<td></td></tr>';
+        return head + '<tbody>' + body + closing + '</tbody>';
+    }
+
+    /** 13-week summary with weeks as rows (frozen packs). */
+    function fc13CompactHtml(c) {
+        return '<thead><tr><th>Week</th><th class="num">Money in</th><th class="num">Money out</th><th class="num">Cash at the end</th></tr></thead><tbody>' +
+            '<tr class="total"><td>Cash in the bank now</td><td></td><td></td><td class="num">' + money.format(c.openingCash) + '</td></tr>' +
+            c.weeks.map(function (w) {
+                var bad = w.closing < 0 || (c.minCash != null && w.closing < c.minCash);
+                return '<tr><td>w/c ' + esc(niceDate(w.start)) + '</td>' + fcCell(w.totalIn) + fcCell(w.totalOut) + '<td class="num' + (bad ? ' bad' : '') + '">' + money.format(w.closing) + '</td></tr>';
+            }).join('') + '</tbody>';
+    }
+
+    /** 12-month 3-way table, months as columns. */
+    function fc3Html(t) {
+        var head = '<thead><tr><th></th>' + t.months.map(function (m) { return '<th class="num">' + esc(m.label) + '</th>'; }).join('') + '</tr></thead>';
+        var row = function (label, fn, cls) {
+            return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + label + '</td>' + t.months.map(function (m) { var v = fn(m); return '<td class="num' + (v < 0 && cls === 'total' ? ' bad' : '') + '">' + money.format(v) + '</td>'; }).join('') + '</tr>';
+        };
+        var sec = function (label) { return '<tr class="sec"><td colspan="' + (t.months.length + 1) + '">' + label + '</td></tr>'; };
+        return head + '<tbody>' +
+            sec('Profit &amp; loss') +
+            row('Revenue', function (m) { return m.pl.operatingIncome; }) +
+            row('Gross profit', function (m) { return m.pl.grossProfit; }) +
+            row('Operating expenses', function (m) { return -m.pl.operatingExpenses; }) +
+            row('Depreciation', function (m) { return -m.pl.depreciation; }) +
+            row('Net profit', function (m) { return m.pl.netProfit; }, 'total') +
+            sec('Cash flow') +
+            row('From operations', function (m) { return m.cashFlow.operating; }) +
+            row('Assets bought / sold', function (m) { return m.cashFlow.investing; }) +
+            row('Loans, capital, drawings', function (m) { return m.cashFlow.financing; }) +
+            row('Cash at the end', function (m) { return m.cashFlow.closingCash; }, 'total') +
+            sec('Balance sheet (month end)') +
+            row('Debtors', function (m) { return m.bs.debtors; }) +
+            row('Creditors', function (m) { return m.bs.creditors; }) +
+            row('Total assets', function (m) { return m.totals.assets; }) +
+            row('Total liabilities', function (m) { return m.totals.liabilities; }) +
+            row('Equity', function (m) { return m.totals.equity; }, 'total') +
+            '<tr class="sub"><td>Based on</td>' + t.months.map(function (m) { return '<td class="num muted small">' + esc(m.basisLabel) + '</td>'; }).join('') + '</tr>' +
+            '</tbody>';
+    }
+
+    function fcCards(c) {
+        var lowBad = c.lowest.closing < 0 || (c.minCash != null && c.lowest.closing < c.minCash);
+        return [
+            fcCard({ label: 'Cash in the bank now', value: money.format(c.openingCash), sub: 'Ledger Leo, posted bank lines' }),
+            fcCard({ label: 'Lowest point', value: money.format(c.lowest.closing), sub: 'week of ' + niceDate(c.lowest.start), cls: lowBad ? 'bad' : '' }),
+            fcCard({ label: 'Cash in 13 weeks', value: money.format(c.totals.closing), sub: money.format(c.totals.in) + ' in · ' + money.format(c.totals.out) + ' out' }),
+            fcCard({ label: 'Minimum to keep', value: c.minCash == null ? '—' : money.format(c.minCash),
+                sub: c.minCash == null ? 'not set' : (c.belowMin.length ? 'below in ' + c.belowMin.length + ' of 13 weeks' : 'never below') }),
+        ].join('');
+    }
+
+    function showForecast() {
+        hideOverviewSections();
+        $('forecastSection').hidden = false;
+        // scope list: this company + saved groups the user can see (Phase 4 list)
+        var sel = $('fcScope'), cur = sel.value;
+        sel.innerHTML = '<option value="company">This company</option>' + (gs.groups || []).filter(function (g) { return g.is_active !== false; })
+            .map(function (g) { return '<option value="g:' + g.id + '">Group: ' + esc(g.name) + '</option>'; }).join('');
+        if (Array.prototype.some.call(sel.options, function (o) { return o.value === cur; })) sel.value = cur;
+        loadForecast();
+    }
+
+    function loadForecast() {
+        if (state.view !== 'forecast') return;
+        showStatus('Building the forecast…');
+        var ticket = ++state.loading;
+        api(fcScopeUrl() + '?scenario=' + encodeURIComponent(fc.scenario)).then(function (r) {
+            if (ticket !== state.loading || state.view !== 'forecast') return;
+            showStatus('');
+            renderForecast(r);
+            loadForecastChanges();
+        }).catch(function (err) { if (ticket === state.loading) showStatus(errText(err, 'Could not build the forecast.'), true); });
+    }
+
+    function renderForecast(r) {
+        fc.data = r;
+        ['Base', 'Best', 'Worst'].forEach(function (n) { $('fcScen' + n).classList.toggle('active', fc.scenario === n.toLowerCase()); });
+        var c = r.cash13;
+        var p = c && c.scenario && c.scenario.params;
+        $('fcScenText').textContent = fc.scenario === 'base' || !p ? 'Figures as they are in Ledger Leo.'
+            : 'Other money in ' + p.receiptsPct + '%, other money out ' + p.paymentsPct + '%, customer invoices collected ' + p.collectionPct + '%' + (p.delayWeeks ? ', ' + p.delayWeeks + ' week(s) later' : '') + '.';
+        if (!c || !c.available) {
+            $('fcCards').innerHTML = '';
+            $('fcWeeks').innerHTML = '<tbody><tr><td class="muted">' + (c && c.reason === 'no_data' ? 'There are no posted Ledger Leo entries yet, so there is nothing to forecast from.' : 'No forecast available.') + '</td></tr></tbody>';
+            $('fcNotes').innerHTML = ''; $('fcIrregular').textContent = ''; $('fcThreeWay').hidden = true;
+            if (charts.fcChart) { charts.fcChart.destroy(); delete charts.fcChart; }
+        } else {
+            $('fcSource').textContent = c.source + (c.lookback ? ' (' + niceDate(c.lookback.from) + ' – ' + niceDate(c.lookback.to) + ')' : '');
+            $('fcCards').innerHTML = fcCards(c);
+            $('fcWeeks').innerHTML = fc13Html(c, fc.detail);
+            var notes = (c.notes || []).slice();
+            if (c.afterForecast.customers || c.afterForecast.suppliers) notes.push('Due after the 13 weeks (not in the table): ' + money.format(c.afterForecast.customers) + ' from customers, ' + money.format(c.afterForecast.suppliers) + ' to suppliers.');
+            $('fcNotes').innerHTML = notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
+            $('fcIrregular').textContent = c.irregular && c.irregular.length
+                ? 'Seen only once or twice in the last 6 months, so not repeated: ' + c.irregular.map(function (x) { return (x.companyName ? x.companyName + ': ' : '') + x.name + ' (' + money.format(x.total) + ')'; }).join(', ') + '. Add a line below if one of these will happen again.'
+                : '';
+            $('fcChartNote').textContent = c.minCash != null ? 'red line = your minimum' : '';
+            var ds = [{ label: 'Cash at the end of the week', data: c.weeks.map(function (w) { return w.closing; }), borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.15)', fill: true, tension: 0.25 }];
+            if (c.minCash != null) ds.push({ label: 'Minimum', data: c.weeks.map(function () { return c.minCash; }), borderColor: '#f87171', borderDash: [6, 4], pointRadius: 0, fill: false });
+            drawChart('fcChart', { type: 'line', data: { labels: c.weeks.map(function (w) { return shortDate(w.start); }), datasets: ds }, options: { scales: { y: moneyAxis() } } });
+        }
+        var t = r.threeWay;
+        $('fcThreeWay').hidden = !(t && t.available);
+        if (t && t.available) {
+            $('fc3Source').textContent = t.source;
+            $('fc3Cards').innerHTML = [
+                fcCard({ label: 'Revenue — 12 months', value: money.format(t.year.revenue) }),
+                fcCard({ label: 'Net profit — 12 months', value: money.format(t.year.netProfit), cls: t.year.netProfit < 0 ? 'bad' : '' }),
+                fcCard({ label: 'Cash after 12 months', value: money.format(t.year.closingCash), sub: t.lowestCash ? 'lowest ' + money.format(t.lowestCash.closingCash) + ' (' + t.lowestCash.label + ')' : '' }),
+                fcCard({ label: 'Debtor / creditor days', value: (t.ratios.debtorDays == null ? '—' : t.ratios.debtorDays) + ' / ' + (t.ratios.creditorDays == null ? '—' : t.ratios.creditorDays), sub: 'from today’s Leo balances' }),
+            ].join('');
+            $('fc3Table').innerHTML = fc3Html(t);
+            $('fc3Notes').innerHTML = (t.notes || []).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
+        }
+        renderForecastLines(r);
+        renderForecastSettings(r);
+    }
+
+    function fcWhen(l) {
+        if (l.recurrence === 'once') return niceDate(l.start_date);
+        return (l.recurrence === 'weekly' ? 'Weekly' : 'Monthly') + ' from ' + niceDate(l.start_date) + (l.end_date ? ' to ' + niceDate(l.end_date) : '');
+    }
+
+    function renderForecastLines(r) {
+        var kinds = {};
+        (r.meta.kinds || []).forEach(function (k) { kinds[k.key] = k; });
+        var can = !!r.canManage;
+        $('fcLines').innerHTML = (r.lines || []).length ? r.lines.map(function (l) {
+            var k = kinds[l.kind] || { label: l.kind, direction: 'in' };
+            return '<tr data-id="' + l.id + '"><td>' + esc(l.label) + '</td><td>' + esc(k.label) + '</td>' +
+                '<td class="num ' + (k.direction === 'in' ? 'good' : 'bad') + '">' + (k.direction === 'in' ? '+' : '−') + money.format(l.amount) + '</td>' +
+                '<td>' + esc(fcWhen(l)) + '</td><td>' + esc(l.scenarios.join(', ')) + '</td>' +
+                '<td>' + (can ? '<button class="btn btn-sm" data-act="edit">Edit</button> <button class="btn btn-sm btn-danger" data-act="remove">Remove</button>' : '') + '</td></tr>';
+        }).join('') : '<tr><td colspan="6" class="muted">No own lines yet.' + (can ? ' Add a loan, a purchase, a new contract or drawings below.' : '') + '</td></tr>';
+        $('fcLineForm').hidden = !can;
+        if (can && !$('flKind').options.length) {
+            $('flKind').innerHTML = r.meta.kinds.map(function (k) { return '<option value="' + esc(k.key) + '">' + esc(k.label) + (k.direction === 'in' ? ' (money in)' : ' (money out)') + '</option>'; }).join('');
+        }
+        if (!fc.editingLineId) resetLineForm();
+    }
+
+    function resetLineForm() {
+        fc.editingLineId = null;
+        $('flLabel').value = ''; $('flAmount').value = ''; $('flStart').value = ymd(new Date()); $('flEnd').value = '';
+        $('flRecurrence').value = 'once'; $('flEnd').disabled = true;
+        ['Base', 'Best', 'Worst'].forEach(function (n) { $('flScen' + n).checked = true; });
+        $('flSave').textContent = 'Add line'; $('flCancel').hidden = true; $('flError').hidden = true;
+    }
+
+    function editLine(id) {
+        var l = (fc.data.lines || []).find(function (x) { return x.id === id; });
+        if (!l) return;
+        fc.editingLineId = id;
+        $('flLabel').value = l.label; $('flKind').value = l.kind; $('flAmount').value = l.amount;
+        $('flStart').value = l.start_date; $('flRecurrence').value = l.recurrence; $('flEnd').value = l.end_date || ''; $('flEnd').disabled = l.recurrence === 'once';
+        ['base', 'best', 'worst'].forEach(function (s) { $('flScen' + s.charAt(0).toUpperCase() + s.slice(1)).checked = l.scenarios.indexOf(s) >= 0; });
+        $('flSave').textContent = 'Save line'; $('flCancel').hidden = false; $('flError').hidden = true;
+        $('flLabel').focus();
+    }
+
+    function saveLine() {
+        var scen = ['base', 'best', 'worst'].filter(function (s) { return $('flScen' + s.charAt(0).toUpperCase() + s.slice(1)).checked; });
+        var body = { label: $('flLabel').value, kind: $('flKind').value, amount: Number($('flAmount').value), start_date: $('flStart').value,
+            recurrence: $('flRecurrence').value, end_date: $('flEnd').disabled ? null : ($('flEnd').value || null), scenarios: scen };
+        if (!scen.length) { $('flError').textContent = 'Choose at least one scenario.'; $('flError').hidden = false; return; }
+        var id = fc.editingLineId;
+        $('flSave').disabled = true;
+        api(fcScopeUrl() + '/lines' + (id ? '/' + id : ''), { method: id ? 'PUT' : 'POST', body: body }).then(function () {
+            $('flSave').disabled = false; fc.editingLineId = null; loadForecast();
+        }).catch(function (err) { $('flSave').disabled = false; $('flError').textContent = errText(err, 'Could not save the line.'); $('flError').hidden = false; });
+    }
+
+    function removeLine(id) {
+        var l = (fc.data.lines || []).find(function (x) { return x.id === id; });
+        if (!l || !window.confirm('Remove "' + l.label + '" from the forecast? (It stays in the change log.)')) return;
+        api(fcScopeUrl() + '/lines/' + id, { method: 'DELETE' }).then(function () { if (fc.editingLineId === id) fc.editingLineId = null; loadForecast(); })
+            .catch(function (err) { showStatus(errText(err, 'Could not remove the line.'), true); });
+    }
+
+    var FS_KEYS = ['receiptsPct', 'paymentsPct', 'collectionPct', 'delayWeeks'];
+    function renderForecastSettings(r) {
+        var can = !!r.canManage, s = r.settings || {}, group = fcIsGroup();
+        $('fcSettingsPanel').hidden = !can;
+        if (!can) return;
+        $('fcCompanySettings').hidden = group;
+        $('fsPreview').hidden = group; $('fsPreviewText').textContent = '';
+        $('fsMinCash').value = s.min_cash == null ? '' : s.min_cash;
+        $('fsAlertsOn').checked = !!s.alerts_enabled;
+        $('fsRecipients').value = (s.alert_recipients || []).join(', ');
+        $('fsBasis').innerHTML = (r.meta.bases || []).map(function (b) { return '<option value="' + esc(b.key) + '"' + (b.key === s.basis ? ' selected' : '') + '>' + esc(b.label) + '</option>'; }).join('');
+        var def = r.meta.defaults || {};
+        $('fsScenarios').innerHTML = ['base', 'best', 'worst'].map(function (name) {
+            var v = Object.assign({}, def[name] || {}, (s.scenarios || {})[name] || {});
+            var label = { base: 'Base', best: 'Best case', worst: 'Worst case' }[name];
+            return '<tr data-scen="' + name + '"><td>' + label + '</td>' + FS_KEYS.map(function (k) {
+                var max = k === 'delayWeeks' ? 12 : (k === 'collectionPct' ? 100 : 200);
+                return '<td class="num"><input type="number" data-k="' + k + '" min="0" max="' + max + '" step="' + (k === 'delayWeeks' ? 1 : 0.1) + '" value="' + esc(v[k]) + '"' + (name === 'base' ? ' disabled' : '') + '></td>';
+            }).join('') + '</tr>';
+        }).join('');
+        $('fsError').hidden = true;
+    }
+
+    function saveForecastSettings() {
+        var body = { scenarios: {} };
+        Array.prototype.forEach.call(document.querySelectorAll('#fsScenarios tr[data-scen]'), function (tr) {
+            var name = tr.getAttribute('data-scen');
+            if (name === 'base') return;
+            body.scenarios[name] = {};
+            Array.prototype.forEach.call(tr.querySelectorAll('input[data-k]'), function (inp) { body.scenarios[name][inp.getAttribute('data-k')] = Number(inp.value); });
+        });
+        if (!fcIsGroup()) {
+            body.basis = $('fsBasis').value;
+            body.min_cash = $('fsMinCash').value === '' ? null : Number($('fsMinCash').value);
+            body.alerts_enabled = $('fsAlertsOn').checked;
+            body.alert_recipients = $('fsRecipients').value;
+        }
+        $('fsSave').disabled = true;
+        api(fcScopeUrl() + '/settings', { method: 'PUT', body: body }).then(function () {
+            $('fsSave').disabled = false; showStatus('Forecast settings saved.'); loadForecast();
+        }).catch(function (err) { $('fsSave').disabled = false; $('fsError').textContent = errText(err, 'Could not save the settings.'); $('fsError').hidden = false; });
+    }
+
+    function loadForecastChanges() {
+        api(fcScopeUrl() + '/changes').then(function (r) {
+            $('fcChanges').innerHTML = (r.changes || []).length ? r.changes.map(function (c) {
+                return '<tr><td>' + esc(niceDateTime(c.created_at)) + '</td><td>' + esc(c.user_name) + '</td><td>' + esc(c.detail || c.event) + '</td></tr>';
+            }).join('') : '<tr><td colspan="3" class="muted">No changes yet.</td></tr>';
+        }).catch(function () { $('fcChanges').innerHTML = ''; });
+    }
+
+    function wireForecast() {
+        $('viewForecast').addEventListener('click', function () { setView('forecast'); });
+        $('fcScope').addEventListener('change', function () { fc.editingLineId = null; loadForecast(); });
+        ['Base', 'Best', 'Worst'].forEach(function (n) {
+            $('fcScen' + n).addEventListener('click', function () { fc.scenario = n.toLowerCase(); loadForecast(); });
+        });
+        $('fcDetail').addEventListener('change', function (e) {
+            fc.detail = e.target.checked;
+            if (fc.data && fc.data.cash13 && fc.data.cash13.available) $('fcWeeks').innerHTML = fc13Html(fc.data.cash13, fc.detail);
+        });
+        $('flRecurrence').addEventListener('change', function (e) { $('flEnd').disabled = e.target.value === 'once'; if ($('flEnd').disabled) $('flEnd').value = ''; });
+        $('flSave').addEventListener('click', saveLine);
+        $('flCancel').addEventListener('click', resetLineForm);
+        $('fcLines').addEventListener('click', function (e) {
+            var b = e.target.closest('button[data-act]');
+            if (!b) return;
+            var id = Number(b.closest('tr').getAttribute('data-id'));
+            if (b.getAttribute('data-act') === 'edit') editLine(id); else removeLine(id);
+        });
+        $('fsSave').addEventListener('click', saveForecastSettings);
+        $('fsPreview').addEventListener('click', function () {
+            $('fsPreviewText').textContent = 'Checking…';
+            api('/api/insights/forecast/alerts/preview', { method: 'POST' }).then(function (r) {
+                $('fsPreviewText').textContent = r.status === 'no_minimum' ? 'Set and save a minimum first.'
+                    : r.status === 'no_data' ? 'No Ledger Leo figures to forecast from.'
+                    : r.firstLowWeek ? 'Would e-mail ' + (r.recipients.length ? r.recipients.join(', ') : 'nobody (no recipients)') + ': below the minimum from the week of ' + niceDate(r.firstLowWeek) + '.'
+                    : 'Nothing to send: the forecast stays above the minimum for 13 weeks.';
+            }).catch(function (err) { $('fsPreviewText').textContent = errText(err, 'Could not check.'); });
+        });
+    }
+
+    /** Dashboard + frozen packs: the "What changed" panel. */
+    function renderCommentary(cm) {
+        var on = !!(cm && cm.available);
+        $('commentaryPanel').hidden = !on;
+        if (!on) return;
+        var facts = cm.facts || [];
+        $('commentaryFacts').innerHTML = facts.map(function (f) { return '<li>' + esc(f.text) + '</li>'; }).join('');
+        if (cm.rewrite && cm.rewrite.text) {
+            $('commentaryText').hidden = false;
+            $('commentaryText').textContent = cm.rewrite.text;
+            $('commentaryFacts').hidden = true;
+            $('commentaryToggle').hidden = false;
+            $('commentaryToggle').textContent = 'Show the facts';
+            $('commentarySource').textContent = cm.rewrite.by;
+        } else {
+            $('commentaryText').hidden = true;
+            $('commentaryFacts').hidden = false;
+            $('commentaryToggle').hidden = true;
+            $('commentarySource').textContent = cm.source + (cm.rewriteStatus === 'queued' ? ' · a smoother version is being written by Sean (local AI)' : '');
+        }
+    }
+
+    /** Frozen packs: the forecast as at publishing (company and group packs). */
+    function renderFrozenForecast(fcSnap, targetId) {
+        var el = $(targetId);
+        if (!fcSnap || !fcSnap.available) { el.innerHTML = ''; return false; }
+        var html = '';
+        var c = fcSnap.cash13;
+        if (c && c.available) {
+            html += '<div class="panel"><div class="panel-head"><h3>13-week cash forecast</h3><span class="muted small">from ' + esc(niceDate(c.asOf)) + ' · ' + esc((c.scenario && c.scenario.label) || 'Base') +
+                ' · lowest ' + esc(money.format(c.lowest.closing)) + ' (week of ' + esc(niceDate(c.lowest.start)) + ')</span></div>' +
+                '<div class="table-wrap"><table class="data">' + fc13CompactHtml(c) + '</table></div>' +
+                ((c.notes || []).length ? '<ul class="cg-warnings fc-notes">' + c.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
+        }
+        var t = fcSnap.threeWay;
+        if (t && t.available) {
+            html += '<div class="panel"><div class="panel-head"><h3>12-month forecast</h3><span class="muted small">' + esc((t.scenario && t.scenario.label) || 'Base') + ' · net profit ' + esc(money.format(t.year.netProfit)) + ' · cash after 12 months ' + esc(money.format(t.year.closingCash)) + '</span></div>' +
+                '<div class="table-wrap"><table class="data fc-table">' + fc3Html(t) + '</table></div></div>';
+        }
+        el.innerHTML = html;
+        return !!html;
+    }
+
     function applyPreset() {
         var preset = $('preset').value;
         $('customRange').hidden = preset !== 'custom';
@@ -1869,10 +2240,17 @@
             $('viewPacks').hidden = !perms.viewPacks;
             $('viewBudgets').hidden = !perms.viewBudgets;
             $('viewTargets').hidden = !perms.viewBudgets;
+            $('viewForecast').hidden = !perms.viewBudgets;
         }).catch(function () { /* overview call reports the error */ });
         wirePacks();
         wireBudgets();
         wireTargets();
+        wireForecast();
+        $('commentaryToggle').addEventListener('click', function () {
+            var show = $('commentaryFacts').hidden;
+            $('commentaryFacts').hidden = !show;
+            $('commentaryToggle').textContent = show ? 'Hide the facts' : 'Show the facts';
+        });
 
         $('viewCompany').addEventListener('click', function () { setView('company'); });
         $('viewGroup').addEventListener('click', function () { setView('group'); });

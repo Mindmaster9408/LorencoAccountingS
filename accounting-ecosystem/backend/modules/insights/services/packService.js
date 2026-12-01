@@ -18,7 +18,8 @@
 const { supabase } = require('../../../config/database');
 const { buildOverview, _internal: { isValidDate } } = require('./overviewService');
 
-const SECTIONS = ['finance', 'sales', 'people', 'fleet'];
+// 'forecast' (Phase 5): the 13-week cash + 3-way forecast as at publishing (base scenario)
+const SECTIONS = ['finance', 'sales', 'people', 'fleet', 'forecast'];
 const COMMENT_SECTIONS = ['summary', ...SECTIONS];
 const MAX_RANGE_DAYS = 3 * 366;
 const RECIPIENT_ROLES = ['owner_viewer', 'business_owner'];
@@ -175,8 +176,14 @@ async function buildSnapshot(companyId, user, pack) {
   const sections = pack.sections || {};
   const out = { period: overview.period, comparison: overview.comparison, generatedAt: overview.generatedAt };
   for (const k of SECTIONS) {
+    if (k === 'forecast') continue;
     out[k] = sections[k] ? (overview[k] || { available: false, reason: 'no_data' }) : { available: false, reason: 'excluded' };
   }
+  // Phase 5: the forecast as at publishing (base scenario, incl. the people's own lines) + the commentary with the finance section
+  out.forecast = sections.forecast && out.finance.available
+    ? await require('./forecastService').packForecast(companyId)
+    : { available: false, reason: sections.forecast ? 'no_data' : 'excluded' };
+  out.commentary = sections.finance && overview.commentary ? overview.commentary : { available: false, reason: 'excluded' };
   // Phase 3b: key ratios, only those whose sources are all in the pack (frozen with their target status)
   out.kpis = filterForSections(overview.kpis, sections);
   return out;

@@ -60,4 +60,9 @@ function canManageTargets(req) {
   return !!req.user?.isSuperAdmin || hasPermission(req.user?.role, 'INSIGHTS_TARGETS', 'MANAGE');
 }
 
-module.exports = { readRole, forReading, canViewPacks, canCommentPacks, canManagePacks, canViewBudgets, canManageBudgets, canManageTargets };
+/** Forecast (Phase 5): viewing follows GL_REPORTS.VIEW; own lines, scenarios + low-cash settings = INSIGHTS_FORECAST.MANAGE on the real role. */
+function canManageForecast(req) {
+  return !!req.user?.isSuperAdmin || hasPermission(req.user?.role, 'INSIGHTS_FORECAST', 'MANAGE');
+}
+
+module.exports = { readRole, forReading, canViewPacks, canCommentPacks, canManagePacks, canViewBudgets, canManageBudgets, canManageTargets, canManageForecast };

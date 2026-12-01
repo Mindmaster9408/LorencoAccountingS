@@ -97,6 +97,34 @@ function createWriter(doc, L, W, ensure) {
   return { heading, paragraph, table, subheading };
 }
 
+/**
+ * Phase 5: frozen forecast (13-week cash + 3-way year) — shared by company and group packs.
+ * w = createWriter(); fc = snapshot.forecast
+ */
+function writeForecast(w, fc, note) {
+  if (!fc || !fc.available) return;
+  const c = fc.cash13;
+  if (c && c.available) {
+    w.heading(`13-week cash forecast (from ${niceDate(c.asOf)}, ${(c.scenario && c.scenario.label) || 'Base'})`);
+    w.paragraph(note);
+    const rows = c.weeks.map(x => [`Week of ${niceDate(x.start)}`, money(x.totalIn), money(x.totalOut), money(x.closing)]);
+    rows.unshift({ __strong: true, cells: ['Cash in the bank now', '', '', money(c.openingCash)] });
+    w.table(rows, ['', 'Money in', 'Money out', 'Closing cash'], [0.4, 0.2, 0.2, 0.2]);
+    const pts = [`Lowest point: ${money(c.lowest.closing)} in the week of ${niceDate(c.lowest.start)}.`];
+    if (c.minCash != null) pts.push(c.belowMin.length ? `Below the minimum of ${money(c.minCash)} in ${c.belowMin.length} of the 13 weeks.` : `Stays above the minimum of ${money(c.minCash)}.`);
+    w.paragraph(pts.concat(c.notes || []).join(' '));
+  }
+  const t = fc.threeWay;
+  if (t && t.available) {
+    w.heading(`12-month forecast — profit, cash and balance sheet (${(t.scenario && t.scenario.label) || 'Base'})`);
+    const rows = t.months.map(m => [m.label, money(m.pl.operatingIncome), money(m.pl.netProfit), money(m.cashFlow.closingCash), m.basisLabel]);
+    rows.push({ __strong: true, cells: ['Year', money(t.year.revenue), money(t.year.netProfit), money(t.year.closingCash), ''] });
+    w.table(rows, ['Month', 'Revenue', 'Net profit', 'Closing cash', 'Based on'], [0.16, 0.2, 0.2, 0.2, 0.24]);
+    const last = t.months[t.months.length - 1];
+    if (last) w.paragraph(`Balance sheet at the end of ${last.label}: assets ${money(last.totals.assets)}, liabilities ${money(last.totals.liabilities)}, equity ${money(last.totals.equity)}. Debtor days ${t.ratios.debtorDays == null ? '—' : t.ratios.debtorDays}, creditor days ${t.ratios.creditorDays == null ? '—' : t.ratios.creditorDays}. ${(t.notes || []).join(' ')}`);
+  }
+}
+
 function writeFooter(doc, L, W, text) {
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
@@ -154,6 +182,13 @@ function renderPackPdf({ pack, companyName }) {
     if (pack.summary) {
       heading('Summary');
       paragraph(pack.summary);
+    }
+
+    // ── Phase 5: what changed (rules facts, or the checked local-AI rewrite) ──
+    const cm = snap.commentary;
+    if (cm && cm.available) {
+      heading('What changed');
+      paragraph(cm.rewrite ? cm.rewrite.text : cm.facts.map(x => x.text).join(' '));
     }
 
     // ── Finance ──
@@ -272,6 +307,9 @@ function renderPackPdf({ pack, companyName }) {
         ['Ratio', 'Value', 'Target', 'Status']);
     }
 
+    // ── Forecast (Phase 5) ──
+    writeForecast({ heading, paragraph, table, subheading }, snap.forecast, notes.forecast);
+
     // ── Footer on every page ──
     writeFooter(doc, L, W, `${companyName} · ${pack.title} · Lorenco Ecosystem Insights — figures frozen when published`);
     doc.end();
@@ -350,6 +388,7 @@ function renderGroupPackPdf({ pack, groupName }) {
       doc.font('Helvetica').fontSize(8.5).fillColor(TEXT);
       for (const p of pts) { ensure(24); doc.text('• ' + p, L, doc.y, { width: W }); doc.moveDown(0.2); }
     }
+    writeForecast({ heading, paragraph, table, subheading }, c.forecast, notes.forecast);
     writeFooter(doc, L, W, `${groupName} · ${pack.title} · Lorenco Ecosystem Insights — consolidated figures frozen when published`);
     doc.end();
   });

@@ -35,11 +35,12 @@ const access = require('./services/groupAccess');
 const { loadGroup, consolidate } = require('./services/consolidationService');
 const packs = require('./services/packService');
 const { renderGroupPackPdf } = require('./services/packPdf');
+const forecast = require('./services/forecastService');
 const { _internal: { isValidDate } } = require('./services/overviewService');
 
 const router = express.Router();
 const MAX_RANGE_DAYS = 3 * 366;
-const PACK_SECTIONS = { finance: true, sales: false, people: false, fleet: false };
+const PACK_SECTIONS = { finance: true, sales: false, people: false, fleet: false, forecast: true };
 
 function fail(res, err, what) {
   if (err instanceof admin.GroupError || err instanceof packs.PackError) return res.status(err.status).json({ error: err.message });
@@ -229,7 +230,18 @@ router.post('/groups/:id/packs/:pid/publish', withGroup, needManage, async (req,
     const { notify, recipientUserIds } = req.body || {};
     res.json(await packs.publishPack(parentOf(req), req, pid, {
       notify: notify === true, recipientUserIds, groupId: req.group.id,
-      snapshotFn: pack => consolidate(req.group, pack.period_from, pack.period_to),
+      snapshotFn: async pack => {
+        const snap = await consolidate(req.group, pack.period_from, pack.period_to);
+        // Phase 5: group 13-week cash forecast as at publishing (base scenario)
+        try {
+          snap.forecast = { asOf: forecast.todaySA(), cash13: await forecast.groupCash13(req.group, { scenario: 'base' }) };
+          snap.forecast.available = !!snap.forecast.cash13.available;
+        } catch (err) {
+          console.error('[insights] group pack forecast:', err.message);
+          snap.forecast = { available: false, reason: 'error' };
+        }
+        return snap;
+      },
       eligibleFn: () => groupRecipients(req.group),
       name: `${req.group.name} (group)`,
     }));
@@ -265,3 +277,6 @@ router.post('/groups/:id/packs/:pid/comments', withGroup, async (req, res) => {
 });
 
 module.exports = router;
+// shared with forecastRoutes.js (Phase 5 group forecast) — one place decides group access
+module.exports.withGroup = withGroup;
+module.exports.needManage = needManage;
