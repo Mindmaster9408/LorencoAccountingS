@@ -842,11 +842,26 @@ class JournalService {
 
     if (!journal) return null;
 
-    const { data: lines } = await supabase
+    // NOTE: journal_lines.segment_value_id has no FK to coa_segment_values, so a
+    // PostgREST embed of coa_segment_values errors and (previously swallowed)
+    // returned ZERO lines for every journal. Segment names are looked up separately.
+    const { data: lines, error: linesError } = await supabase
       .from('journal_lines')
-      .select('*, accounts!account_id(code, name, type), coa_segment_values!segment_value_id(name)')
+      .select('*, accounts!account_id(code, name, type)')
       .eq('journal_id', journalId)
       .order('line_number');
+    if (linesError) throw new Error(`Failed to load journal lines: ${linesError.message}`);
+
+    const segmentIds = [...new Set((lines || []).map(l => l.segment_value_id).filter(v => v != null))];
+    const segmentNames = new Map();
+    if (segmentIds.length) {
+      const { data: segs, error: segError } = await supabase
+        .from('coa_segment_values')
+        .select('id, name')
+        .in('id', segmentIds);
+      // Segment names are display-only: never fail the whole journal over them
+      if (!segError) (segs || []).forEach(s => segmentNames.set(s.id, s.name));
+    }
 
     // Flatten nested objects to match expected shape
     journal.lines = (lines || []).map(l => ({
@@ -854,7 +869,7 @@ class JournalService {
       account_code:       l.accounts?.code,
       account_name:       l.accounts?.name,
       account_type:       l.accounts?.type,
-      segment_value_name: l.coa_segment_values?.name
+      segment_value_name: l.segment_value_id != null ? (segmentNames.get(l.segment_value_id) ?? null) : null
     }));
 
     return journal;

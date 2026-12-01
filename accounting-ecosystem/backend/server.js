@@ -1129,6 +1129,19 @@ async function start() {
     }
   }
 
+  // 4j. Assets (migration 194) — hourly: post due depreciation months + pending
+  // disposals to Ledger Leo (advisory-locked per company, unique run/entry
+  // indexes as backstop; ASSET_DEPRECIATION_SCHEDULER=off disables it), and the
+  // opt-in expiry reminder e-mails from 07:00 SAST (EXPIRY_REMINDER_SCHEDULER=off).
+  if (assetsRoutes && connected) {
+    try {
+      require('./modules/assets/services/depreciationRunner').startDepreciationScheduler();
+      require('./modules/assets/services/reminderService').startReminderScheduler();
+    } catch (schedErr) {
+      console.warn('  ⚠️  Asset schedulers not started:', schedErr.message);
+    }
+  }
+
   // 5. Startup work done — let API traffic through (the port has been open since step 0b).
   appReady = true;
   {

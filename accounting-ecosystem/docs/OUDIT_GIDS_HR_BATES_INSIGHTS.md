@@ -1,0 +1,290 @@
+# Oudit-gids — HR, Bates (Assets) en Insights-metrieke
+
+> **Doel:** hierdie dokument maak 'n latere oudit vinnig. Dit sê wat gebou is, waar dit sit, watter reëls dit moet nakom, hoe om elke reël te toets (lees-alleen SQL plus E2E-skripte), wat Ruan besluit het, en wat nog oop is.
+> **Begin:** 2026-12-01. **Hou dit by:** voeg by elke nuwe fase of regstelling 'n reël by onder "Wysigingslog" (onderaan) en werk "Nog oop" by.
+> Toetsmaatskappy vir alles: **51 (Infinite Legacy — TEST)** (CLAUDE.md Part H).
+
+---
+
+## 1. Stand van sake
+
+| Deel | Status | Commit | Migrasies |
+|---|---|---|---|
+| HR Fase 1 | Live | `45cca7c` | 192 (gelaai) |
+| Bates Fase 1 | Live | `45cca7c` | 193 (gelaai) |
+| Insights: People, Fleet, Group | Live | `45cca7c` | geen |
+| Bates Fase 2 (Leo-waardevermindering + afskrywing, herinnerings, Paytime-motor, Stockton-onderdele) | **Gebou, nog nie gecommit nie** | — | 194 + 195 (gelaai 2026-12-01) |
+
+Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metrics.md` (repo-wortel).
+
+---
+
+## 2. Kaart — waar wat sit
+
+### HR (`hr`)
+- API: `backend/modules/hr/index.js` → `/api/hr`
+- Rolle + aandaglys (gedeel met Insights): `modules/hr/services/summaryService.js`
+- Validasie: `modules/hr/validation.js` (enjin: `shared/utils/fieldSpec.js`)
+- Lêers: private bucket `hr-files` via `shared/services/privateFileStore.js`
+- Frontend: `backend/frontend-hr/`
+- Tabelle: `hr_employee_profiles`, `hr_documents`, `hr_contracts`, `hr_disciplinary`, `hr_training`
+- Lees van Paytime (net lees): `employees` (sonder salaris-, bank- en belastingvelde), `leave_records`, `leave_balances`
+
+### Bates (`assets`)
+- API: `modules/assets/index.js` en `modules/assets/phase2Routes.js` → `/api/assets`
+- Suiwer logika:
+  - `services/fleetService.js`: diens-sperdatums, metrieke, L/100 km
+  - `services/depreciationCalc.js`: reguitlyn of verminderende saldo, SARS-standaarde, afskrywingslyne
+- DB-logika:
+  - `services/overviewService.js`: rolle, oorsig, lopende koste
+  - `services/depreciationRunner.js`: runs, Leo-pos, skeduleerder
+  - `services/reminderService.js`: e-posse en skeduleerder
+  - `services/partsService.js`: Stockton
+  - `services/paytimeLink.js`: maatskappymotor, net lees
+- Frontend: `backend/frontend-assets/`
+- Tabelle:
+  - Fase 1: `assets`, `asset_renewals`, `asset_service_schedules`, `asset_service_logs`, `asset_meter_readings`, `asset_fuel_logs`, `asset_documents`, view `asset_current_meter`
+  - Fase 2: `asset_settings`, `asset_depreciation_runs`, `asset_depreciation_entries`, `asset_service_parts`, `expiry_reminder_log`
+- Skeduleerders (`server.js` 4j):
+  - waardevermindering en afskrywings elk uur (`ASSET_DEPRECIATION_SCHEDULER=off` skakel dit af);
+  - herinnerings elk uur vanaf 07:00 SAST (`EXPIRY_REMINDER_SCHEDULER=off`).
+
+### Insights
+- `modules/insights/services/peopleFleetSections.js`: People (Paytime-loon) en Fleet
+- `modules/insights/services/groupService.js`: `/api/insights/group`
+- `modules/insights/services/overviewService.js`: `buildOverview` voeg people en fleet by, met foutisolasie per afdeling
+
+### Gedeelde kode (moenie dupliseer nie)
+- `shared/utils/expiry.js` (datums, urgency, `addMonths`, `todaySA`)
+- `shared/utils/fieldSpec.js` (gewitlyste, getikte velde)
+- `shared/services/privateFileStore.js` (private bucket en ondertekende URL's)
+- `payroll/services/fetchAllRows` (paginasie verby die 1000-ry-limiet; net ingevoer)
+
+### Ander apps wat net **geroep** word (nie verander nie)
+- Leo: `JournalService.createDraftJournal` en `postJournal`
+- Stockton: `stockMutationService.adjustStockTx`
+- Paytime: `payroll/services/companyCar.js` (`appliesTo`, `monthlyValue`, `taxablePercentage`)
+
+---
+
+## 3. Ruan se besluite (die bron van waarheid)
+
+| Datum | Besluit |
+|---|---|
+| 2026-12-01 | Volgorde: HR → bate-enjin → Insights-metrieke. Die hotel-onderhoudsprogram bly 'n **aparte** app. |
+| 2026-12-01 | HR sit **langs** Paytime: lees werknemers en verlof, en skryf nooit payroll-tabelle nie (Paytime-stabiliteitslot). |
+| 2026-12-01 | Bates Fase 2: waardevermindering word **outomaties gepos** (nie as konsep nie). |
+| 2026-12-01 | Pos **net waardevermindering + afskrywing**. Aankope en lopende koste kom reeds via bank en verskaffer-fakture; dit weer pos sou dit dubbel tel. |
+| 2026-12-01 | **Reguitlyn**, met SARS-slytasie-tydperke as wysigbare voorstelle; verminderende saldo is per bate kiesbaar. |
+| 2026-12-01 | Ook gebou: herinnerings-e-posse, die Paytime-maatskappymotor (net lees) en Stockton-onderdele. |
+
+Keuses wat Claude self gemaak het (bevestig by 'n oudit):
+- Herinnerings-e-posse is **opt-in per maatskappy**, sodat kliënte nie onverwags e-posse kry nie.
+- Groep-aansig: net die gebruiker se **eie** lidmaatskappe (nooit 'n praktyk se kliënte nie), en gewone somme sonder intermaatskappy-eliminasie.
+- Waardevermindering: 'n volle maand in die beginmaand, en geen waardevermindering in die maand van afskrywing nie.
+- Dissiplinêre rekords word nooit ge-e-pos nie, en nooit uitgevee nie (net onttrek).
+
+---
+
+## 4. Reëls om te oudit (en hoe)
+
+Elke reël het 'n "hoe om te toets". SQL is **net lees**: `node scripts/run-sql.js query "…"` vanuit `accounting-ecosystem/backend`.
+
+### 4.1 Multi-tenant en toegang
+| Reël | Toets |
+|---|---|
+| Elke HR- en Bates-ry hoort by een maatskappy, en die API kontroleer dat die werknemer, bate of dokument aan `req.companyId` behoort. | E2E: "other company → 404" in `hr_e2e`, `assets_e2e`, `assets_p2_e2e`. |
+| HR stuur nooit salaris-, bank- of belastingvelde nie. | E2E `hr_e2e`: "no salary/bank/tax fields leak". |
+| Dissiplinêre data is net vir `DISCIPLINARY_ROLES` (owner/admin). | E2E: accountant kry `disciplinary: null` en 403 op POST. |
+| Leo-velde op bates, waardevermindering-runs en afskrywings vereis `JOURNALS.POST`. | E2E `assets_p2_e2e`: store_manager kry 403. |
+| Payroll-syfers in Insights en die maatskappymotor vereis `PAYROLL.VIEW`. | E2E: store_manager sien geen people/payroll en geen motor nie. |
+| RLS is aan op alle nuwe tabelle, sonder beleide. | SQL hieronder. |
+
+```sql
+-- RLS aan op alle HR/Bates-tabelle (moet 0 rye gee)
+SELECT relname FROM pg_class
+WHERE relkind='r' AND (relname LIKE 'hr\_%' OR relname='assets' OR relname LIKE 'asset\_%' OR relname='expiry_reminder_log')
+  AND NOT relrowsecurity;
+-- Die meter-view lek nie na anon nie (moet false wees)
+SELECT has_table_privilege('anon','asset_current_meter','SELECT');
+```
+
+### 4.2 Lêers (POPIA)
+| Reël | Toets |
+|---|---|
+| Buckets `hr-files` en `asset-files` is **privaat**; lêers maak net oop met 'n ondertekende URL van 5 minute. | E2E: "bucket … private", "signed URL serves original". |
+| 'n Gestoorde lêer (pad, sha256, eienaar) kan nooit verander nie (DB-trigger). | E2E: "stored file path immutable". |
+| Verwyder is net 'n sagte verwydering (`status='removed'`). | SQL: `SELECT status, count(*) FROM hr_documents GROUP BY 1;` |
+
+### 4.3 Bates: meter, dienste en koste
+| Reël | Toets |
+|---|---|
+| `asset_meter_readings` is die enigste bron van waarheid; brandstof- en diens-lesings word gekoppel (`source`, `source_id`). | SQL hieronder (geen weeslesings nie). |
+| 'n Lesing mag nie terugloop nie en nie in die toekoms wees nie. | E2E `assets_e2e`. |
+| 'n Diens met Stockton-onderdele kan nie uitgevee word nie. | E2E `assets_p2_e2e`. |
+| Lopende koste = brandstof + dienste (insluitend onderdele) + hernuwings. Die aankoopprys tel nie. | `overviewService.fetchCostRows`. |
+
+```sql
+-- Gekoppelde lesings sonder hul brandstof-/diens-ry (moet 0 wees)
+SELECT r.id FROM asset_meter_readings r
+LEFT JOIN asset_fuel_logs f ON r.source='fuel' AND f.id=r.source_id
+LEFT JOIN asset_service_logs s ON r.source='service' AND s.id=r.source_id
+WHERE r.source IN ('fuel','service') AND f.id IS NULL AND s.id IS NULL;
+```
+
+### 4.4 Waardevermindering en afskrywing in Leo (die belangrikste)
+| Reël | Toets |
+|---|---|
+| Hoogstens **een lewende inskrywing per bate per maand** (unieke indeks). | SQL A |
+| Elke geposte inskrywing sit in 'n **geposte** Leo-joernaal, en die run-totaal = die som van sy inskrywings = die joernaal se debiete. | SQL B |
+| Maande word die oudste eerste gepos; hoogstens een oop run (`running`/`failed`) per maatskappy. Aanvullende runs vir 'n reeds geposte maand mag (bate later bygevoeg; verwysing `DEP-YYYY-MM-2`). | E2E en indeks `uq_asset_dep_runs_one_open` |
+| 'n Joernaal wat in Leo omgekeer is, maak sy inskrywings `reversed`, en die maand kan weer gepos word. | E2E "reversed October detected" |
+| Opgehoopte waardevermindering ≤ koste − reswaarde. | SQL C |
+| Afskrywingsjoernaal balanseer: Dt opgehoop + Dt clearing (opbrengs) = Kt koste ± wins/verlies. | SQL D |
+| Ná 'n geposte afskrywing is die bate gesluit totdat die joernaal in Leo omgekeer word. | E2E "asset frozen while disposal is posted" |
+| Begindatum, openingsaldo en bate-/opgehoopte rekening is gesluit sodra iets gepos is. | E2E "accumulated account frozen after posting" |
+
+```sql
+-- A: dubbele lewende inskrywings (moet 0 wees)
+SELECT asset_id, period_key, count(*) FROM asset_depreciation_entries
+WHERE status IN ('pending','posted') GROUP BY 1,2 HAVING count(*) > 1;
+
+-- B: run vs inskrywings vs Leo-joernaal (moet 0 rye gee)
+SELECT r.id, r.period_key, r.total, sum(e.amount) entries, j.status,
+       (SELECT sum(debit) FROM journal_lines WHERE journal_id = r.journal_id) journal_debits
+FROM asset_depreciation_runs r
+JOIN asset_depreciation_entries e ON e.run_id = r.id AND e.status = 'posted'
+LEFT JOIN journals j ON j.id = r.journal_id
+WHERE r.status = 'posted'
+GROUP BY r.id, j.status
+HAVING j.status IS DISTINCT FROM 'posted' OR abs(r.total - sum(e.amount)) > 0.005
+    OR abs(sum(e.amount) - (SELECT sum(debit) FROM journal_lines WHERE journal_id = r.journal_id)) > 0.005;
+
+-- C: oor-gedepresieer (moet 0 wees)
+SELECT a.id, a.purchase_cost, a.residual_value,
+       a.opening_accumulated_depreciation + coalesce(sum(e.amount),0) accumulated
+FROM assets a LEFT JOIN asset_depreciation_entries e ON e.asset_id = a.id AND e.status = 'posted'
+GROUP BY a.id
+HAVING a.opening_accumulated_depreciation + coalesce(sum(e.amount),0) > a.purchase_cost - a.residual_value + 0.005;
+
+-- D: afskrywingsjoernale wat nie balanseer nie (moet 0 wees)
+SELECT a.id, sum(l.debit) - sum(l.credit) diff FROM assets a
+JOIN journal_lines l ON l.journal_id = a.disposal_journal_id
+WHERE a.disposal_status = 'posted' GROUP BY a.id HAVING abs(sum(l.debit) - sum(l.credit)) > 0.005;
+
+-- E: vasgevalle runs (moet 0 wees; "running" ouer as 30 min word deur die runner opgeruim)
+SELECT id, company_id, period_key, status, error FROM asset_depreciation_runs
+WHERE status IN ('running','failed');
+```
+
+### 4.5 Stockton-onderdele
+| Reël | Toets |
+|---|---|
+| Voorraad beweeg net deur `adjustStockTx` (source `asset_service` / `asset_service_return`). | SQL hieronder |
+| Uitgereikte onderdeel = een uitgang; teruggestuur = een terugkeer. | E2E "stock 100 → 99 … restored" |
+
+```sql
+-- Elke onderdeel het sy waardasie-beweging(s) (moet 0 rye gee)
+SELECT p.id, p.status,
+  (SELECT count(*) FROM stock_valuation_movements v WHERE v.source_type='asset_service' AND v.source_id=p.id::text) issued,
+  (SELECT count(*) FROM stock_valuation_movements v WHERE v.source_type='asset_service_return' AND v.source_id=p.id::text) returned
+FROM asset_service_parts p
+WHERE (SELECT count(*) FROM stock_valuation_movements v WHERE v.source_type='asset_service' AND v.source_id=p.id::text) <> 1
+   OR (p.status='returned') <> ((SELECT count(*) FROM stock_valuation_movements v WHERE v.source_type='asset_service_return' AND v.source_id=p.id::text) = 1);
+```
+
+### 4.6 Insights
+| Reël | Toets |
+|---|---|
+| Die loonsyfers is **gelyk aan Paytime se eie 12-maande-verslag** (net gefinaliseerde snapshots; koste vir die maatskappy = bruto + UIF werkgewer + SDL). | `scripts/e2e/payroll_parity.js` (net lees; vergelyk elke maand tot op die sent). |
+| Die groep sluit net die gebruiker se eie lidmaatskappe in; dieselfde 4 hekke as `requireModule('insights')`; elke syfer per maatskappy-rol. | E2E `insights_e2e` |
+| As die people- of fleet-afdeling faal, bly finansies en verkope werk. | `overviewService.buildOverview` (`safe()`) |
+
+### 4.7 Herinnerings-e-posse
+| Reël | Toets |
+|---|---|
+| Opt-in per maatskappy (`asset_settings.reminders_enabled`, standaard af). | `SELECT company_id FROM asset_settings WHERE reminders_enabled;` |
+| Hoogstens een gestuurde e-pos per maatskappy per dag. | Unieke indeks `uq_expiry_reminder_once_a_day` |
+| Geen dissiplinêre items nie. | `reminderService.collectItems` (`includeDisciplinary: false`) |
+
+### 4.8 Algemene ecosysteemreëls (CLAUDE.md)
+- Part D: geen besigheidsdata in blaaierberging nie. Die frontends lees net hul token (`hr_token`, `assets_token`, `insights_token`).
+- Part E: geen Paytime-lêer verander nie; Paytime word net gelees.
+- Part F: superusers sien alle teëls (`isSuperAdmin` deur `requireModule`); Coaching onaangeraak.
+- Part H: elke nuwe app moet aan wees op maatskappy 51 (`hr` en `assets` is aan).
+
+---
+
+## 5. Toetse en E2E
+
+Unit-toetse (`backend/tests/`):
+- `hr-phase1.test.js`
+- `assets-phase1.test.js`
+- `assets-phase2.test.js`
+- `insights-people-fleet-group.test.js`
+
+Volle suite: `npm test` (1753 het geslaag op 2026-12-01). Lint: `npm run lint` (0 foute).
+
+E2E-skripte (`backend/scripts/e2e/`). Loop dit vanuit `accounting-ecosystem/backend`. Hulle bou 'n mini-Express-app met dieselfde middleware-ketting as `server.js`:
+
+| Skrip | Skryf? | Laaste resultaat |
+|---|---|---|
+| `node scripts/e2e/hr_e2e.js` | ja, **net in 51** (tydelik word gebruiker 39 'n accountant; dit word herstel) | 29/29 |
+| `node scripts/e2e/assets_e2e.js` | ja, net in 51 | 41/41 |
+| `node scripts/e2e/assets_p2_e2e.js` | ja, net in 51: **pos en keer regte Leo-joernale om**, trek en besorg Stockton-voorraad terug, en sit tydelik 'n Paytime-motor-ry in (word verwyder) | 35/35 |
+| `node scripts/e2e/insights_e2e.js` | nee (net lees; groep oor gebruiker 1 se maatskappye) | 18/18 |
+| `node scripts/e2e/payroll_parity.js` | nee (net lees) | presies |
+
+Let wel:
+- Plaaslik wys `DATABASE_URL` na 'n ander databasis. Die skripte wat Leo se pg-pool nodig het, stel `ACCOUNTING_DATABASE_URL = SUPABASE_DB_URL` in hul eie proses. Render word nie geraak nie.
+- `assets_p2_e2e` roep `runScheduled()`. Dit gaan oor **alle** maatskappye met gekoppelde bates. Op 2026-12-01 was dit net 51. Kontroleer dit eers by 'n regte oudit: `SELECT DISTINCT company_id FROM assets WHERE depreciation_method <> 'none';`
+
+Toetsdata wat in 51 gelos is: bates 1–12 (sommige verkoop of ontkoppel), toets-clearing-rekening **9990** (id 1235), en waardevermindering- en afskrywingsjoernale in 51 se Leo (sommige omgekeer). Die skeduleerder sal elke maand voortgaan om die gekoppelde toetsbates in 51 te depresieer. Dit is so bedoel, maar skakel `auto_depreciation` in 51 se Settings af as dit pla.
+
+---
+
+## 6. Bekende bevindings (oop)
+
+| # | Bevinding | Ernstigheid | Status |
+|---|---|---|---|
+| **L1** | **Leo `JournalService.getJournalWithLines` gee 0 lyne terug.** Die PostgREST-select embed `coa_segment_values!segment_value_id`, maar die vreemde sleutel `journal_lines.segment_value_id → coa_segment_values` **bestaan nie**; die navraag faal stil. Dit word gebruik deur `GET /api/accounting/journals/:id` en ander roetes in `journals.js` en `bank.js:2019`, so die joernaal-detail in Leo kan leeg wys. `segment_value_id` is tans orals NULL. | Hoog (Leo-skerm) | **REGGEMAAK 2026-12-01**: embed verwyder; segmentname word apart opgesoek; foute word nie meer ingesluk nie. Live bevestig op co 51 (joernale 3008–3010 gee hul lyne). Kontrole: `GET /api/accounting/journals/:id` moet lyne wys |
+| P1 | Die Insights-loonsom is 'n **kopie** van Paytime se `reports.js`-reëls (daardie lêer is stabiliteit-gesluit). Pariteit is bewys, maar daar is twee kopieë. | Medium | Haal 'n gedeelde helper uit by die volgende goedgekeurde Paytime-taak |
+| S1 | Stockton pos nie na Leo nie, dus pos onderdele ook nie (voorraad → herstelkoste). | Medium | Ontwerp saam met Stockton en Leo |
+| A1 | Diensskedule: as die enigste gekoppelde diens uitgevee word, bly die skedule se "laaste diens" op daardie datum. | Laag | Stoor die handmatige basislyn apart as dit verwar |
+| A2 | Die SARS-tydperke is voorstelle (vrag- en masjinerie-tydperke wissel, en artikel 12C-toelaes is anders). | Laag | 'n Accountant moet die waardes bevestig |
+| F1 | `openForm()` is gekopieer in `frontend-hr/js/hr.js` en `frontend-assets/js/assets.js`. | Laag | Gedeelde frontend-lib wanneer 'n gedeelde statiese pad bestaan |
+| G1 | Die groep-aansig elimineer nie intermaatskappy-transaksies nie (die bladsy sê dit). | Inligting | Wanneer 'n kliëntgroep gekonsolideerde state vra |
+
+---
+
+## 7. Nog oop (TODO)
+
+1. **Commit Bates Fase 2** (migrasies 194 en 195 is reeds gelaai), plus die E2E-skripte in `scripts/e2e/` en hierdie gids.
+2. ~~**L1 Leo-joernaallyne**~~: reggemaak 2026-12-01.
+3. Visuele kontrole in die blaaier ná die deploy: HR, Assets (insluitend die Depreciation- en Settings-oortjies) en Insights (People, Fleet, Group).
+4. **Desktop-app / installeer-banier** (Ruan 2026-12-01):
+   - Die Paytime-banier (`frontend-payroll/company-dashboard.html` ~r.1056) het net "Later" en kom by elke laai op. Voeg "Moenie weer vra nie" by, plus "Installeer"-opsies in elke app se Settings.
+   - Bou die offline desktop-app later op **alle** apps, ook Leo (sit dit op Leo se to-do), en laat dit sinkroniseer volgens **Checkout Charlie se offline-reëls**.
+   - **Eers oudit:** Paytime se bestaande service worker ("offline changes synced") moet teen Part D getoets word (geen besigheidsdata in die blaaier of IndexedDB nie).
+5. HR Fase 2:
+   - self-diens vir werknemers (payslips, verlofaansoeke; `employees.user_id` bestaan);
+   - verlof moet deur Paytime se eie verlof-logika gaan;
+   - aanstelling-kontrolelyste.
+6. Bates: Stockton → Leo-pos (S1); per tipe voorgestelde Leo-rekeninge.
+7. Insights:
+   - gedeelde payroll-helper (P1);
+   - intermaatskappy-eliminasie (G1);
+   - "Commander"-naam later, volgens die bestaande plan.
+8. Die hotel-onderhoudsprogram bly apart; niks om te doen tensy Ruan dit vra nie.
+
+---
+
+## 8. Wysigingslog
+
+| Datum | Wat | Wie |
+|---|---|---|
+| 2026-12-01 | HR Fase 1, Bates Fase 1 en Insights-metrieke gebou, getoets en gepush (`45cca7c`) | Claude (Ruan het goedgekeur) |
+| 2026-12-01 | Bates Fase 2 gebou; migrasie 194 gelaai; E2E het **'n ontwerpfout** gevind (een run per maand het later bygevoegde bates geblokkeer). Herstel met migrasie 195 (aanvullende runs; een oop run per maatskappy) en opruiming van onderbroke runs. E2E 35/35. | Claude |
+| 2026-12-01 | Bevinding L1 (Leo-joernaallyne) gedokumenteer; nie verander nie | Claude |
+| 2026-12-01 | L1 reggemaak in `journalService.getJournalWithLines` (geen DB-wysiging); Fase 2 + gids gecommit | Claude |
+| 2026-12-01 | Desktop-app / offline-TODO van Ruan bygevoeg | Claude |

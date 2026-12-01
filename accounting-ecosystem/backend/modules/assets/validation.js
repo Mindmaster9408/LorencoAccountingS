@@ -37,6 +37,28 @@ const SPECS = {
     disposed_date: { type: 'date' },
     disposal_amount: { type: 'number', min: 0, max: 1e12 },
     notes: { type: 'text', max: 5000 },
+    // Phase 2 — depreciation + Ledger Leo links (only roles that may post journals)
+    depreciation_method: { type: 'enum', values: ['none', 'straight_line', 'reducing_balance'] },
+    useful_life_months: { type: 'int', min: 1, max: 1200 },
+    reducing_rate_pct: { type: 'number', min: 0.01, max: 100 },
+    residual_value: { type: 'number', min: 0, max: 1e12 },
+    depreciation_start_date: { type: 'date' },
+    opening_accumulated_depreciation: { type: 'number', min: 0, max: 1e12 },
+    opening_as_of_date: { type: 'date' },
+    leo_asset_account_id: { type: 'int', min: 1 },
+    leo_accum_account_id: { type: 'int', min: 1 },
+    leo_expense_account_id: { type: 'int', min: 1 },
+  },
+  settings: {
+    auto_depreciation: { type: 'bool' },
+    disposal_clearing_account_id: { type: 'int', min: 1 },
+    disposal_gain_loss_account_id: { type: 'int', min: 1 },
+    reminders_enabled: { type: 'bool' },
+    reminder_recipients: { type: 'text', max: 2000 },
+  },
+  part: {
+    inventory_item_id: { type: 'int', min: 1, required: true },
+    quantity: { type: 'number', min: 0.001, max: 1e6, required: true },
   },
   renewal: {
     renewal_type: { type: 'enum', values: RENEWAL_TYPES, required: true },
@@ -101,6 +123,15 @@ function crossCheck(kind, rec, { today } = {}) {
   if (kind === 'asset') {
     if (['disposed', 'sold'].includes(rec.status) && !rec.disposed_date) errors.push('a disposed or sold asset needs a disposed_date');
     if (before(rec.purchase_date, rec.disposed_date)) errors.push('disposed_date may not be before purchase_date');
+    if (rec.depreciation_method === 'straight_line' && !rec.useful_life_months) errors.push('straight-line depreciation needs useful_life_months');
+    if (rec.depreciation_method === 'reducing_balance' && !rec.reducing_rate_pct) errors.push('reducing balance needs reducing_rate_pct');
+    if (rec.depreciation_method && rec.depreciation_method !== 'none' && !(Number(rec.purchase_cost) > 0)) errors.push('depreciation needs a purchase cost');
+    const cost = Number(rec.purchase_cost) || 0;
+    if (Number(rec.residual_value) > cost && cost > 0) errors.push('residual_value may not be more than the purchase cost');
+    if (Number(rec.opening_accumulated_depreciation) > 0) {
+      if (!rec.opening_as_of_date) errors.push('opening accumulated depreciation needs the date it is as of (opening_as_of_date)');
+      if (Number(rec.opening_accumulated_depreciation) > cost - (Number(rec.residual_value) || 0)) errors.push('opening accumulated depreciation may not exceed cost minus residual value');
+    }
   }
   if (kind === 'renewal' && before(rec.issue_date, rec.expiry_date)) errors.push('expiry_date may not be before issue_date');
   if (kind === 'schedule' && !rec.interval_months && !rec.interval_meter) errors.push('give an interval in months and/or km/hours');
@@ -126,7 +157,16 @@ function checkMeterFits(history, date, reading) {
   return null;
 }
 
+/** Fields that link the asset to the books — only roles that may post journals may set them. */
+const LEO_FIELDS = ['depreciation_method', 'useful_life_months', 'reducing_rate_pct', 'residual_value', 'depreciation_start_date',
+  'opening_accumulated_depreciation', 'opening_as_of_date', 'leo_asset_account_id', 'leo_accum_account_id', 'leo_expense_account_id'];
+/** Fields frozen once depreciation has been posted (history would no longer match the books). */
+const FROZEN_AFTER_POSTING = ['depreciation_start_date', 'opening_accumulated_depreciation', 'opening_as_of_date', 'leo_asset_account_id', 'leo_accum_account_id'];
+/** Fields frozen while a disposal journal is live in Leo. */
+const FROZEN_AFTER_DISPOSAL = ['status', 'disposed_date', 'disposal_amount', 'purchase_cost', ...LEO_FIELDS];
+
 module.exports = {
+  LEO_FIELDS, FROZEN_AFTER_POSTING, FROZEN_AFTER_DISPOSAL,
   cleanRecord, crossCheck, checkMeterFits, SPECS,
   ASSET_TYPES, ASSET_STATUSES, RENEWAL_TYPES, SERVICE_TYPES, DOC_CATEGORIES,
 };

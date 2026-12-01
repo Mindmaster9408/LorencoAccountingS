@@ -41,7 +41,7 @@ async function fetchCostRows(companyId, from, to) {
   const [fuel, services, renewals] = await Promise.all([
     all(() => supabase.from('asset_fuel_logs').select('asset_id, fill_date, cost, litres')
       .eq('company_id', companyId).gte('fill_date', from).lte('fill_date', to)),
-    all(() => supabase.from('asset_service_logs').select('asset_id, service_date, cost')
+    all(() => supabase.from('asset_service_logs').select('id, asset_id, service_date, cost')
       .eq('company_id', companyId).gte('service_date', from).lte('service_date', to)),
     all(() => supabase.from('asset_renewals').select('asset_id, issue_date, created_at, cost')
       .eq('company_id', companyId).not('cost', 'is', null)),
@@ -49,7 +49,18 @@ async function fetchCostRows(companyId, from, to) {
   for (const r of [fuel, services, renewals]) if (r.error) throw r.error;
   const ren = (renewals.data || []).filter(r => { const d = renewalCostDate(r); return d >= from && d <= to; })
     .map(r => ({ ...r, issue_date: renewalCostDate(r) }));
-  return { fuel: fuel.data || [], services: services.data || [], renewals: ren };
+  // Stockton parts drawn on a service count as service cost, dated by the service (Phase 2).
+  const svc = services.data || [];
+  const dateOf = new Map(svc.map(x => [x.id, x.service_date]));
+  const ids = svc.map(x => x.id);
+  const partRows = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await supabase.from('asset_service_parts').select('asset_id, service_log_id, total_cost')
+      .eq('company_id', companyId).eq('status', 'issued').in('service_log_id', ids.slice(i, i + 200));
+    if (error) throw error;
+    for (const p of data || []) partRows.push({ asset_id: p.asset_id, service_date: dateOf.get(p.service_log_id), cost: Number(p.total_cost), part: true });
+  }
+  return { fuel: fuel.data || [], services: svc.concat(partRows), renewals: ren };
 }
 
 function sumCosts(rows) {

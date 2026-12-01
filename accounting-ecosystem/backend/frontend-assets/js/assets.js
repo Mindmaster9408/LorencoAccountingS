@@ -13,6 +13,7 @@
 
     var TOKEN_KEY = 'assets_token';
     var ctx = null;
+    var p2 = { settings: null, sars: {}, perms: { canPostToLeo: false, isOwner: false }, usesStockton: false, accounts: null };
 
     var L = {
         asset_type: { vehicle: 'Vehicle', truck: 'Truck', trailer: 'Trailer', motorcycle: 'Motorcycle', forklift: 'Forklift', machinery: 'Machinery', equipment: 'Equipment', generator: 'Generator', it: 'IT equipment', furniture: 'Furniture', other: 'Other' },
@@ -138,12 +139,16 @@
     function route() {
         var hash = location.hash || '#/';
         var m = hash.match(/^#\/asset\/(\d+)/);
-        var tab = m || hash.indexOf('#/assets') === 0 ? 'assets' : 'overview';
+        var tab = m || hash.indexOf('#/assets') === 0 ? 'assets'
+            : hash.indexOf('#/depreciation') === 0 ? 'depreciation'
+            : hash.indexOf('#/settings') === 0 ? 'settings' : 'overview';
         Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (a) {
             a.classList.toggle('active', a.getAttribute('data-tab') === tab);
         });
         if (m) return renderAsset(+m[1]);
         if (tab === 'assets') return renderList();
+        if (tab === 'depreciation') return renderDepreciation();
+        if (tab === 'settings') return renderSettings();
         return renderOverview();
     }
     function wireRows() {
@@ -341,10 +346,13 @@
                         '<td class="row-actions"><button class="btn btn-sm" data-act="logScheduled" data-id="' + s.id + '">Log service</button> <button class="btn btn-sm" data-act="editSchedule" data-id="' + s.id + '">Edit</button> <button class="btn btn-sm btn-danger" data-act="delSchedule" data-id="' + s.id + '">Delete</button></td>';
                 }) +
 
+                depreciationPanel(d) + disposalPanel(d) + companyCarPanel(d) +
+
                 section('Service & repair history', 'addService', d.services, ['Date', 'Type', 'Description', unit === 'none' ? '' : 'Reading', 'Supplier', 'Cost', ''], function (s) {
-                    return '<td>' + esc(niceDate(s.service_date)) + '</td><td>' + esc(lab('service_type', s.service_type)) + '</td><td>' + esc(s.description) + '</td>' +
+                    return '<td>' + esc(niceDate(s.service_date)) + '</td><td>' + esc(lab('service_type', s.service_type)) + '</td><td>' + esc(s.description) + partsHtml(s) + '</td>' +
                         '<td class="num">' + esc(unit === 'none' ? '' : meterText(s.meter_reading, unit)) + '</td><td>' + esc(s.supplier_name || '—') + '</td><td class="num">' + esc(s.cost != null ? money.format(s.cost) : '—') + '</td>' +
-                        '<td class="row-actions"><button class="btn btn-sm" data-act="editService" data-id="' + s.id + '">Edit</button> <button class="btn btn-sm btn-danger" data-act="delService" data-id="' + s.id + '">Delete</button></td>';
+                        '<td class="row-actions">' + (p2.usesStockton ? '<button class="btn btn-sm" data-act="addPart" data-id="' + s.id + '">+ Part</button> ' : '') +
+                        '<button class="btn btn-sm" data-act="editService" data-id="' + s.id + '">Edit</button> <button class="btn btn-sm btn-danger" data-act="delService" data-id="' + s.id + '">Delete</button></td>';
                 }) +
 
                 (a.fuel_type && a.fuel_type !== 'none' || d.fuel.length ? section('Fuel', 'addFuel', d.fuel, ['Date', 'Litres', 'Cost', 'Odometer', 'Full', 'Station', ''], function (f) {
@@ -373,6 +381,81 @@
         });
     }
 
+    // ── Phase 2 panels ───────────────────────────────────────────────────────
+    function partsHtml(s) {
+        if (!s.parts || !s.parts.length) return '';
+        return '<div class="small muted" style="margin-top:4px">' + s.parts.map(function (pt) {
+            var line = esc(num.format(pt.quantity)) + ' × ' + esc(pt.item_name) + ' (' + esc(money.format(pt.total_cost)) + ')';
+            return pt.status === 'returned' ? '<s>' + line + '</s> returned'
+                : line + ' <button class="link" data-act="returnPart" data-id="' + pt.id + '">return</button>';
+        }).join('<br>') + '</div>';
+    }
+
+    var METHOD = { none: 'Not depreciated', straight_line: 'Straight-line', reducing_balance: 'Reducing balance' };
+    function fact2(k, v) { return '<div class="fact"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v == null || v === '' ? '—' : v) + '</div></div>'; }
+
+    function depreciationPanel(d) {
+        var dep = d.depreciation, a = d.asset;
+        if (!dep) return '';
+        var canEdit = d.permissions && d.permissions.canPostToLeo;
+        var head = '<div class="panel-head"><h3>Depreciation &amp; Ledger Leo</h3>' + (canEdit ? '<button class="btn btn-sm" id="editDep">Set up</button>' : '') + '</div>';
+        if (dep.method === 'none' || !dep.method) {
+            return '<div class="panel">' + head + '<div class="empty">Not depreciated in the books yet.' + (canEdit ? ' Choose "Set up" to link this asset to Ledger Leo.' : ' An accountant can link it to Ledger Leo.') + '</div></div>';
+        }
+        var years = function (m) { return (m / 12).toFixed(1).replace('.0', ''); };
+        var facts = '<div class="facts">' +
+            fact2('Method', METHOD[dep.method] + (dep.method === 'straight_line' ? ' over ' + years(a.useful_life_months) + ' years' : ' at ' + a.reducing_rate_pct + '% a year')) +
+            fact2('Cost', money.format(a.purchase_cost || 0)) + fact2('Residual value', money.format(a.residual_value || 0)) +
+            fact2('Accumulated depreciation', money.format(dep.accumulated)) + fact2('Carrying value', money.format(dep.carrying)) +
+            fact2('Depreciation from', a.depreciation_start_date ? niceDate(a.depreciation_start_date) : '—') +
+            (Number(a.opening_accumulated_depreciation) > 0 ? fact2('Opening balance', money.format(a.opening_accumulated_depreciation) + ' at ' + niceDate(a.opening_as_of_date)) : '') +
+            '</div>';
+        var warn = dep.eligibleReason ? '<div class="note" style="color:#facc15">Not posted to Leo: ' + esc(dep.eligibleReason) + '.</div>'
+            : dep.pendingMonths.length ? '<div class="note">' + dep.pendingMonths.length + ' month(s) waiting to be posted (' + esc(dep.pendingMonths[0]) + (dep.pendingMonths.length > 1 ? ' – ' + esc(dep.pendingMonths[dep.pendingMonths.length - 1]) : '') + '). They are posted automatically, oldest first.</div>'
+            : '<div class="note">Up to date in Ledger Leo.</div>';
+        var rows = dep.rows.length ? '<div class="table-wrap"><table class="data"><thead><tr><th>Month</th><th class="num">Depreciation</th><th class="num">Accumulated</th><th class="num">Carrying value</th><th>Leo</th></tr></thead><tbody>' +
+            dep.rows.map(function (r) {
+                return '<tr><td>' + esc(r.period) + '</td><td class="num">' + esc(money.format(r.amount)) + '</td><td class="num">' + esc(money.format(r.accumulated)) + '</td><td class="num">' + esc(money.format(r.carrying)) + '</td><td>' +
+                    (r.posted ? '<span class="pill ok">Posted</span>' : '<span class="pill upcoming">Waiting</span>') + '</td></tr>';
+            }).join('') + '</tbody></table></div><div class="note">Latest 24 months.</div>' : '';
+        return '<div class="panel">' + head + facts + warn + rows + '</div>';
+    }
+
+    function disposalPanel(d) {
+        var a = d.asset;
+        if (['disposed', 'sold'].indexOf(a.status) === -1) return '';
+        var st = a.disposal_status;
+        var label = { posted: '<span class="pill ok">Posted to Leo</span>', pending: '<span class="pill due">Waiting</span>', failed: '<span class="pill expired">Failed</span>', not_linked: '<span class="pill neutral">Not linked to Leo</span>' }[st] || '<span class="pill neutral">Not posted</span>';
+        var btn = d.permissions && d.permissions.canPostToLeo && st !== 'posted' && st !== 'not_linked' ? ' <button class="btn btn-sm btn-primary" id="postDisposal">Post disposal now</button>' : '';
+        return '<div class="panel"><div class="panel-head"><h3>Disposal</h3><div>' + label + btn + '</div></div>' +
+            '<div class="facts">' + fact2(a.status === 'sold' ? 'Sold on' : 'Disposed on', niceDate(a.disposed_date)) + fact2('Proceeds', money.format(a.disposal_amount || 0)) + '</div>' +
+            (a.disposal_error ? '<div class="note" style="color:#facc15">' + esc(a.disposal_error) + '</div>' : '') +
+            '<div class="note">The disposal journal removes cost and accumulated depreciation and books the profit or loss; the proceeds go to the disposal clearing account (allocate the bank receipt there).</div></div>';
+    }
+
+    function companyCarPanel(d) {
+        var c = d.companyCar;
+        if (!c) return '';
+        if (!c.current.length) return '<div class="panel"><div class="panel-head"><h3>Company car benefit (Paytime)</h3></div><div class="empty">No company car benefit in Paytime for ' + esc(d.asset.assigned_name || 'the assigned employee') + ' this month.</div></div>';
+        return '<div class="panel"><div class="panel-head"><h3>Company car benefit (Paytime)</h3><span class="muted small">Read only — change it in Paytime</span></div>' +
+            c.current.map(function (x) {
+                return '<div class="facts">' + fact2('Employee', d.asset.assigned_name) + fact2('Car in Paytime', x.description || '—') + fact2('Determined value', money.format(x.determinedValue)) +
+                    fact2('Taxable benefit per month', money.format(x.monthlyValue)) + fact2('PAYE on', x.taxablePercentage + '%' + (x.businessUse80 ? ' (80% business use)' : '')) +
+                    fact2('Maintenance plan', x.maintenancePlan ? 'Yes' : 'No') + fact2('Since', x.from) + '</div>';
+            }).join('') + '</div>';
+    }
+
+    function loadAccounts() {
+        if (p2.accounts) return Promise.resolve(p2.accounts);
+        return api('GET', '/leo-accounts').then(function (r) { p2.accounts = r.accounts; return r.accounts; });
+    }
+    function accountOptions(list, filter) {
+        var pick = list.filter(filter);
+        var rest = list.filter(function (x) { return !filter(x); });
+        var fmt = function (x) { return { value: x.id, text: x.code + ' — ' + x.name }; };
+        return pick.map(fmt).concat(rest.length ? [{ value: '', text: '── other accounts ──' }] : []).concat(rest.map(fmt));
+    }
+
     function expiryPill(date) {
         if (!date) return '<span class="muted">—</span>';
         var p = date.split('-'), t = new Date(); t.setHours(0, 0, 0, 0);
@@ -396,6 +479,40 @@
         var reload = function () { renderAsset(id); };
         var docOptions = d.documents.map(function (x) { return { value: x.id, text: lab('doc_category', x.category) + ': ' + x.title }; });
         var meterLabel = unit === 'hours' ? 'Hour meter' : 'Odometer (km)';
+
+        if ($('editDep')) $('editDep').onclick = function () {
+            loadAccounts().then(function (accts) {
+                var sarsLife = p2.sars[a.asset_type];
+                openForm('Depreciation & Ledger Leo', [
+                    { name: 'depreciation_method', label: 'Method', type: 'select', required: true, value: a.depreciation_method && a.depreciation_method !== 'none' ? a.depreciation_method : 'straight_line',
+                      options: [{ value: 'straight_line', text: 'Straight-line' }, { value: 'reducing_balance', text: 'Reducing balance' }, { value: 'none', text: 'Not depreciated' }] },
+                    { name: 'useful_life_months', label: 'Useful life in months (SARS default for this type: ' + (sarsLife || '—') + ')', type: 'number', value: a.useful_life_months || sarsLife, half: true },
+                    { name: 'reducing_rate_pct', label: 'Reducing-balance rate % a year', type: 'number', value: a.reducing_rate_pct, half: true },
+                    { name: 'purchase_cost', label: 'Cost (R)', type: 'number', value: a.purchase_cost, half: true },
+                    { name: 'residual_value', label: 'Residual value (R)', type: 'number', value: a.residual_value || 0, half: true },
+                    { name: 'depreciation_start_date', label: 'Depreciate from (full month)', type: 'date', value: a.depreciation_start_date || a.purchase_date },
+                    { name: 'opening_accumulated_depreciation', label: 'Existing asset: accumulated depreciation already in the books (R)', type: 'number', value: a.opening_accumulated_depreciation || 0, half: true },
+                    { name: 'opening_as_of_date', label: '… as of (month end)', type: 'date', value: a.opening_as_of_date, half: true },
+                    { name: 'leo_asset_account_id', label: 'Leo fixed-asset (cost) account', type: 'select', value: a.leo_asset_account_id,
+                      options: accountOptions(accts, function (x) { return x.type === 'asset' && x.reporting_group === 'fixed_assets'; }) },
+                    { name: 'leo_accum_account_id', label: 'Leo accumulated depreciation account', type: 'select', value: a.leo_accum_account_id,
+                      options: accountOptions(accts, function (x) { return x.type === 'asset' && x.reporting_group === 'accumulated_depreciation'; }) },
+                    { name: 'leo_expense_account_id', label: 'Leo depreciation expense account', type: 'select', value: a.leo_expense_account_id,
+                      options: accountOptions(accts, function (x) { return x.type === 'expense' && (x.reporting_group === 'depreciation' || x.sub_type === 'depreciation_amort'); }) },
+                ], function (v) { return api('PUT', '/assets/' + id, v).then(reload); });
+                var note = document.createElement('div');
+                note.className = 'note';
+                note.textContent = 'Depreciation is posted to Ledger Leo automatically every month (oldest month first). For an asset you already had, enter the accumulated depreciation already in the books — otherwise every month since the start date is posted.';
+                $('dialogFields').appendChild(note);
+            }).catch(function (err) { alert(errText(err)); });
+        };
+        if ($('postDisposal')) $('postDisposal').onclick = function () {
+            this.disabled = true;
+            api('POST', '/assets/' + id + '/disposal/post').then(function (r) {
+                if (r.status !== 'posted') alert(r.reason || ('Disposal: ' + r.status));
+                reload();
+            }).catch(function (err) { alert(errText(err)); reload(); });
+        };
 
         $('editAsset').onclick = function () {
             openForm('Edit asset', assetFields(a, false), function (v) { return api('PUT', '/assets/' + id, v).then(reload); });
@@ -510,6 +627,18 @@
             else if (act === 'delFuel') del('Delete this fuel fill?', '/fuel/' + rid);
             else if (act === 'delReading') del('Delete this reading?', '/readings/' + rid);
             else if (act === 'delDoc') del('Remove this document? It is kept in the archive but no longer shown.', '/documents/' + rid);
+            else if (act === 'returnPart') { if (confirm('Return this part to stock?')) api('POST', '/parts/' + rid + '/return').then(reload).catch(function (err) { alert(errText(err)); }); }
+            else if (act === 'addPart') {
+                api('GET', '/stock-items').then(function (r) {
+                    if (!r.items.length) { alert('No active stock items in Stockton.'); return; }
+                    openForm('Draw a part from stock', [
+                        { name: 'inventory_item_id', label: 'Stock item', type: 'select', required: true,
+                          options: r.items.map(function (x) { return { value: x.id, text: x.name + (x.sku ? ' (' + x.sku + ')' : '') + ' — ' + num.format(x.current_stock) + ' in stock @ ' + money.format(x.unit_cost) }; }) },
+                        { name: 'quantity', label: 'Quantity', type: 'number', required: true, value: 1 },
+                    ], function (v) { return api('POST', '/services/' + rid + '/parts', v).then(reload); });
+                }).catch(function (err) { alert(errText(err)); });
+            }
+
             else if (act === 'viewDoc') {
                 var w = window.open('', '_blank');
                 api('GET', '/documents/' + rid + '/url').then(function (r) {
@@ -519,15 +648,105 @@
         };
     }
 
+    // ── Depreciation tab ─────────────────────────────────────────────────────
+    function renderDepreciation() {
+        if (!p2.perms.canPostToLeo) { showStatus('Only an accountant, owner or administrator can see depreciation runs.', true); $('view').innerHTML = ''; return; }
+        showStatus('Loading…');
+        api('GET', '/depreciation').then(function (st) {
+            showStatus('');
+            var runRows = st.runs.map(function (r) {
+                var cls = { posted: 'ok', failed: 'expired', running: 'due', reversed: 'neutral', cancelled: 'neutral', empty: 'neutral' }[r.status] || 'neutral';
+                return '<tr><td>' + esc(r.period_key) + '</td><td><span class="pill ' + cls + '">' + esc(r.status) + '</span></td><td class="num">' + esc(money.format(r.total)) + '</td><td class="num">' + esc(r.asset_count) + '</td><td>' +
+                    esc(r.triggered_by === 'scheduler' ? 'Automatic' : 'Manual') + '</td><td class="muted small">' + esc(r.error || (r.journal_id ? 'Journal #' + r.journal_id : '')) + '</td><td class="row-actions">' +
+                    (r.status === 'failed' ? '<button class="btn btn-sm" data-retry="' + r.id + '">Retry</button>' : '') + '</td></tr>';
+            }).join('');
+            var unlinked = st.notLinked.map(function (u) { return '<tr class="clickable" data-asset="' + u.assetId + '"><td>' + esc(u.name) + '</td><td class="muted">' + esc(u.reason) + '</td></tr>'; }).join('');
+            $('view').innerHTML =
+                '<div class="section-head"><h2>Depreciation in Ledger Leo</h2></div>' +
+                '<div class="panel"><div class="panel-head"><h3>' + (st.oldestPending ? st.pending.length + ' month(s) waiting' : 'Up to date') + '</h3>' +
+                (st.oldestPending ? '<button class="btn btn-primary" id="runNext">Post ' + esc(st.oldestPending) + ' now</button>' : '') + '</div>' +
+                '<div class="note">Completed months up to ' + esc(st.through) + ' are posted automatically every hour, oldest first' + (p2.settings && p2.settings.auto_depreciation === false ? ' — automatic posting is switched OFF in Settings' : '') + '. One journal per month: Dr depreciation, Cr accumulated depreciation, one line pair per asset.</div></div>' +
+                '<div class="panel"><div class="panel-head"><h3>Runs</h3></div>' + (runRows ? '<div class="table-wrap"><table class="data"><thead><tr><th>Month</th><th>Status</th><th class="num">Total</th><th class="num">Assets</th><th>By</th><th>Detail</th><th></th></tr></thead><tbody>' + runRows + '</tbody></table></div>' : '<div class="empty">No runs yet.</div>') +
+                '<div class="note">A run reversed in Leo shows as "reversed" and that month can be posted again.</div></div>' +
+                (unlinked ? '<div class="panel"><div class="panel-head"><h3>Assets not posted to Leo</h3></div><table class="data"><tbody>' + unlinked + '</tbody></table></div>' : '');
+            wireRows();
+            if ($('runNext')) $('runNext').onclick = function () {
+                this.disabled = true;
+                api('POST', '/depreciation/run', { period: st.oldestPending }).then(renderDepreciation).catch(function (err) { alert(errText(err)); renderDepreciation(); });
+            };
+            Array.prototype.forEach.call(document.querySelectorAll('button[data-retry]'), function (b) {
+                b.onclick = function () { b.disabled = true; api('POST', '/depreciation/runs/' + b.getAttribute('data-retry') + '/retry').then(renderDepreciation).catch(function (err) { alert(errText(err)); renderDepreciation(); }); };
+            });
+        }).catch(handleLoadError);
+    }
+
+    // ── Settings tab ─────────────────────────────────────────────────────────
+    function renderSettings() {
+        showStatus('Loading…');
+        api('GET', '/settings').then(function (r) {
+            showStatus('');
+            p2.settings = r.settings;
+            var st = r.settings, canLeo = r.permissions.canPostToLeo, canOwner = r.permissions.isOwner || canLeo;
+            var accName = function (idv) { var x = (p2.accounts || []).filter(function (a) { return a.id === idv; })[0]; return x ? x.code + ' — ' + x.name : (idv ? 'Account #' + idv : 'not chosen'); };
+            var draw = function () {
+                $('view').innerHTML = '<div class="section-head"><h2>Settings</h2></div>' +
+                    '<div class="panel"><div class="panel-head"><h3>Ledger Leo</h3>' + (canLeo ? '<button class="btn btn-sm" id="editLeo">Edit</button>' : '') + '</div><div class="facts">' +
+                    fact2('Post depreciation automatically', st.auto_depreciation ? 'Yes, every month' : 'No — post from the Depreciation tab') +
+                    fact2('Disposal clearing account', accName(st.disposal_clearing_account_id)) + fact2('Profit / loss on disposal account', accName(st.disposal_gain_loss_account_id)) +
+                    '</div><div class="note">The clearing account receives the sale proceeds in the disposal journal — allocate the bank receipt of the sale to the same account so it nets to zero.</div></div>' +
+                    '<div class="panel"><div class="panel-head"><h3>Expiry reminder e-mails</h3>' + (canOwner ? '<span><button class="btn btn-sm" id="previewRem">Preview</button> <button class="btn btn-sm" id="editRem">Edit</button></span>' : '') + '</div><div class="facts">' +
+                    fact2('Daily e-mail', st.reminders_enabled ? 'On (from 07:00)' : 'Off') +
+                    fact2('Send to', (st.reminder_recipients && st.reminder_recipients.length) ? st.reminder_recipients.join(', ') : 'Owners and administrators of this company') +
+                    '</div><div class="note">One e-mail a day when something has expired or is due within 14 days: licence discs, roadworthy, insurance, services, and HR documents, training, contracts and probation. Disciplinary records are never e-mailed.</div></div>' +
+                    '<div class="panel"><div class="panel-head"><h3>SARS wear-and-tear defaults</h3></div><div class="facts">' +
+                    Object.keys(r.sarsDefaultLifeMonths).map(function (k) { return fact2(lab('asset_type', k), (r.sarsDefaultLifeMonths[k] / 12).toFixed(1).replace('.0', '') + ' years'); }).join('') +
+                    '</div><div class="note">Suggested useful lives only — confirm with your accountant. Each asset can use its own.</div></div>';
+                if ($('editLeo')) $('editLeo').onclick = function () {
+                    loadAccounts().then(function (accts) {
+                        openForm('Ledger Leo settings', [
+                            { name: 'auto_depreciation', label: 'Post depreciation automatically every month', type: 'checkbox', value: st.auto_depreciation },
+                            { name: 'disposal_clearing_account_id', label: 'Disposal clearing account', type: 'select', value: st.disposal_clearing_account_id, options: accountOptions(accts, function (x) { return /clearing|suspense|disposal/i.test(x.name); }) },
+                            { name: 'disposal_gain_loss_account_id', label: 'Profit / loss on disposal account', type: 'select', value: st.disposal_gain_loss_account_id, options: accountOptions(accts, function (x) { return /disposal|profit|loss/i.test(x.name) && (x.type === 'income' || x.type === 'expense'); }) },
+                        ], function (v) { return api('PUT', '/settings', v).then(renderSettings); });
+                    }).catch(function (err) { alert(errText(err)); });
+                };
+                if ($('editRem')) $('editRem').onclick = function () {
+                    openForm('Expiry reminder e-mails', [
+                        { name: 'reminders_enabled', label: 'Send a daily reminder e-mail', type: 'checkbox', value: st.reminders_enabled },
+                        { name: 'reminder_recipients', label: 'Send to (e-mail addresses, comma separated — empty = owners and administrators)', type: 'textarea', value: (st.reminder_recipients || []).join(', ') },
+                    ], function (v) { return api('PUT', '/settings', v).then(renderSettings); });
+                };
+                if ($('previewRem')) $('previewRem').onclick = function () {
+                    var w = window.open('', '_blank');
+                    api('POST', '/reminders/preview').then(function (pv) {
+                        if (pv.status !== 'dry_run') {
+                            if (w) w.close();
+                            alert({ nothing_due: 'Nothing has expired or is due within 14 days — no e-mail would go out today.', no_recipients: 'No recipients: add e-mail addresses or give the owner an e-mail address.' }[pv.status] || pv.status);
+                            return;
+                        }
+                        if (w) { w.document.write('<p style="font-family:Arial"><b>To:</b> ' + pv.recipients.map(esc).join(', ') + '<br><b>Subject:</b> ' + esc(pv.subject) + '</p><hr>' + pv.html); w.document.close(); }
+                    }).catch(function (err) { if (w) w.close(); alert(errText(err)); });
+                };
+            };
+            if (canLeo) loadAccounts().then(draw, draw); else draw();
+        }).catch(handleLoadError);
+    }
+
     // ── Boot ─────────────────────────────────────────────────────────────────
     function boot() {
         if (!getToken()) { showStatus('Open Assets from the Eco dashboard to sign in.', true); return; }
         api('GET', '/context').then(function (c) {
             ctx = c;
             $('companyName').textContent = c.company.name || '';
-            window.addEventListener('hashchange', route);
-            route();
+            return api('GET', '/settings').then(function (r) {
+                p2.settings = r.settings; p2.sars = r.sarsDefaultLifeMonths; p2.perms = r.permissions; p2.usesStockton = r.usesStockton;
+                $('tabDep').hidden = !r.permissions.canPostToLeo;
+            }).catch(function () { /* Phase 2 extras stay hidden */ }).then(function () {
+                window.addEventListener('hashchange', route);
+                route();
+            });
         }).catch(handleLoadError);
+
     }
     boot();
 })();
