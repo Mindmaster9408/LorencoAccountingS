@@ -27,6 +27,7 @@
  */
 
 const { hasPermission } = require('../../../config/permissions');
+const { forReading } = require('./packAccess');
 const { fetchAccountBalances, aggregateLines, balanceOf } = require('../../accounting/services/glReportData');
 const {
   classifyAccountBalance,
@@ -286,7 +287,9 @@ async function salesSection(companyId, period, compare, trendFrom, filters) {
  * @param {string} args.to        'YYYY-MM-DD'
  * @param {object} args.filters   { store, category, paymentMethod } — sales slicers
  */
-async function buildOverview({ companyId, user, from, to, filters = {} }) {
+async function buildOverview({ companyId, user: rawUser, from, to, filters = {} }) {
+  // owner_viewer reads like a business owner (minus HR disciplinary) — read-only views only
+  const user = forReading(rawUser);
   const period = { from, to };
   const compare = comparisonPeriod(from, to);
   const trendFrom = trendStart(to);

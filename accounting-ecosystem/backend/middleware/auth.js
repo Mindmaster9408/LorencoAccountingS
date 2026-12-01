@@ -11,6 +11,7 @@
 
 const jwt = require('jsonwebtoken');
 const { hasPermission } = require('../config/permissions');
+const { isRequestAllowedForRole } = require('../shared/services/restrictedRoles');
 
 // Support common env-var casing mistakes (Zeabur UI sometimes uses mixed-case)
 const _rawJwt = process.env.JWT_SECRET || process.env.JWT_Secret || process.env.JWTsecret || process.env.Jwt_Secret;
@@ -241,6 +242,16 @@ function authenticateToken(req, res, next) {
   req.user = decoded;
   // BUG FIX #2: Always set companyId on req for easy filtering
   req.companyId = decoded.companyId || null;
+
+  // Read-only roles (owner_viewer, 2026-12-01) may only call an explicit allow-list
+  // of endpoints — default DENY. No effect on any other role. Runs before the DB
+  // session check so it can never "fail open". See shared/services/restrictedRoles.js.
+  if (!isRequestAllowedForRole(decoded.role, req.method, req.originalUrl || req.url)) {
+    return res.status(403).json({
+      error: 'Your login is read-only and only has access to Insights.',
+      code: 'READ_ONLY_ROLE',
+    });
+  }
 
   // Allow super admins / global admins to override company via X-Company-Id header
   const headerCompanyId = req.headers['x-company-id'];

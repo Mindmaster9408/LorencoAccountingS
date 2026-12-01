@@ -1928,6 +1928,7 @@
                                     <label>Role *</label>
                                     <select id="auRole" required>
                                         <option value="business_owner">Business Owner</option>
+                                        <option value="owner_viewer">Owner (read-only, Insights only)</option>
                                         <option value="practice_manager">Practice Manager</option>
                                         <option value="administrator">Administrator</option>
                                         <option value="accountant">Accountant</option>
@@ -2685,6 +2686,10 @@
             container.innerHTML = APP_DEFS.map(app => {
                 // SEAN AI is only visible to super admins
                 if (app.key === 'sean' && !isSuperAdmin) return '';
+
+                // Read-only owner (owner_viewer, 2026-12-01): only the Insights tile exists for
+                // them. The server enforces this too (shared/services/restrictedRoles.js).
+                if (!isSuperAdmin && selectedCompany?.role === 'owner_viewer' && app.key !== 'insights') return '';
 
                 // SEVCO (Sean's learning/knowledge brain) is superuser-only and must be
                 // completely absent from the DOM for everyone else — not just greyed out.
@@ -5181,6 +5186,7 @@
         // ── Role Definitions (Move to module level to avoid repeated allocation) ──
         const ROLE_DEFINITIONS = [
             { key: 'business_owner', name: 'Business Owner', desc: 'Full control over practice and all clients' },
+            { key: 'owner_viewer', name: 'Owner (read-only)', desc: 'Sees Insights and the report packs the accountant publishes, and can ask questions on them. Cannot change anything or open other apps' },
             { key: 'practice_manager', name: 'Practice Manager', desc: 'Full control — equivalent to Business Owner in accounting practice context' },
             { key: 'administrator', name: 'Administrator', desc: 'Full control — equivalent to Business Owner for general administration' },
             { key: 'accountant', name: 'Accountant', desc: 'Manage assigned clients and their financial data' },

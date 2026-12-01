@@ -25,6 +25,7 @@
 
 const { supabase } = require('../../../config/database');
 const { hasPermission } = require('../../../config/permissions');
+const { readRole } = require('./packAccess');
 const sales = require('../../pos/services/salesAnalyticsService');
 const { companyFinanceSnapshot, hasLedgerData } = require('./overviewService');
 const { payrollTotals } = require('./peopleFleetSections');
@@ -83,7 +84,8 @@ async function groupCandidates(user) {
 
 async function companyFigures(c, isSuperAdmin, period) {
   const row = { companyId: c.companyId, name: c.name, revenue: null, netProfit: null, cash: null, tillSales: null, payrollCost: null, headcount: null, fleetCost: null };
-  const can = (cat, act) => allowed(isSuperAdmin, c.role, cat, act);
+  const role = readRole(c.role); // owner_viewer reads like a business owner
+  const can = (cat, act) => allowed(isSuperAdmin, role, cat, act);
 
   if (can('GL_REPORTS', 'VIEW') && await hasLedgerData(c.companyId)) {
     const f = await companyFinanceSnapshot(c.companyId, period.from, period.to);
@@ -97,13 +99,13 @@ async function companyFigures(c, isSuperAdmin, period) {
     const p = await payrollTotals(c.companyId, period.from, period.to);
     if (p.totals.finalizedMonths > 0) row.payrollCost = p.totals.costToCompany;
   }
-  if (payrollOk || hr.canSeeHr({ role: c.role, isSuperAdmin })) {
+  if (payrollOk || hr.canSeeHr({ role, isSuperAdmin })) {
     const { count, error } = await supabase.from('employees').select('id', { count: 'exact', head: true })
       .eq('company_id', c.companyId).eq('is_active', true);
     if (error) throw error;
     row.headcount = count || 0;
   }
-  if (assets.canSeeAssets({ role: c.role, isSuperAdmin }) && await assets.hasAssets(c.companyId)) {
+  if (assets.canSeeAssets({ role, isSuperAdmin }) && await assets.hasAssets(c.companyId)) {
     row.fleetCost = (await assets.fleetCosts(c.companyId, period.from, period.to)).total;
   }
   return row;

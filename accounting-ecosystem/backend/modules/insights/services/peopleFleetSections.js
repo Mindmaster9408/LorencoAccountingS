@@ -178,7 +178,7 @@ async function peopleSection({ companyId, user, period, compare, trendFrom }) {
   }
 
   if (hrAllowed) {
-    const att = await hr.buildHrAttention(companyId, { includeDisciplinary: hr.canSeeDisciplinary(user), windowDays: 60 });
+    const att = await hr.buildHrAttention(companyId, { includeDisciplinary: hr.canSeeDisciplinary(user) && !user?.ownerViewer, windowDays: 60 });
     out.hr = { counts: att.counts, items: att.items.slice(0, 8) };
   }
   return out;

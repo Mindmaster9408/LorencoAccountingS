@@ -12,9 +12,12 @@
  * requireModule() enforces companies.modules_enabled, per-user app grants and
  * the super-admin bypass (CLAUDE.md Rule F1).
  *
- * READ-ONLY: no route in this module writes anything. Numbers come from
- * Ledger Leo's and Checkout Charlie's own report code (see
- * services/overviewService.js) — never from a parallel calculation.
+ * The dashboard is READ-ONLY. Numbers come from Ledger Leo's, Checkout
+ * Charlie's and Paytime's own report code (see services/overviewService.js) —
+ * never from a parallel calculation.
+ * Phase 2 (2026-12-01): report packs (packRoutes.js) are the only writes —
+ * packs, comments and e-mail log in their own insights_* tables (migration 196).
+ * Read-only owners (role owner_viewer) see the dashboard + published packs.
  * ============================================================================
  */
 
@@ -23,12 +26,13 @@ const { supabase } = require('../../config/database');
 const { requireCompany } = require('../../middleware/auth');
 const { buildOverview, _internal: { isValidDate } } = require('./services/overviewService');
 const { buildGroup, groupCandidates } = require('./services/groupService');
+const { canViewPacks, canCommentPacks, canManagePacks } = require('./services/packAccess');
 
 const router = express.Router();
 const MAX_RANGE_DAYS = 3 * 366; // keeps one request bounded
 
 router.get('/status', (req, res) => {
-  res.json({ module: 'insights', status: 'active', version: '0.1.0' });
+  res.json({ module: 'insights', status: 'active', version: '0.2.0' });
 });
 
 router.use(requireCompany);
@@ -50,6 +54,12 @@ router.get('/context', async (req, res) => {
         name: req.user?.fullName || req.user?.username || null,
         role: req.user?.role || null,
         isSuperAdmin: !!req.user?.isSuperAdmin,
+      },
+      permissions: {
+        viewPacks: canViewPacks(req),
+        commentPacks: canCommentPacks(req),
+        managePacks: canManagePacks(req),
+        readOnly: req.user?.role === 'owner_viewer',
       },
     });
   } catch (err) {
@@ -126,5 +136,8 @@ router.get('/group', async (req, res) => {
     res.status(500).json({ error: 'Could not build the group view' });
   }
 });
+
+// Report packs (Phase 2)
+router.use(require('./packRoutes'));
 
 module.exports = router;

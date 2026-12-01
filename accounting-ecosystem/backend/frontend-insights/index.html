@@ -23,8 +23,9 @@
             <div class="view-switch" role="tablist" aria-label="View">
                 <button class="btn btn-sm active" id="viewCompany" role="tab">This company</button>
                 <button class="btn btn-sm" id="viewGroup" role="tab" hidden>Group</button>
+                <button class="btn btn-sm" id="viewPacks" role="tab" hidden>Report packs</button>
             </div>
-            <label class="inline">Period
+            <label class="inline" id="presetLabel">Period
                 <select id="preset">
                     <option value="mtd">This month to date</option>
                     <option value="last_month">Last month</option>
@@ -46,12 +47,86 @@
         <div id="status" class="status">Loading…</div>
         <div id="periodNote" class="muted small period-note" hidden></div>
 
+        <!-- ── Report packs (Phase 2) ───────────────────────────────────── -->
+        <section id="packsSection" hidden>
+            <div class="panel" id="packList">
+                <div class="panel-head">
+                    <h3>Report packs</h3>
+                    <button class="btn btn-sm btn-primary" id="newPack" hidden>+ New pack</button>
+                </div>
+                <p class="muted small" id="packListIntro"></p>
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead><tr><th>Pack</th><th>Period</th><th>Status</th><th>Published</th><th class="num">Comments</th></tr></thead>
+                        <tbody id="packRows"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="panel" id="packEditor" hidden>
+                <div class="panel-head">
+                    <h3 id="packEditorTitle">New report pack</h3>
+                    <button class="btn btn-sm" id="editorBack">&larr; All packs</button>
+                </div>
+                <div class="pack-form">
+                    <div class="row">
+                        <label>Title<input type="text" id="pkTitle" maxlength="200" placeholder="Management report — November 2026"></label>
+                        <label>From<input type="date" id="pkFrom"></label>
+                        <label>To<input type="date" id="pkTo"></label>
+                    </div>
+                    <div>
+                        <div class="kpi-label" style="margin-bottom:6px">Sections in the pack</div>
+                        <div class="section-checks">
+                            <label><input type="checkbox" id="pkSecFinance" checked> Financial performance</label>
+                            <label><input type="checkbox" id="pkSecSales" checked> Till sales</label>
+                            <label><input type="checkbox" id="pkSecPeople" checked> People &amp; payroll</label>
+                            <label><input type="checkbox" id="pkSecFleet" checked> Fleet &amp; equipment</label>
+                        </div>
+                    </div>
+                    <label>Summary for the owner<textarea id="pkSummary" class="big" maxlength="20000" placeholder="How did the business do this month? What should the owner know or do?"></textarea></label>
+                    <label>Note on the financial figures<textarea id="pkNoteFinance" maxlength="5000"></textarea></label>
+                    <label>Note on till sales<textarea id="pkNoteSales" maxlength="5000"></textarea></label>
+                    <label>Note on people &amp; payroll<textarea id="pkNotePeople" maxlength="5000"></textarea></label>
+                    <label>Note on fleet &amp; equipment<textarea id="pkNoteFleet" maxlength="5000"></textarea></label>
+                    <p class="muted small">Figures are frozen when you publish. Until then the preview shows the live figures for the period. To correct a published pack, withdraw it and publish a new one.</p>
+                    <div class="pack-actions">
+                        <button class="btn btn-sm" id="pkSave">Save draft</button>
+                        <button class="btn btn-sm" id="pkPreview">Preview figures</button>
+                        <button class="btn btn-sm btn-primary" id="pkPublish">Publish&hellip;</button>
+                        <button class="btn btn-sm btn-danger" id="pkDelete" hidden>Delete draft</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel pack-head" id="packHeader" hidden>
+                <div class="panel-head">
+                    <span><span class="pill" id="phStatus"></span></span>
+                    <button class="btn btn-sm" id="headerBack">&larr; All packs</button>
+                </div>
+                <h2 id="phTitle"></h2>
+                <div class="muted small" id="phMeta"></div>
+                <div class="banner-withdrawn" id="phWithdrawn" hidden></div>
+                <div class="pack-actions">
+                    <button class="btn btn-sm" id="phPdf">Download PDF</button>
+                    <button class="btn btn-sm" id="phNotify" hidden>E-mail owners again&hellip;</button>
+                    <button class="btn btn-sm btn-danger" id="phWithdraw" hidden>Withdraw&hellip;</button>
+                </div>
+                <div class="muted small" id="phNotifications" style="margin-top:8px"></div>
+            </div>
+
+            <div class="panel" id="packSummaryPanel" hidden>
+                <div class="panel-head"><h3>Summary</h3></div>
+                <div class="pack-summary" id="packSummary"></div>
+            </div>
+        </section>
+
         <!-- ── Finance (Ledger Leo) ───────────────────────────────────── -->
         <section id="financeSection" hidden>
             <div class="section-head">
                 <h2>Financial performance</h2>
                 <span class="source" id="financeSource"></span>
             </div>
+            <div class="pack-note" data-note="finance" hidden></div>
             <div class="kpi-grid" id="financeKpis"></div>
             <div class="panel">
                 <div class="panel-head">
@@ -68,6 +143,7 @@
                 <h2>Till sales</h2>
                 <span class="source" id="salesSource"></span>
             </div>
+            <div class="pack-note" data-note="sales" hidden></div>
 
             <div class="sales-layout">
                 <div class="sales-main">
@@ -142,6 +218,7 @@
                 <h2>People &amp; payroll</h2>
                 <span class="source" id="peopleSource"></span>
             </div>
+            <div class="pack-note" data-note="people" hidden></div>
             <div class="kpi-grid" id="peopleKpis"></div>
             <div class="grid-2">
                 <div class="panel" id="payrollTrendPanel">
@@ -167,6 +244,7 @@
                 <h2>Fleet &amp; equipment</h2>
                 <span class="source" id="fleetSource"></span>
             </div>
+            <div class="pack-note" data-note="fleet" hidden></div>
             <div class="kpi-grid" id="fleetKpis"></div>
             <div class="grid-2">
                 <div class="panel">
@@ -202,11 +280,58 @@
             </div>
         </section>
 
+        <!-- ── Pack comments ────────────────────────────────────────────── -->
+        <section id="packCommentsSection" class="panel" hidden>
+            <div class="panel-head"><h3>Questions &amp; comments</h3><span class="muted small">Seen by the owners and the accountant</span></div>
+            <div id="commentList"></div>
+            <div class="comment-form" id="commentForm" hidden>
+                <div class="replying" id="replyingTo" hidden></div>
+                <textarea id="commentBody" maxlength="4000" placeholder="Ask a question or leave a comment on this pack"></textarea>
+                <div class="row">
+                    <select id="commentSection" aria-label="About">
+                        <option value="">About the whole pack</option>
+                        <option value="summary">Summary</option>
+                        <option value="finance">Financial performance</option>
+                        <option value="sales">Till sales</option>
+                        <option value="people">People &amp; payroll</option>
+                        <option value="fleet">Fleet &amp; equipment</option>
+                    </select>
+                    <button class="btn btn-sm btn-primary" id="commentPost">Post</button>
+                    <button class="btn btn-sm" id="commentCancelReply" hidden>Cancel reply</button>
+                </div>
+                <p class="muted small">Comments cannot be edited or deleted afterwards.</p>
+            </div>
+        </section>
+
         <section id="nothing" class="panel empty-state" hidden>
             <h2>Nothing to show yet</h2>
             <p class="muted" id="nothingText"></p>
         </section>
     </main>
+
+    <dialog class="pack-dialog" id="publishDialog">
+        <h3 id="pdTitle">Publish report pack</h3>
+        <p class="muted small" id="pdIntro">The figures are frozen now and the owners see the pack in Insights.</p>
+        <label class="inline" style="margin:8px 0"><input type="checkbox" id="pdNotify" checked> E-mail the owners a link</label>
+        <div class="recipients" id="pdRecipients"></div>
+        <p class="muted small">The e-mail contains only a link — no figures.</p>
+        <div class="status error" id="pdError" hidden></div>
+        <div class="actions">
+            <button class="btn btn-sm" id="pdCancel">Cancel</button>
+            <button class="btn btn-sm btn-primary" id="pdConfirm">Publish</button>
+        </div>
+    </dialog>
+
+    <dialog class="pack-dialog" id="withdrawDialog">
+        <h3>Withdraw report pack</h3>
+        <p class="muted small">The owners keep seeing the pack, marked as withdrawn with your reason. It cannot be undone — publish a new pack with the corrections.</p>
+        <textarea id="wdReason" maxlength="2000" placeholder="Reason (the owner sees this)"></textarea>
+        <div class="status error" id="wdError" hidden></div>
+        <div class="actions">
+            <button class="btn btn-sm" id="wdCancel">Cancel</button>
+            <button class="btn btn-sm btn-danger" id="wdConfirm">Withdraw</button>
+        </div>
+    </dialog>
 
     <script src="/insights/js/insights.js"></script>
 </body>

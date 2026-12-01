@@ -17,6 +17,7 @@ const { supabase } = require('../../config/database');
 const { authenticateToken, invalidateUserSessions, JWT_SECRET } = require('../../middleware/auth');
 const { auditFromReq } = require('../../middleware/audit');
 const { getRolePermissions, canManageRole, hasPermission } = require('../../config/permissions');
+const { isAppAllowedForRole } = require('../services/restrictedRoles');
 const { logPosEvent, POS_EVENTS } = require('../../modules/pos/services/posAuditLogger');
 const { PIN_ELIGIBLE_ROLES: PIN_ELIGIBLE_ROLES_SET } = require('../../modules/pos/routes/pin');
 const tfa = require('../../services/twoFactorAuth');
@@ -1315,6 +1316,12 @@ router.post('/sso-launch', authenticateToken, async (req, res) => {
     // most important of the three call sites for this to run before deciding
     // access. See expireTrialIfNeeded() near the top of this file.
     company = await expireTrialIfNeeded(company);
+
+    // Read-only roles (owner_viewer) may only launch their allowed apps (Insights).
+    // The role here is the user's role IN THE TARGET COMPANY, resolved above.
+    if (!user.is_super_admin && !isAppAllowedForRole(role, targetApp)) {
+      return res.status(403).json({ error: 'Your login for this company is read-only and only has access to Insights.', code: 'READ_ONLY_ROLE' });
+    }
 
     // Per-user app access gate — mirrors module-check.js Tier 3.
     // If the user has explicit app grants for this (user, company) pair,

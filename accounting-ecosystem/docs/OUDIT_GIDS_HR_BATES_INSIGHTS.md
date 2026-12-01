@@ -13,7 +13,8 @@
 | HR Fase 1 | Live | `45cca7c` | 192 (gelaai) |
 | Bates Fase 1 | Live | `45cca7c` | 193 (gelaai) |
 | Insights: People, Fleet, Group | Live | `45cca7c` | geen |
-| Bates Fase 2 (Leo-waardevermindering + afskrywing, herinnerings, Paytime-motor, Stockton-onderdele) | **Gebou, nog nie gecommit nie** | — | 194 + 195 (gelaai 2026-12-01) |
+| Bates Fase 2 (Leo-waardevermindering + afskrywing, herinnerings, Paytime-motor, Stockton-onderdele) | Live | `52beb3d` | 194 + 195 (gelaai 2026-12-01) |
+| Insights Fase 2 (verslagpakke, kommentaar, PDF, e-pos; lees-alleen eienaar-rol `owner_viewer`) | **Gebou + getoets, nog nie gecommit nie** | — | 196 (**gelaai 2026-12-01**, idempotent herloop) |
 
 Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metrics.md` (repo-wortel).
 
@@ -53,6 +54,17 @@ Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metr
 - `modules/insights/services/peopleFleetSections.js`: People (Paytime-loon) en Fleet
 - `modules/insights/services/groupService.js`: `/api/insights/group`
 - `modules/insights/services/overviewService.js`: `buildOverview` voeg people en fleet by, met foutisolasie per afdeling
+- **Fase 2 (verslagpakke):**
+  - migrasie `196_insights_report_packs.sql`: `insights_report_packs`, `insights_pack_comments`, `insights_pack_notifications` + DB-snellers wat gepubliseerde pakke vries en kommentaar onveranderlik maak
+  - `modules/insights/packRoutes.js`: `/api/insights/packs…`
+  - `modules/insights/services/packService.js` (konsep → publiseer met gevriesde syfers → onttrek; kommentaar; e-pos), `packPdf.js` (PDF uit die snapshot), `packAccess.js` (wie mag lees/bou/kommentaar lewer)
+  - frontend: `frontend-insights/` "Report packs"-oortjie (lys, konsep-redigeerder, voorskou, publiseer-dialoog, onttrek, PDF, kommentaar)
+- **Lees-alleen eienaar (`owner_viewer`):**
+  - `config/permissions.js`: rol `owner_viewer` (vlak 10, in geen rolgroep nie), `INSIGHTS_PACKS`-toestemmings, `canManageRole`-reël (net rolle wat finansies mag sien, mag die rol toeken)
+  - `shared/services/restrictedRoles.js`: die **harde gewitlys** van API's vir die rol (standaard WEIER)
+  - `middleware/auth.js` `authenticateToken`: roep die gewitlys **voor** enige roete of DB-kontrole
+  - `shared/routes/auth.js` `sso-launch`: `owner_viewer` kan net Insights oopmaak
+  - `frontend-ecosystem/dashboard.html`: net die Insights-teël vir `owner_viewer`; rol in die keuselys
 
 ### Gedeelde kode (moenie dupliseer nie)
 - `shared/utils/expiry.js` (datums, urgency, `addMonths`, `todaySA`)
@@ -78,7 +90,15 @@ Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metr
 | 2026-12-01 | **Reguitlyn**, met SARS-slytasie-tydperke as wysigbare voorstelle; verminderende saldo is per bate kiesbaar. |
 | 2026-12-01 | Ook gebou: herinnerings-e-posse, die Paytime-maatskappymotor (net lees) en Stockton-onderdele. |
 
+| 2026-12-01 | Insights Fase 2 = verslagpakke. **Nuwe lees-alleen rol** vir eienaars (`owner_viewer`). **Net die rekenmeester/praktyk** bou en publiseer pakke; eienaars lees en lewer kommentaar. Ook: e-pos aan eienaars by publiseer, PDF-aflaai, kommentaar/vrae. |
+
 Keuses wat Claude self gemaak het (bevestig by 'n oudit):
+- Verslagpakke: by publiseer word die syfers **gevries** (snapshot); 'n gepubliseerde pak kan net **onttrek** word (met rede), nooit verander of uitgevee nie. Regstelling = onttrek + nuwe pak.
+- Die publiseer-e-pos bevat **geen syfers nie**, net 'n skakel; een e-pos per eienaar (hulle sien nie mekaar se adresse nie); ontvangers moet direkte `owner_viewer`/`business_owner`-lede van die maatskappy met 'n e-posadres wees.
+- 'n Kliënt se eie `business_owner` (direk) lees pakke maar bou dit nie. 'n Praktyk-eienaar wat 'n kliënt **deur die praktyk** oopmaak (ook rol `business_owner`), mag bou.
+- `owner_viewer` sien dieselfde Insights-afdelings as 'n besigheidseienaar (finansies, verkope, loontotale, HR, vloot), **behalwe dissiplinêre rekords**.
+- `owner_viewer` mag die eie profiel en wagwoord verander (`PUT /api/users/me`) en 2FA instel.
+- Kommentaar is een vlak diep (antwoord op 'n antwoord bly in dieselfde draad) en kan nie verander of uitgevee word nie.
 - Herinnerings-e-posse is **opt-in per maatskappy**, sodat kliënte nie onverwags e-posse kry nie.
 - Groep-aansig: net die gebruiker se **eie** lidmaatskappe (nooit 'n praktyk se kliënte nie), en gewone somme sonder intermaatskappy-eliminasie.
 - Waardevermindering: 'n volle maand in die beginmaand, en geen waardevermindering in die maand van afskrywing nie.
@@ -200,6 +220,31 @@ WHERE (SELECT count(*) FROM stock_valuation_movements v WHERE v.source_type='ass
 | Die groep sluit net die gebruiker se eie lidmaatskappe in; dieselfde 4 hekke as `requireModule('insights')`; elke syfer per maatskappy-rol. | E2E `insights_e2e` |
 | As die people- of fleet-afdeling faal, bly finansies en verkope werk. | `overviewService.buildOverview` (`safe()`) |
 
+### 4.6b Insights-verslagpakke en die lees-alleen eienaar
+| Reël | Toets |
+|---|---|
+| `owner_viewer` bereik **net** die gewitlyste API's; alles anders gee 403 `READ_ONLY_ROLE`, nog voor die roete loop. | `tests/insights-packs.test.js` + E2E `insights_packs_e2e` (`/api/payroll/…` → 403) |
+| `owner_viewer` kan net Insights via SSO oopmaak. | E2E (sso-launch payroll → 403, insights → 200) |
+| `owner_viewer` is in geen ander toestemming nie. | Unit-toets loop deur die hele `PERMISSIONS`-kaart |
+| Net `business_owner`/`practice_manager`/`administrator`/`accountant`/super admin mag `owner_viewer` toeken (anders kan bv. 'n winkelbestuurder so finansies lees). | Unit-toets `canManageRole` |
+| Gepubliseerde pak = bevrore: geen wysiging of skrapping nie, net onttrek; onttrek is finaal. | DB-sneller `insights_report_packs_guard` (E2E toets dit verby die API) |
+| Kommentaar kan nie verander of uitgevee word nie. | DB-sneller `insights_pack_comments_guard` |
+| Gevriesde syfers = die regstreekse paneelbord vir dieselfde tydperk op die oomblik van publiseer. | E2E vergelyk die finansies-KPI's |
+| Konsepte is net vir bouers sigbaar. | E2E (eienaar kry 404 op 'n konsep) |
+
+```sql
+-- Gepubliseerde/onttrekte pakke sonder snapshot (moet 0 wees)
+SELECT id, company_id FROM insights_report_packs WHERE status <> 'draft' AND snapshot IS NULL;
+-- Kommentaar op 'n pak van 'n ander maatskappy (moet 0 wees)
+SELECT c.id FROM insights_pack_comments c JOIN insights_report_packs p ON p.id = c.pack_id WHERE p.company_id <> c.company_id;
+-- Kommentaar op konsepte (moet 0 wees)
+SELECT c.id FROM insights_pack_comments c JOIN insights_report_packs p ON p.id = c.pack_id WHERE p.status = 'draft';
+-- Antwoorde wat na 'n ander pak wys (moet 0 wees)
+SELECT c.id FROM insights_pack_comments c JOIN insights_pack_comments p ON p.id = c.parent_id WHERE p.pack_id <> c.pack_id;
+-- owner_viewer-lidmaatskappe met app-beperkings anders as Insights (inligting; die bediener dwing in elk geval af)
+SELECT user_id, company_id, apps_access FROM user_company_access WHERE role = 'owner_viewer' AND apps_access IS NOT NULL AND NOT (apps_access <@ ARRAY['insights']::text[]);
+```
+
 ### 4.7 Herinnerings-e-posse
 | Reël | Toets |
 |---|---|
@@ -222,6 +267,7 @@ Unit-toetse (`backend/tests/`):
 - `assets-phase1.test.js`
 - `assets-phase2.test.js`
 - `insights-people-fleet-group.test.js`
+- `insights-packs.test.js` (gewitlys, rol-opstelling, pak-validering, e-pos sonder syfers, PDF)
 
 Volle suite: `npm test` (1753 het geslaag op 2026-12-01). Lint: `npm run lint` (0 foute).
 
@@ -234,6 +280,7 @@ E2E-skripte (`backend/scripts/e2e/`). Loop dit vanuit `accounting-ecosystem/back
 | `node scripts/e2e/assets_p2_e2e.js` | ja, net in 51: **pos en keer regte Leo-joernale om**, trek en besorg Stockton-voorraad terug, en sit tydelik 'n Paytime-motor-ry in (word verwyder) | 35/35 |
 | `node scripts/e2e/insights_e2e.js` | nee (net lees; groep oor gebruiker 1 se maatskappye) | 18/18 |
 | `node scripts/e2e/payroll_parity.js` | nee (net lees) | presies |
+| `node scripts/e2e/insights_packs_e2e.js` | ja, net in 51: skep 'n toets-`owner_viewer` (fiktiewe e-pos; word aan die einde gedeaktiveer), publiseer en onttrek 'n toetspak (bly, want gepubliseerde pakke is onuitveebaar), stuur **geen** regte e-pos nie (stub) | **47/47 op 2026-12-01** (toetsgebruiker 47 gedeaktiveer; 3 onttrekte toetspakke bly in 51 — 2 van herlope terwyl die script self reggemaak is) |
 
 Let wel:
 - Plaaslik wys `DATABASE_URL` na 'n ander databasis. Die skripte wat Leo se pg-pool nodig het, stel `ACCOUNTING_DATABASE_URL = SUPABASE_DB_URL` in hul eie proses. Render word nie geraak nie.
@@ -275,6 +322,10 @@ Toetsdata wat in 51 gelos is: bates 1–12 (sommige verkoop of ontkoppel), toets
    - gedeelde payroll-helper (P1);
    - intermaatskappy-eliminasie (G1);
    - "Commander"-naam later, volgens die bestaande plan.
+   - Pakke: kennisgewing aan die rekenmeester as 'n eienaar 'n vraag vra (nou net sigbaar in die pak se kommentaartelling);
+   - pakke: "syfers het sedert publiseer verander"-waarskuwing (vergelyk snapshot met regstreeks);
+   - pakke: Excel-uitvoer (nie gevra in Fase 2 nie);
+   - Insights Fase 3 volgens die konsep: begrotings en KPI's.
 8. Die hotel-onderhoudsprogram bly apart; niks om te doen tensy Ruan dit vra nie.
 
 ---
@@ -288,3 +339,5 @@ Toetsdata wat in 51 gelos is: bates 1–12 (sommige verkoop of ontkoppel), toets
 | 2026-12-01 | Bevinding L1 (Leo-joernaallyne) gedokumenteer; nie verander nie | Claude |
 | 2026-12-01 | L1 reggemaak in `journalService.getJournalWithLines` (geen DB-wysiging); Fase 2 + gids gecommit | Claude |
 | 2026-12-01 | Desktop-app / offline-TODO van Ruan bygevoeg | Claude |
+| 2026-12-01 | Insights Fase 2 gebou (verslagpakke, kommentaar, PDF, e-pos, `owner_viewer`-rol met harde gewitlys). Unit-toetse 17/17, volle suite 1770, lint 0 foute. Migrasie 196 en E2E wag op Ruan. | Claude |
+| 2026-12-01 | Ruan het ja gesê: migrasie 196 gelaai (+ herloop: idempotent; 3 tabelle, RLS aan, 2 snellers). E2E 47/47 in 51. Drie scriptfoute reggemaak: `sso-launch` gee `appToken` (nie `token`), JSONB hou nie sleutelvolgorde nie (vergelyk gesorteer), herloop heraktiveer die toetsgebruiker. 4.6b SQL-kontroles: alles 0. | Claude |

@@ -1,0 +1,228 @@
+/**
+ * Insights report pack → PDF (Phase 2, 2026-12-01)
+ *
+ * Renders ONLY the frozen snapshot + the accountant's text of a published (or
+ * withdrawn) pack — never live figures — so the PDF always matches what the
+ * owner sees on screen. Standard Helvetica (WinAnsi): no ▲/▼ glyphs, use +/−.
+ */
+
+const PDFDocument = require('pdfkit');
+
+const ACCENT = '#4f46e5';
+const TEXT = '#111827';
+const MUTED = '#6b7280';
+const LINE = '#e5e7eb';
+const RED = '#b91c1c';
+
+const SECTION_TITLES = {
+  finance: 'Financial performance (Ledger Leo)',
+  sales: 'Till sales (Checkout Charlie)',
+  people: 'People & payroll (Paytime + HR)',
+  fleet: 'Fleet & equipment (Assets)',
+};
+
+function money(v) {
+  if (v == null || isNaN(v)) return '—';
+  const n = Math.round(Number(v));
+  const s = Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return (n < 0 ? '-R ' : 'R ') + s;
+}
+function num(v) { return v == null ? '—' : Number(v).toLocaleString('en-ZA'); }
+function pct(v) { return v == null ? '—' : (v > 0 ? '+' : v < 0 ? '-' : '') + Math.abs(v).toFixed(1) + '%'; }
+function pts(v) { return v == null ? '—' : (v > 0 ? '+' : v < 0 ? '-' : '') + Math.abs(v).toFixed(1) + ' pts'; }
+function niceDate(s) {
+  if (!s) return '';
+  const d = new Date(String(s).length <= 10 ? s + 'T00:00:00' : s);
+  return d.toLocaleDateString('en-ZA', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+function monthLabel(key) {
+  const [y, m] = String(key).split('-');
+  return new Date(+y, +m - 1, 1).toLocaleDateString('en-ZA', { month: 'short', year: 'numeric' });
+}
+
+function renderPackPdf({ pack, companyName }) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true, info: { Title: pack.title, Author: 'Lorenco Ecosystem — Insights' } });
+    const chunks = [];
+    doc.on('data', c => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const L = doc.page.margins.left;
+    const W = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const bottom = () => doc.page.height - doc.page.margins.bottom - 20;
+    const ensure = h => { if (doc.y + h > bottom()) doc.addPage(); };
+
+    const snap = pack.snapshot || {};
+    const notes = pack.section_notes || {};
+
+    // ── Header ──
+    doc.font('Helvetica-Bold').fontSize(9).fillColor(MUTED).text(String(companyName || '').toUpperCase(), L, doc.y, { width: W });
+    doc.moveDown(0.3);
+    doc.font('Helvetica-Bold').fontSize(20).fillColor(TEXT).text(pack.title, { width: W });
+    doc.moveDown(0.2);
+    doc.font('Helvetica').fontSize(10).fillColor(MUTED)
+      .text(`Period: ${niceDate(pack.period_from)} – ${niceDate(pack.period_to)}` +
+        (snap.comparison ? `   ·   compared with ${niceDate(snap.comparison.from)} – ${niceDate(snap.comparison.to)}` : ''), { width: W });
+    doc.text(`Published by ${pack.published_by_name || '—'} on ${niceDate(pack.published_at)}. Figures as at publishing.`, { width: W });
+    doc.moveDown(0.6);
+
+    if (pack.status === 'withdrawn') {
+      const y = doc.y;
+      doc.rect(L, y, W, 38).fill('#fef2f2');
+      doc.font('Helvetica-Bold').fontSize(10).fillColor(RED).text(`WITHDRAWN on ${niceDate(pack.withdrawn_at)}`, L + 10, y + 7, { width: W - 20 });
+      doc.font('Helvetica').fontSize(9).fillColor(RED).text(`Reason: ${pack.withdraw_reason || ''}`, L + 10, y + 21, { width: W - 20, height: 14, ellipsis: true });
+      doc.y = y + 48;
+    }
+
+    doc.moveTo(L, doc.y).lineTo(L + W, doc.y).strokeColor(LINE).stroke();
+    doc.moveDown(0.8);
+
+    const heading = t => {
+      ensure(60);
+      doc.font('Helvetica-Bold').fontSize(13).fillColor(ACCENT).text(t, L, doc.y, { width: W });
+      doc.moveDown(0.4);
+    };
+    const paragraph = t => {
+      if (!t) return;
+      doc.font('Helvetica').fontSize(10).fillColor(TEXT).text(t, L, doc.y, { width: W, lineGap: 2 });
+      doc.moveDown(0.6);
+    };
+    // rows: [label, value, change]
+    const table = (rows, headers) => {
+      const cols = headers.length;
+      const widths = cols === 3 ? [W * 0.5, W * 0.25, W * 0.25] : Array(cols).fill(W / cols);
+      const rowH = 18;
+      const drawRow = (cells, bold, fill) => {
+        ensure(rowH);
+        const y = doc.y;
+        if (fill) doc.rect(L, y, W, rowH).fill(fill);
+        let x = L;
+        cells.forEach((c, i) => {
+          doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).fillColor(bold ? MUTED : TEXT)
+            .text(String(c == null ? '' : c), x + 4, y + 5, { width: widths[i] - 8, align: i === 0 ? 'left' : 'right', lineBreak: false, ellipsis: true });
+          x += widths[i];
+        });
+        doc.y = y + rowH;
+        doc.moveTo(L, doc.y).lineTo(L + W, doc.y).strokeColor(LINE).stroke();
+      };
+      drawRow(headers, true, '#f9fafb');
+      rows.forEach(r => drawRow(r, false));
+      doc.moveDown(0.8);
+    };
+    const subheading = t => {
+      ensure(40);
+      doc.font('Helvetica-Bold').fontSize(10).fillColor(TEXT).text(t, L, doc.y, { width: W });
+      doc.moveDown(0.3);
+    };
+
+    if (pack.summary) {
+      heading('Summary');
+      paragraph(pack.summary);
+    }
+
+    // ── Finance ──
+    const f = snap.finance;
+    if (f && f.available) {
+      heading(SECTION_TITLES.finance);
+      paragraph(notes.finance);
+      const k = f.kpis;
+      table([
+        ['Revenue (excl. VAT)', money(k.revenue.value), pct(k.revenue.changePct)],
+        ['Gross profit', money(k.grossProfit.value), pct(k.grossProfit.changePct)],
+        ['Gross margin', k.grossMarginPct.value == null ? '—' : k.grossMarginPct.value.toFixed(1) + '%', pts(k.grossMarginPct.changePts)],
+        ['Net profit', money(k.netProfit.value), pct(k.netProfit.changePct)],
+        ['Cash in bank (period end)', money(k.cash.value), pct(k.cash.changePct)],
+        ['Debtors — owed to you', money(k.debtors.value), pct(k.debtors.changePct)],
+        ['Creditors — you owe', money(k.creditors.value), pct(k.creditors.changePct)],
+      ], ['Measure', 'Value', 'Change']);
+      const ds = (f.trend && f.trend.datasets) || [];
+      const find = label => (ds.find(d => d.label === label) || { data: [] }).data;
+      const rev = find('Revenue'), np = find('Net Profit');
+      if (f.trend && f.trend.months && f.trend.months.length) {
+        subheading('Last 12 months');
+        table(f.trend.months.map((m, i) => [monthLabel(m), money(rev[i]), money(np[i])]), ['Month', 'Revenue', 'Net profit']);
+      }
+    }
+
+    // ── Sales ──
+    const s = snap.sales;
+    if (s && s.available) {
+      heading(SECTION_TITLES.sales);
+      paragraph(notes.sales);
+      const k = s.kpis;
+      table([
+        ['Till sales (incl. VAT)', money(k.sales.value), pct(k.sales.changePct)],
+        ['Orders', num(k.orders.value), pct(k.orders.changePct)],
+        ['Average order value', money(k.avgOrderValue.value), pct(k.avgOrderValue.changePct)],
+        ['Returns / refunds', money(s.returns && s.returns.amount), `${num(s.returns && s.returns.count)} refunds`],
+      ], ['Measure', 'Value', 'Change']);
+      if (s.topProducts && s.topProducts.length) {
+        subheading('Top products');
+        table(s.topProducts.slice(0, 10).map(p => [p.productName, num(p.quantity), money(p.revenue)]), ['Product', 'Qty', 'Sales']);
+      }
+      if (s.byStore && s.byStore.length) {
+        subheading('Sales by store / till');
+        table(s.byStore.slice(0, 15).map(x => [x.label, '', money(x.amount)]), ['Store / till', '', 'Sales']);
+      }
+    }
+
+    // ── People ──
+    const p = snap.people;
+    if (p && p.available) {
+      heading(SECTION_TITLES.people);
+      paragraph(notes.people);
+      const rows = [['Employees (active)', num(p.headcount), `${num(p.starters && p.starters.value)} joined · ${num(p.leavers && p.leavers.value)} left`]];
+      if (p.payroll) {
+        const py = p.payroll;
+        rows.push(['Payroll cost to company', money(py.costToCompany.value), pct(py.costToCompany.changePct)]);
+        rows.push(['Gross pay', money(py.gross.value), pct(py.gross.changePct)]);
+        rows.push(['Net pay', money(py.net.value), pct(py.net.changePct)]);
+        rows.push(['PAYE', money(py.paye.value), pct(py.paye.changePct)]);
+      }
+      if (p.hr) rows.push(['HR items expired', num(p.hr.counts.expired), `${num(p.hr.counts.due)} due within 14 days`]);
+      table(rows, ['Measure', 'Value', 'Change']);
+      if (p.payroll) {
+        doc.font('Helvetica').fontSize(8).fillColor(MUTED)
+          .text(`Payroll figures are from finalized Paytime payroll only (${p.payroll.finalizedMonths} of ${p.payroll.months.length} month(s) finalized).`, L, doc.y, { width: W });
+        doc.moveDown(0.8);
+      }
+    }
+
+    // ── Fleet ──
+    const fl = snap.fleet;
+    if (fl && fl.available) {
+      heading(SECTION_TITLES.fleet);
+      paragraph(notes.fleet);
+      const b = fl.breakdown || {};
+      table([
+        ['Running costs', money(fl.runningCosts.value), pct(fl.runningCosts.changePct)],
+        ['  Fuel', money(b.fuel), ''],
+        ['  Services & repairs', money(b.service), ''],
+        ['  Renewals', money(b.renewal), ''],
+        ['Assets in use', num(fl.counts.live), `${num(fl.counts.vehicles)} vehicles`],
+        ['Expired / overdue', num(fl.counts.expired), `${num(fl.counts.due)} due within 14 days`],
+      ], ['Measure', 'Value', 'Change']);
+      if (fl.items && fl.items.length) {
+        subheading('Needs attention');
+        table(fl.items.slice(0, 10).map(i => [`${i.assetName || ''} — ${String(i.title || '').replace(/_/g, ' ')}`, i.urgency, i.date ? niceDate(i.date) : '']), ['Item', 'Status', 'Date']);
+      }
+    }
+
+    // ── Footer on every page ──
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i++) {
+      doc.switchToPage(i);
+      const savedBottom = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0; // writing in the margin must not start a new page
+      const y = doc.page.height - savedBottom + 10;
+      doc.font('Helvetica').fontSize(7.5).fillColor(MUTED)
+        .text(`${companyName} · ${pack.title} · Lorenco Ecosystem Insights — figures frozen when published`, L, y, { width: W - 60, lineBreak: false })
+        .text(`Page ${i - range.start + 1} of ${range.count}`, L + W - 60, y, { width: 60, align: 'right', lineBreak: false });
+      doc.page.margins.bottom = savedBottom;
+    }
+    doc.end();
+  });
+}
+
+module.exports = { renderPackPdf, _internal: { money, pct, pts } };

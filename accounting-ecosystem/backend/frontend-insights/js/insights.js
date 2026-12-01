@@ -4,7 +4,8 @@
  * Browser storage: ONLY the auth token is read ('insights_token', written by
  * the Eco dashboard's SSO launch). Every figure comes from /api/insights and
  * nothing is stored in the browser (CLAUDE.md Part D). The chosen period and
- * slicers live in memory only.
+ * slicers live in memory only. Report packs, their text and comments live in
+ * SQL via /api/insights/packs — drafts are saved to the server, never locally.
  * ========================================================================== */
 (function () {
     'use strict';
@@ -54,10 +55,18 @@
     }
 
     // ── API ──────────────────────────────────────────────────────────────────
-    function api(path) {
+    // opts: { method, body (object → JSON), blob: true for file downloads }
+    function api(path, opts) {
+        opts = opts || {};
         var token = getToken();
         if (!token) return Promise.reject({ status: 401 });
-        return fetch(path, { headers: { 'Authorization': 'Bearer ' + token } }).then(function (res) {
+        var init = { method: opts.method || 'GET', headers: { 'Authorization': 'Bearer ' + token } };
+        if (opts.body !== undefined) {
+            init.headers['Content-Type'] = 'application/json';
+            init.body = JSON.stringify(opts.body);
+        }
+        return fetch(path, init).then(function (res) {
+            if (opts.blob && res.ok) return res.blob();
             return res.json().catch(function () { return {}; }).then(function (body) {
                 if (!res.ok) return Promise.reject({ status: res.status, body: body });
                 return body;
@@ -354,7 +363,19 @@
         state.view = view;
         $('viewCompany').classList.toggle('active', view === 'company');
         $('viewGroup').classList.toggle('active', view === 'group');
-        load();
+        $('viewPacks').classList.toggle('active', view === 'packs');
+        var packs = view === 'packs';
+        document.body.classList.toggle('pack-mode', packs);
+        $('presetLabel').hidden = packs;
+        if (packs) $('customRange').hidden = true; else $('customRange').hidden = $('preset').value !== 'custom';
+        $('packsSection').hidden = !packs;
+        if (!packs) {
+            $('packCommentsSection').hidden = true;
+            Array.prototype.forEach.call(document.querySelectorAll('.pack-note'), function (el) { el.hidden = true; });
+            load();
+        } else {
+            showPackList();
+        }
     }
 
     // ── Charts ───────────────────────────────────────────────────────────────
@@ -396,8 +417,49 @@
         charts[id] = new Chart($(id), { type: cfg.type || 'bar', data: cfg.data, options: merged });
     }
 
+    /**
+     * Renders an overview (live, or a pack's frozen snapshot) into the four sections.
+     * notes: { finance, sales, people, fleet } accountant notes, or null on the live dashboard.
+     */
+    function renderOverview(data, notes) {
+        var note = $('periodNote');
+        note.hidden = false;
+        note.textContent = niceDate(data.period.from) + ' – ' + niceDate(data.period.to) +
+            '  ·  compared with ' + niceDate(data.comparison.from) + ' – ' + niceDate(data.comparison.to);
+
+        var label = data.comparison.label;
+        var none = { available: false };
+        var fin = data.finance || none, sal = data.sales || none, people = data.people || none, fleet = data.fleet || none;
+        $('financeSection').hidden = !fin.available;
+        $('salesSection').hidden = !sal.available;
+        $('peopleSection').hidden = !people.available;
+        $('fleetSection').hidden = !fleet.available;
+        if (fin.available) renderFinance(fin, label);
+        if (sal.available) renderSales(sal, label);
+        if (people.available) renderPeople(people, label);
+        if (fleet.available) renderFleet(fleet, label);
+
+        Array.prototype.forEach.call(document.querySelectorAll('.pack-note'), function (el) {
+            var t = notes && notes[el.getAttribute('data-note')];
+            el.textContent = t || '';
+            el.hidden = !t;
+        });
+
+        var nothing = !fin.available && !sal.available && !people.available && !fleet.available;
+        $('nothing').hidden = !nothing;
+        if (nothing) {
+            var perm = fin.reason === 'no_permission' && sal.reason === 'no_permission' && people.reason !== 'no_data' && fleet.reason !== 'no_data';
+            $('nothingText').textContent = notes
+                ? 'None of the chosen sections has figures for this period.'
+                : perm
+                ? 'Your role does not include access to financial or sales reports for this company.'
+                : 'This company has no posted accounting entries, till sales, payroll or assets yet. Once Ledger Leo, Checkout Charlie, Paytime or Assets is in use, the dashboard fills itself.';
+        }
+    }
+
     // ── Load ─────────────────────────────────────────────────────────────────
     function load() {
+        if (state.view === 'packs') return; // packs load themselves (see Report packs below)
         var q = new URLSearchParams({ from: state.from, to: state.to });
         Object.keys(state.filters).forEach(function (k) { if (state.filters[k]) q.set(k, state.filters[k]); });
         var ticket = ++state.loading;
@@ -422,34 +484,315 @@
         api('/api/insights/overview?' + q.toString()).then(function (data) {
             if (ticket !== state.loading) return; // a newer request superseded this one
             showStatus('');
-            var note = $('periodNote');
-            note.hidden = false;
-            note.textContent = niceDate(data.period.from) + ' – ' + niceDate(data.period.to) +
-                '  ·  compared with ' + niceDate(data.comparison.from) + ' – ' + niceDate(data.comparison.to);
-
-            var label = data.comparison.label;
-            $('financeSection').hidden = !data.finance.available;
-            $('salesSection').hidden = !data.sales.available;
-            if (data.finance.available) renderFinance(data.finance, label);
-            if (data.sales.available) renderSales(data.sales, label);
-            var people = data.people || { available: false }, fleet = data.fleet || { available: false };
-            $('peopleSection').hidden = !people.available;
-            $('fleetSection').hidden = !fleet.available;
-            if (people.available) renderPeople(people, label);
-            if (fleet.available) renderFleet(fleet, label);
-
-            var none = !data.finance.available && !data.sales.available && !people.available && !fleet.available;
-            $('nothing').hidden = !none;
-            if (none) {
-                var perm = data.finance.reason === 'no_permission' && data.sales.reason === 'no_permission' && people.reason !== 'no_data' && fleet.reason !== 'no_data';
-                $('nothingText').textContent = perm
-                    ? 'Your role does not include access to financial or sales reports for this company.'
-                    : 'This company has no posted accounting entries, till sales, payroll or assets yet. Once Ledger Leo, Checkout Charlie, Paytime or Assets is in use, the dashboard fills itself.';
-            }
+            renderOverview(data, null);
         }).catch(function (err) {
             if (ticket !== state.loading) return;
             handleError(err);
         });
+    }
+
+    // ── Report packs (Phase 2) ───────────────────────────────────────────────
+    // Built by the accountant, read + commented on by the owner. Every draft,
+    // figure snapshot and comment is on the server — nothing in the browser.
+    var perms = { viewPacks: false, commentPacks: false, managePacks: false, readOnly: false };
+    var pk = { current: null, editingId: null, replyTo: null, dialogMode: 'publish' };
+    var SECTION_KEYS = ['finance', 'sales', 'people', 'fleet'];
+    var SECTION_IDS = { finance: 'Finance', sales: 'Sales', people: 'People', fleet: 'Fleet' };
+    var SECTION_NAMES = { summary: 'Summary', finance: 'Financial performance', sales: 'Till sales', people: 'People & payroll', fleet: 'Fleet & equipment' };
+    var STATUS_LABEL = { draft: 'Draft', published: 'Published', withdrawn: 'Withdrawn' };
+
+    function hideOverviewSections() {
+        ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'groupSection', 'nothing', 'packCommentsSection'].forEach(function (id) { $(id).hidden = true; });
+        $('periodNote').hidden = true;
+    }
+    function packPanels(which) {
+        $('packList').hidden = which !== 'list';
+        $('packEditor').hidden = which !== 'editor';
+        $('packHeader').hidden = which !== 'detail';
+        $('packSummaryPanel').hidden = true;
+    }
+    function niceDateTime(s) {
+        return s ? new Date(s).toLocaleString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    }
+    function lastFullMonth() {
+        var now = new Date();
+        var from = new Date(now.getFullYear(), now.getMonth() - 1, 1), to = new Date(now.getFullYear(), now.getMonth(), 0);
+        return { from: ymd(from), to: ymd(to), label: from.toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' }) };
+    }
+    function errText(err, fallback) { return (err && err.body && err.body.error) || fallback; }
+
+    function showPackList() {
+        hideOverviewSections();
+        packPanels('list');
+        pk.current = null;
+        $('newPack').hidden = !perms.managePacks;
+        $('packListIntro').textContent = perms.managePacks
+            ? 'Build a pack for a month, add your commentary and publish it. The owners then see it here, can download it as a PDF and ask questions on it.'
+            : 'Monthly reports published by your accountant. Open one to read it, download it or ask a question.';
+        $('packRows').innerHTML = '<tr><td colspan="5" class="muted">Loading…</td></tr>';
+        showStatus('');
+        api('/api/insights/packs').then(function (r) {
+            if (state.view !== 'packs') return;
+            $('packRows').innerHTML = r.packs.length === 0
+                ? '<tr><td colspan="5" class="muted">' + (perms.managePacks ? 'No packs yet — click “New pack”.' : 'Your accountant has not published a report pack yet.') + '</td></tr>'
+                : r.packs.map(function (p) {
+                    return '<tr class="pack-list-row" data-id="' + p.id + '"><td>' + esc(p.title) + '</td><td class="muted">' + esc(niceDate(p.period_from)) + ' – ' + esc(niceDate(p.period_to)) +
+                        '</td><td><span class="pill ' + esc(p.status) + '">' + esc(STATUS_LABEL[p.status] || p.status) + '</span></td><td class="muted">' +
+                        esc(p.published_at ? niceDateTime(p.published_at) + (p.published_by_name ? ' · ' + p.published_by_name : '') : '—') +
+                        '</td><td class="num">' + count.format(p.comment_count || 0) + '</td></tr>';
+                }).join('');
+            Array.prototype.forEach.call($('packRows').querySelectorAll('tr[data-id]'), function (tr) {
+                tr.addEventListener('click', function () { openPack(+tr.getAttribute('data-id')); });
+            });
+        }).catch(function (err) { $('packRows').innerHTML = ''; showStatus(errText(err, 'Could not load the report packs.'), true); });
+    }
+
+    function openPack(id) {
+        showStatus('Loading…');
+        api('/api/insights/packs/' + id).then(function (r) {
+            if (state.view !== 'packs') return;
+            showStatus('');
+            if (r.pack.status === 'draft') openEditor(r.pack);
+            else renderPackDetail(r);
+        }).catch(function (err) { showStatus(errText(err, 'Could not open the report pack.'), true); });
+    }
+
+    // ── Editor (drafts) ──
+    function openEditor(pack) {
+        hideOverviewSections();
+        packPanels('editor');
+        pk.editingId = pack ? pack.id : null;
+        var d = lastFullMonth();
+        $('packEditorTitle').textContent = pack ? 'Draft: ' + pack.title : 'New report pack';
+        $('pkTitle').value = pack ? pack.title : 'Management report — ' + d.label;
+        $('pkFrom').value = pack ? pack.period_from : d.from;
+        $('pkTo').value = pack ? pack.period_to : d.to;
+        var secs = (pack && pack.sections) || { finance: true, sales: true, people: true, fleet: true };
+        var notes = (pack && pack.section_notes) || {};
+        SECTION_KEYS.forEach(function (k) {
+            $('pkSec' + SECTION_IDS[k]).checked = secs[k] !== false;
+            $('pkNote' + SECTION_IDS[k]).value = notes[k] || '';
+        });
+        $('pkSummary').value = (pack && pack.summary) || '';
+        $('pkDelete').hidden = !pack;
+    }
+    function editorBody() {
+        var sections = {}, notes = {};
+        SECTION_KEYS.forEach(function (k) {
+            sections[k] = $('pkSec' + SECTION_IDS[k]).checked;
+            var t = $('pkNote' + SECTION_IDS[k]).value.trim();
+            if (t) notes[k] = t;
+        });
+        return { title: $('pkTitle').value.trim(), periodFrom: $('pkFrom').value, periodTo: $('pkTo').value,
+            summary: $('pkSummary').value, sectionNotes: notes, sections: sections };
+    }
+    function saveDraft() {
+        var body = editorBody();
+        if (!body.title) return Promise.reject({ body: { error: 'Give the pack a title.' } });
+        if (!body.periodFrom || !body.periodTo) return Promise.reject({ body: { error: 'Choose the period.' } });
+        var req = pk.editingId
+            ? api('/api/insights/packs/' + pk.editingId, { method: 'PUT', body: body })
+            : api('/api/insights/packs', { method: 'POST', body: body });
+        return req.then(function (r) {
+            pk.editingId = r.pack.id;
+            $('pkDelete').hidden = false;
+            $('packEditorTitle').textContent = 'Draft: ' + r.pack.title;
+            return r.pack;
+        });
+    }
+    function previewDraft() {
+        var body = editorBody();
+        if (!body.periodFrom || !body.periodTo) { showStatus('Choose the period first.', true); return; }
+        showStatus('Loading the live figures…');
+        api('/api/insights/overview?' + new URLSearchParams({ from: body.periodFrom, to: body.periodTo }).toString()).then(function (data) {
+            showStatus('Preview with LIVE figures — they are frozen only when you publish.');
+            SECTION_KEYS.forEach(function (k) { if (!body.sections[k]) data[k] = { available: false, reason: 'excluded' }; });
+            renderOverview(data, body.sectionNotes);
+        }).catch(function (err) { showStatus(errText(err, 'Could not load the figures.'), true); });
+    }
+
+    // ── Publish / e-mail dialog ──
+    function openPublishDialog(mode) {
+        pk.dialogMode = mode;
+        $('pdTitle').textContent = mode === 'notify' ? 'E-mail the owners again' : 'Publish report pack';
+        $('pdIntro').textContent = mode === 'notify'
+            ? 'Sends the owners a link to this pack again.'
+            : 'The figures are frozen now and the owners see the pack in Insights. A published pack cannot be changed — only withdrawn.';
+        $('pdConfirm').textContent = mode === 'notify' ? 'Send' : 'Publish';
+        $('pdNotify').checked = true;
+        $('pdNotify').parentElement.hidden = mode === 'notify';
+        $('pdError').hidden = true;
+        $('pdRecipients').innerHTML = '<span class="muted small">Loading owners…</span>';
+        $('publishDialog').showModal();
+        api('/api/insights/packs/recipients').then(function (r) {
+            $('pdRecipients').innerHTML = r.recipients.length === 0
+                ? '<span class="muted small">No owner of this company has a login with an e-mail address. Add one in the Eco Hub (role “Owner (read-only)”) — you can still publish.</span>'
+                : r.recipients.map(function (u) {
+                    return '<label><input type="checkbox" value="' + u.userId + '"' + (u.role === 'owner_viewer' ? ' checked' : '') + '> ' + esc(u.name) +
+                        ' <span class="muted small">' + esc(u.email) + ' · ' + esc(u.role === 'owner_viewer' ? 'owner (read-only)' : 'business owner') + '</span></label>';
+                }).join('');
+            if (!r.recipients.length && mode === 'publish') $('pdNotify').checked = false;
+        }).catch(function (err) { $('pdRecipients').innerHTML = '<span class="status error">' + esc(errText(err, 'Could not load the owners.')) + '</span>'; });
+    }
+    function chosenRecipients() {
+        return Array.prototype.filter.call($('pdRecipients').querySelectorAll('input[type=checkbox]'), function (x) { return x.checked; })
+            .map(function (x) { return +x.value; });
+    }
+    function notificationText(n) {
+        if (!n) return '';
+        if (n.status === 'sent') return 'E-mail sent to ' + n.recipients + ' owner' + (n.recipients === 1 ? '' : 's') + '.';
+        if (n.status === 'not_configured') return 'Published, but no e-mail went out: the e-mail service is not set up on the server.';
+        return 'E-mail problem: ' + (n.error || 'not sent');
+    }
+    function confirmDialog() {
+        var notify = pk.dialogMode === 'notify' || $('pdNotify').checked;
+        var ids = notify ? chosenRecipients() : [];
+        if (notify && !ids.length) { $('pdError').textContent = 'Tick at least one owner, or untick “E-mail the owners”.'; $('pdError').hidden = false; return; }
+        $('pdConfirm').disabled = true;
+        var done = function () { $('pdConfirm').disabled = false; };
+        if (pk.dialogMode === 'notify') {
+            api('/api/insights/packs/' + pk.current.pack.id + '/notify', { method: 'POST', body: { recipientUserIds: ids } }).then(function (r) {
+                done(); $('publishDialog').close();
+                showStatus(notificationText(r.notification), r.notification.status !== 'sent');
+                openPack(pk.current.pack.id);
+            }).catch(function (err) { done(); $('pdError').textContent = errText(err, 'Could not send.'); $('pdError').hidden = false; });
+            return;
+        }
+        saveDraft().then(function (pack) {
+            return api('/api/insights/packs/' + pack.id + '/publish', { method: 'POST', body: { notify: notify, recipientUserIds: ids } });
+        }).then(function (r) {
+            done(); $('publishDialog').close();
+            renderPackDetail({ pack: r.pack, comments: [], notifications: [], permissions: { manage: true, comment: perms.commentPacks } });
+            showStatus('Published. ' + notificationText(r.notification), !!(r.notification && r.notification.status !== 'sent'));
+        }).catch(function (err) { done(); $('pdError').textContent = errText(err, 'Could not publish.'); $('pdError').hidden = false; });
+    }
+
+    // ── Published / withdrawn pack ──
+    function renderPackDetail(r) {
+        var p = r.pack;
+        pk.current = r;
+        pk.replyTo = null;
+        packPanels('detail');
+        $('phStatus').className = 'pill ' + p.status;
+        $('phStatus').textContent = STATUS_LABEL[p.status] || p.status;
+        $('phTitle').textContent = p.title;
+        $('phMeta').textContent = niceDate(p.period_from) + ' – ' + niceDate(p.period_to) + '  ·  published ' + niceDateTime(p.published_at) +
+            (p.published_by_name ? ' by ' + p.published_by_name : '') + '  ·  figures as at publishing';
+        $('phWithdrawn').hidden = p.status !== 'withdrawn';
+        $('phWithdrawn').textContent = p.status === 'withdrawn' ? 'Withdrawn on ' + niceDateTime(p.withdrawn_at) + '. Reason: ' + (p.withdraw_reason || '') : '';
+        var manage = !!(r.permissions && r.permissions.manage);
+        $('phNotify').hidden = !(manage && p.status === 'published');
+        $('phWithdraw').hidden = !(manage && p.status === 'published');
+        $('phNotifications').textContent = (r.notifications || []).map(function (n) {
+            return niceDateTime(n.created_at) + ': ' + (n.status === 'sent' ? 'e-mailed ' + n.recipients.length + ' owner(s)' : n.status === 'not_configured' ? 'e-mail service not set up' : 'e-mail failed — ' + (n.error || ''));
+        }).join('  ·  ');
+        $('packSummaryPanel').hidden = !p.summary;
+        $('packSummary').textContent = p.summary || '';
+        renderOverview(p.snapshot, p.section_notes || {});
+        renderComments(r.comments || [], !!(r.permissions && r.permissions.comment));
+    }
+
+    function renderComments(list, canComment) {
+        $('packCommentsSection').hidden = false;
+        var tops = list.filter(function (c) { return !c.parent_id; });
+        var replies = function (id) { return list.filter(function (c) { return c.parent_id === id; }); };
+        var one = function (c, isReply) {
+            return '<div class="comment' + (isReply ? ' reply' : '') + '"><div class="who"><strong>' + esc(c.user_name) + '</strong>' +
+                (c.user_role ? ' · ' + esc(c.user_role === 'owner_viewer' ? 'owner' : c.user_role.replace(/_/g, ' ')) : '') + ' · ' + esc(niceDateTime(c.created_at)) +
+                (c.section ? ' · about ' + esc(SECTION_NAMES[c.section] || c.section) : '') + '</div><div class="body">' + esc(c.body) + '</div>' +
+                (canComment && !isReply ? '<button class="btn btn-sm" data-reply="' + c.id + '" data-name="' + esc(c.user_name) + '">Reply</button>' : '') + '</div>';
+        };
+        $('commentList').innerHTML = tops.length === 0 ? '<p class="muted small">No questions or comments yet.</p>'
+            : tops.map(function (c) { return one(c, false) + replies(c.id).map(function (x) { return one(x, true); }).join(''); }).join('');
+        Array.prototype.forEach.call($('commentList').querySelectorAll('button[data-reply]'), function (b) {
+            b.addEventListener('click', function () {
+                pk.replyTo = +b.getAttribute('data-reply');
+                $('replyingTo').textContent = 'Replying to ' + b.getAttribute('data-name');
+                $('replyingTo').hidden = false;
+                $('commentCancelReply').hidden = false;
+                $('commentSection').hidden = true;
+                $('commentBody').focus();
+            });
+        });
+        $('commentForm').hidden = !canComment;
+        cancelReply();
+    }
+    function cancelReply() {
+        pk.replyTo = null;
+        $('replyingTo').hidden = true;
+        $('commentCancelReply').hidden = true;
+        $('commentSection').hidden = false;
+    }
+    function postComment() {
+        var text = $('commentBody').value.trim();
+        if (!text) { showStatus('Write a comment first.', true); return; }
+        $('commentPost').disabled = true;
+        api('/api/insights/packs/' + pk.current.pack.id + '/comments', { method: 'POST',
+            body: { body: text, parentId: pk.replyTo, section: pk.replyTo ? null : ($('commentSection').value || null) } })
+            .then(function () {
+                $('commentPost').disabled = false;
+                $('commentBody').value = '';
+                $('commentSection').value = '';
+                showStatus('');
+                return api('/api/insights/packs/' + pk.current.pack.id);
+            }).then(function (r) { if (r) renderComments(r.comments, r.permissions.comment); })
+            .catch(function (err) { $('commentPost').disabled = false; showStatus(errText(err, 'Could not save the comment.'), true); });
+    }
+
+    function downloadPdf() {
+        var p = pk.current && pk.current.pack;
+        if (!p) return;
+        $('phPdf').disabled = true;
+        api('/api/insights/packs/' + p.id + '/pdf', { blob: true }).then(function (blob) {
+            $('phPdf').disabled = false;
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = (p.title || 'report_pack').replace(/[^a-z0-9 _-]+/gi, '').trim().replace(/\s+/g, '_') + '.pdf';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+        }).catch(function (err) { $('phPdf').disabled = false; showStatus(errText(err, 'Could not create the PDF.'), true); });
+    }
+
+    function wirePacks() {
+        $('viewPacks').addEventListener('click', function () { setView('packs'); });
+        $('newPack').addEventListener('click', function () { showStatus(''); openEditor(null); });
+        $('editorBack').addEventListener('click', showPackList);
+        $('headerBack').addEventListener('click', showPackList);
+        $('pkSave').addEventListener('click', function () {
+            saveDraft().then(function () { showStatus('Draft saved.'); })
+                .catch(function (err) { showStatus(errText(err, 'Could not save the draft.'), true); });
+        });
+        $('pkPreview').addEventListener('click', previewDraft);
+        $('pkPublish').addEventListener('click', function () {
+            var b = editorBody();
+            if (!b.title || !b.periodFrom || !b.periodTo) { showStatus('Fill in the title and period first.', true); return; }
+            openPublishDialog('publish');
+        });
+        $('pkDelete').addEventListener('click', function () {
+            if (!pk.editingId || !window.confirm('Delete this draft? This cannot be undone.')) return;
+            api('/api/insights/packs/' + pk.editingId, { method: 'DELETE' }).then(function () { showStatus('Draft deleted.'); showPackList(); })
+                .catch(function (err) { showStatus(errText(err, 'Could not delete the draft.'), true); });
+        });
+        $('pdCancel').addEventListener('click', function () { $('publishDialog').close(); });
+        $('pdConfirm').addEventListener('click', confirmDialog);
+        $('phNotify').addEventListener('click', function () { openPublishDialog('notify'); });
+        $('phPdf').addEventListener('click', downloadPdf);
+        $('phWithdraw').addEventListener('click', function () { $('wdReason').value = ''; $('wdError').hidden = true; $('withdrawDialog').showModal(); });
+        $('wdCancel').addEventListener('click', function () { $('withdrawDialog').close(); });
+        $('wdConfirm').addEventListener('click', function () {
+            var reason = $('wdReason').value.trim();
+            if (!reason) { $('wdError').textContent = 'Give a reason — the owner sees it.'; $('wdError').hidden = false; return; }
+            api('/api/insights/packs/' + pk.current.pack.id + '/withdraw', { method: 'POST', body: { reason: reason } }).then(function () {
+                $('withdrawDialog').close();
+                showStatus('Pack withdrawn.');
+                openPack(pk.current.pack.id);
+            }).catch(function (err) { $('wdError').textContent = errText(err, 'Could not withdraw.'); $('wdError').hidden = false; });
+        });
+        $('commentPost').addEventListener('click', postComment);
+        $('commentCancelReply').addEventListener('click', cancelReply);
     }
 
     function applyPreset() {
@@ -474,7 +817,10 @@
         api('/api/insights/context').then(function (ctx) {
             $('companyName').textContent = ctx.company.name || ('Company ' + ctx.company.id);
             document.title = 'Insights — ' + (ctx.company.name || 'Lorenco Ecosystem');
+            perms = ctx.permissions || perms;
+            $('viewPacks').hidden = !perms.viewPacks;
         }).catch(function () { /* overview call reports the error */ });
+        wirePacks();
 
         $('viewCompany').addEventListener('click', function () { setView('company'); });
         $('viewGroup').addEventListener('click', function () { setView('group'); });

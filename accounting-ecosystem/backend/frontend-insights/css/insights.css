@@ -148,3 +148,49 @@ table.data tr:hover td { background: rgba(255, 255, 255, 0.03); }
 .pill.due { color: var(--warn); border-color: rgba(250, 204, 21, 0.4); }
 .pill.upcoming { color: var(--accent-2); border-color: rgba(56, 189, 248, 0.35); }
 tr.total td { font-weight: 700; border-top: 1px solid var(--border); }
+
+/* ── Report packs (Phase 2, 2026-12-01) ─────────────────────────────────── */
+.pack-mode .slicers { display: none; }
+.pack-mode .sales-layout { grid-template-columns: minmax(0, 1fr); }
+.pack-list-row { cursor: pointer; }
+.pack-list-row:hover td { background: var(--panel-strong); }
+.pill.draft { color: var(--warn); border-color: rgba(250, 204, 21, 0.4); }
+.pill.published { color: var(--up); border-color: rgba(74, 222, 128, 0.4); }
+.pill.withdrawn { color: var(--down); border-color: rgba(248, 113, 113, 0.4); }
+.pack-head h2 { margin: 4px 0 6px; font-size: 1.3rem; }
+.pack-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.btn-primary { background: rgba(52, 211, 153, 0.18); border-color: rgba(52, 211, 153, 0.5); color: #d1fae5; }
+.btn-primary:hover { background: rgba(52, 211, 153, 0.28); }
+.btn-danger { border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
+.btn-danger:hover { background: rgba(248, 113, 113, 0.15); }
+.btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+.banner-withdrawn { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(248, 113, 113, 0.4); background: rgba(248, 113, 113, 0.08); color: #fecaca; font-size: 0.85rem; }
+.pack-summary, .pack-note { white-space: pre-wrap; line-height: 1.5; font-size: 0.9rem; }
+.pack-note { border-left: 3px solid var(--accent-2); background: var(--panel); border-radius: 0 10px 10px 0; padding: 10px 14px; margin: 0 0 14px; }
+.pack-note::before { content: 'Accountant\2019s note'; display: block; font-size: 0.72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 4px; }
+.pack-form { display: grid; gap: 12px; }
+.pack-form .row { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
+.pack-form label { display: flex; flex-direction: column; gap: 5px; font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+.pack-form input[type="text"], .pack-form input[type="date"], .pack-form textarea, .pack-dialog textarea, .comment-form textarea, .comment-form select {
+    background: rgba(255, 255, 255, 0.06); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 0.88rem;
+}
+.pack-form textarea, .pack-dialog textarea, .comment-form textarea { min-height: 80px; resize: vertical; }
+.pack-form textarea.big { min-height: 140px; }
+.section-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.section-checks label { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-weight: 500; }
+.pack-dialog { background: #111827; color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; width: min(520px, 92vw); }
+.pack-dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
+.pack-dialog h3 { margin: 0 0 10px; }
+.pack-dialog .recipients { display: grid; gap: 6px; margin: 10px 0; max-height: 240px; overflow: auto; }
+.pack-dialog .recipients label { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; }
+.pack-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.comment { border-top: 1px solid var(--border); padding: 10px 0; }
+.comment:first-child { border-top: none; }
+.comment .who { font-size: 0.8rem; color: var(--muted); }
+.comment .who strong { color: var(--text); }
+.comment .body { white-space: pre-wrap; margin: 4px 0; font-size: 0.9rem; }
+.comment.reply { margin-left: 28px; border-left: 2px solid var(--border); padding-left: 12px; }
+.comment-form { display: grid; gap: 8px; margin-top: 12px; }
+.comment-form .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.replying { font-size: 0.8rem; color: var(--accent-2); }
+@media (max-width: 760px) { .pack-form .row { grid-template-columns: 1fr; } }

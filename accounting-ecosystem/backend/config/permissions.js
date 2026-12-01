@@ -62,6 +62,12 @@ const ROLE_LEVELS = {
   // Granted only the specific permissions it needs, explicitly, in the
   // PERMISSIONS block below.
   receiving_clerk: 25,
+  // READ-ONLY business owner (Insights Phase 2, 2026-12-01, Ruan). Sees the
+  // Insights dashboard and published report packs and may comment — nothing
+  // else. Deliberately in NO role group below and in no permission array except
+  // INSIGHTS_PACKS. A hard server-side allow-list (shared/services/restrictedRoles.js,
+  // called from middleware/auth.js authenticateToken) blocks every other API.
+  owner_viewer: 10,
   trainee: 5,
   // Legacy mappings
   admin: 70,
@@ -293,6 +299,16 @@ const PERMISSIONS = {
     CREATE: ['super_admin', 'business_owner', 'practice_manager', 'administrator', 'accountant', 'payroll_admin', 'leave_admin'],
     APPROVE: ['super_admin', 'business_owner', 'practice_manager', 'administrator', 'accountant', 'payroll_admin', 'leave_admin'],
   },
+  // Insights report packs (Phase 2, 2026-12-01). MANAGE = build/publish/withdraw.
+  // Ruan: only the accountant/practice builds packs. business_owner is NOT in
+  // MANAGE: a client's own owner only reads. A practice owner reaching a client
+  // through the practice also has role business_owner — modules/insights/services/
+  // packAccess.js allows that case explicitly (req.companyAccess.via_practice_id).
+  INSIGHTS_PACKS: {
+    VIEW: ['super_admin', 'business_owner', 'practice_manager', 'administrator', 'accountant', 'owner_viewer'],
+    COMMENT: ['super_admin', 'business_owner', 'practice_manager', 'administrator', 'accountant', 'owner_viewer'],
+    MANAGE: ['super_admin', 'practice_manager', 'administrator', 'accountant'],
+  },
 };
 
 /**
@@ -317,9 +333,15 @@ function hasPermission(role, category, action) {
  *     They cannot assign super_admin (platform-only role).
  *   - All other roles can only manage roles strictly below their own level.
  */
+const OWNER_VIEWER_GRANTORS = ['business_owner', 'practice_manager', 'administrator', 'accountant'];
+
 function canManageRole(managerRole, targetRole) {
   if (managerRole === 'super_admin') return true;
   if (targetRole === 'super_admin') return false; // only super_admin can assign super_admin
+  // owner_viewer sees the company's financials in Insights. Only roles that may see
+  // them themselves may hand that out — otherwise e.g. a store manager could create
+  // an owner_viewer login and read the P&L through it.
+  if (targetRole === 'owner_viewer') return OWNER_VIEWER_GRANTORS.includes(managerRole);
   const managerLevel = ROLE_LEVELS[managerRole] || 0;
   const targetLevel  = ROLE_LEVELS[targetRole]  || 0;
   if (isOwnerEquivalent(managerRole)) return targetLevel <= managerLevel;
