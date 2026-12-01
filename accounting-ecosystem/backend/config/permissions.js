@@ -309,6 +309,12 @@ const PERMISSIONS = {
     COMMENT: ['super_admin', 'business_owner', 'practice_manager', 'administrator', 'accountant', 'owner_viewer'],
     MANAGE: ['super_admin', 'practice_manager', 'administrator', 'accountant'],
   },
+  // Insights Phase 3 budgets (2026-12-01, Ruan): accountant/practice AND the
+  // client's own business owner capture budgets. Seeing a budget follows
+  // GL_REPORTS.VIEW (it sits next to the P&L figures); owner_viewer reads only.
+  INSIGHTS_BUDGETS: {
+    MANAGE: ['super_admin', 'business_owner', 'practice_manager', 'administrator', 'accountant'],
+  },
 };
 
 /**

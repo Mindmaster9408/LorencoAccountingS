@@ -6,6 +6,7 @@
  * nothing is stored in the browser (CLAUDE.md Part D). The chosen period and
  * slicers live in memory only. Report packs, their text and comments live in
  * SQL via /api/insights/packs — drafts are saved to the server, never locally.
+ * Budgets (Phase 3) are edited in memory and saved to SQL via /api/insights/budgets.
  * ========================================================================== */
 (function () {
     'use strict';
@@ -104,11 +105,25 @@
             '<div class="kpi-top"><span class="kpi-label">' + esc(o.label) + '</span>' +
             '<span class="info" tabindex="0" data-tip="' + esc(o.tip) + '">i</span></div>' +
             '<div class="kpi-value">' + esc(o.value) + '</div>' +
-            '<div class="kpi-change">' + o.change + '</div></div>';
+            '<div class="kpi-change">' + o.change + '</div>' +
+            (o.budget ? '<div class="kpi-budget">' + o.budget + '</div>' : '') + '</div>';
+    }
+
+    // "Budget R x · ▲ 4.2% vs budget" — colour follows favourable/unfavourable, not the sign
+    function budgetLine(v) {
+        if (!v) return '';
+        var txt = 'Budget ' + money.format(v.budget) + ' · ';
+        if (v.variancePct == null) return txt + '<span class="flat">' + (v.variance === 0 ? 'on budget' : money.format(v.variance) + ' vs budget') + '</span>';
+        var cls = v.favourable == null ? 'flat' : (v.favourable ? 'up' : 'down');
+        var arrow = v.variance > 0 ? '▲' : (v.variance < 0 ? '▼' : '■');
+        return txt + '<span class="' + cls + '">' + arrow + ' ' + Math.abs(v.variancePct).toFixed(1) + '%</span> vs budget';
     }
 
     function renderFinance(f, compareLabel) {
         var k = f.kpis;
+        var bv = f.budget || null;
+        var budgetTip = bv ? ' Budget: ' + bv.budgets.map(function (b) { return b.name; }).join(', ') +
+            (bv.prorated ? ' (part-months pro-rated by days)' : '') + (bv.coverage < 1 ? '; the budget covers ' + Math.round(bv.coverage * 100) + '% of this period' : '') + '.' : '';
         var gm = k.grossMarginPct;
         var gmChange = gm.changePts == null ? '<span class="flat">—</span> ' + esc(compareLabel)
             : '<span class="' + (gm.changePts >= 0 ? 'up' : 'down') + '">' + (gm.changePts >= 0 ? '▲ ' : '▼ ') +
@@ -116,16 +131,16 @@
         $('financeSource').textContent = f.source;
         $('financeKpis').innerHTML = [
             card({ label: 'Revenue', value: money.format(k.revenue.value), color: '#34d399',
-                change: changeHtml(k.revenue.changePct, compareLabel),
-                tip: 'Operating income on the Profit & Loss for the period, excl. VAT. Same figure as Ledger Leo\'s P&L.' }),
+                change: changeHtml(k.revenue.changePct, compareLabel), budget: bv && budgetLine(bv.revenue),
+                tip: 'Operating income on the Profit & Loss for the period, excl. VAT. Same figure as Ledger Leo\'s P&L.' + budgetTip }),
             card({ label: 'Gross profit', value: money.format(k.grossProfit.value), color: '#38bdf8',
-                change: changeHtml(k.grossProfit.changePct, compareLabel),
-                tip: 'Revenue − cost of sales.' }),
+                change: changeHtml(k.grossProfit.changePct, compareLabel), budget: bv && budgetLine(bv.grossProfit),
+                tip: 'Revenue − cost of sales.' + budgetTip }),
             card({ label: 'Gross margin', value: gm.value == null ? '—' : gm.value.toFixed(1) + '%', color: '#22d3ee',
                 change: gmChange, tip: 'Gross profit ÷ revenue × 100. Change shown in percentage points.' }),
             card({ label: 'Net profit', value: money.format(k.netProfit.value), color: k.netProfit.value >= 0 ? '#4ade80' : '#f87171',
-                change: changeHtml(k.netProfit.changePct, compareLabel),
-                tip: 'Gross profit + other income − operating expenses − depreciation − finance costs.' }),
+                change: changeHtml(k.netProfit.changePct, compareLabel), budget: bv && budgetLine(bv.netProfit),
+                tip: 'Gross profit + other income − operating expenses − depreciation − finance costs.' + budgetTip }),
             card({ label: 'Cash in bank', value: money.format(k.cash.value), color: '#a78bfa',
                 change: changeHtml(k.cash.changePct, compareLabel),
                 tip: 'Net balance of all bank and cash accounts at the end of the period (an overdraft lowers it).' }),
@@ -146,7 +161,10 @@
                     { type: 'bar', label: 'Revenue', data: find('Revenue'), backgroundColor: 'rgba(52,211,153,0.55)', borderRadius: 4, order: 3 },
                     { type: 'line', label: 'Gross profit', data: find('Gross Profit'), borderColor: '#38bdf8', backgroundColor: '#38bdf8', tension: 0.3, order: 1 },
                     { type: 'line', label: 'Net profit', data: find('Net Profit'), borderColor: '#fbbf24', backgroundColor: '#fbbf24', tension: 0.3, order: 2 },
-                ],
+                ].concat(bv && bv.trend ? [
+                    { type: 'line', label: 'Revenue budget', data: bv.trend.revenue, borderColor: '#34d399', backgroundColor: '#34d399', borderDash: [6, 4], pointRadius: 0, spanGaps: false, order: 0 },
+                    { type: 'line', label: 'Net profit budget', data: bv.trend.netProfit, borderColor: '#fbbf24', backgroundColor: '#fbbf24', borderDash: [6, 4], pointRadius: 0, spanGaps: false, order: 0 },
+                ] : []),
             },
             options: { scales: { y: moneyAxis() } },
         });
@@ -360,21 +378,27 @@
     }
 
     function setView(view) {
+        if (state.view === 'budgets' && view !== 'budgets' && !confirmLeaveBudget()) return;
         state.view = view;
         $('viewCompany').classList.toggle('active', view === 'company');
         $('viewGroup').classList.toggle('active', view === 'group');
         $('viewPacks').classList.toggle('active', view === 'packs');
-        var packs = view === 'packs';
+        $('viewBudgets').classList.toggle('active', view === 'budgets');
+        var packs = view === 'packs', budgetsView = view === 'budgets';
+        var own = packs || budgetsView;   // views without the period picker
         document.body.classList.toggle('pack-mode', packs);
-        $('presetLabel').hidden = packs;
-        if (packs) $('customRange').hidden = true; else $('customRange').hidden = $('preset').value !== 'custom';
+        $('presetLabel').hidden = own;
+        if (own) $('customRange').hidden = true; else $('customRange').hidden = $('preset').value !== 'custom';
         $('packsSection').hidden = !packs;
-        if (!packs) {
+        $('budgetsSection').hidden = !budgetsView;
+        if (!own) {
             $('packCommentsSection').hidden = true;
             Array.prototype.forEach.call(document.querySelectorAll('.pack-note'), function (el) { el.hidden = true; });
             load();
-        } else {
+        } else if (packs) {
             showPackList();
+        } else {
+            showBudgetList();
         }
     }
 
@@ -459,7 +483,7 @@
 
     // ── Load ─────────────────────────────────────────────────────────────────
     function load() {
-        if (state.view === 'packs') return; // packs load themselves (see Report packs below)
+        if (state.view === 'packs' || state.view === 'budgets') return; // these views load themselves
         var q = new URLSearchParams({ from: state.from, to: state.to });
         Object.keys(state.filters).forEach(function (k) { if (state.filters[k]) q.set(k, state.filters[k]); });
         var ticket = ++state.loading;
@@ -795,6 +819,449 @@
         $('commentCancelReply').addEventListener('click', cancelReply);
     }
 
+    // ── Budgets (Phase 3) ────────────────────────────────────────────────────
+    // Captured by the accountant/practice or the business owner; owner_viewer
+    // reads. The grid lives in memory until Save — never in browser storage.
+    var bg = { list: null, data: null, original: {}, cells: {}, canManage: false, tab: 'grid', lastYear: null, fyStartMonth: 3, segments: [] };
+    var BUDGET_SECTIONS = [
+        ['operating_income', 'Revenue'], ['cost_of_sales', 'Cost of sales'], ['other_income', 'Other income'],
+        ['operating_expense', 'Operating expenses'], ['depreciation_amort', 'Depreciation & amortisation'], ['finance_cost', 'Finance costs'],
+    ];
+    var MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+    function cellKey(acc, mi) { return acc + ':' + mi; }
+    function sectionOf(a) {
+        for (var i = 0; i < BUDGET_SECTIONS.length; i++) if (BUDGET_SECTIONS[i][0] === a.section) return a.section;
+        return a.type === 'income' ? 'operating_income' : 'operating_expense';
+    }
+    function fyLabelFor(startYear, startMonth) { return 'FY' + (startMonth === 1 ? startYear : startYear + 1); }
+    function monthYearLabel(key) {
+        var p = key.split('-');
+        return MONTHS_SHORT[+p[1] - 1] + ' ' + p[0].slice(2);
+    }
+    function cellVal(map, k) { return map[k] == null ? null : map[k]; }
+    function budgetDirty() {
+        if (!bg.data) return false;
+        if (bg.canManage && $('beName').value.trim() !== bg.data.budget.name) return true;
+        return Object.keys(bg.cells).some(function (k) { return cellVal(bg.cells, k) !== cellVal(bg.original, k); });
+    }
+    function confirmLeaveBudget() {
+        if (!budgetDirty()) return true;
+        return window.confirm('You have unsaved budget changes. Leave without saving?');
+    }
+    function showBudgetPanel(which) {
+        $('budgetList').hidden = which !== 'list';
+        $('budgetEditor').hidden = which !== 'editor';
+    }
+
+    function showBudgetList() {
+        hideOverviewSections();
+        showBudgetPanel('list');
+        bg.data = null;
+        $('budgetRows').innerHTML = '<tr><td colspan="5" class="muted">Loading…</td></tr>';
+        showStatus('');
+        api('/api/insights/budgets').then(function (r) {
+            if (state.view !== 'budgets') return;
+            bg.list = r.budgets; bg.canManage = !!r.canManage; bg.fyStartMonth = r.fyStartMonth || 3; bg.segments = r.segments || [];
+            $('newBudget').hidden = !bg.canManage;
+            $('budgetListIntro').textContent = bg.canManage
+                ? 'Capture a budget per financial year (per account, per month). The dashboard and report packs then show actual against budget.'
+                : 'Budgets captured for this company, and how the actual figures compare.';
+            $('budgetRows').innerHTML = r.budgets.length === 0
+                ? '<tr><td colspan="5" class="muted">' + (bg.canManage ? 'No budgets yet — click “New budget”.' : 'No budget has been captured for this company yet.') + '</td></tr>'
+                : r.budgets.map(function (b) {
+                    return '<tr class="pack-list-row" data-id="' + b.id + '"><td>' + esc(b.fy_label) + '</td><td>' + esc(b.name) + '</td><td class="muted">' +
+                        esc(b.segment_name || 'Whole company') + '</td><td class="num">' + count.format(b.line_count) + '</td><td class="muted">' + esc(niceDateTime(b.updated_at)) + '</td></tr>';
+                }).join('');
+            Array.prototype.forEach.call($('budgetRows').querySelectorAll('tr[data-id]'), function (tr) {
+                tr.addEventListener('click', function () { openBudget(+tr.getAttribute('data-id')); });
+            });
+        }).catch(function (err) { $('budgetRows').innerHTML = ''; showStatus(errText(err, 'Could not load the budgets.'), true); });
+    }
+
+    function openBudgetDialog() {
+        var now = new Date(), sm = bg.fyStartMonth;
+        var curStart = (now.getMonth() + 1) >= sm ? now.getFullYear() : now.getFullYear() - 1;
+        var opts = [];
+        for (var y = curStart - 1; y <= curStart + 2; y++) {
+            var from = new Date(y, sm - 1, 1), to = new Date(y, sm - 1 + 11, 1);
+            opts.push('<option value="' + y + '-' + String(sm).padStart(2, '0') + '-01"' + (y === curStart + 1 ? ' selected' : '') + '>' +
+                fyLabelFor(y, sm) + ' (' + MONTHS_SHORT[from.getMonth()] + ' ' + from.getFullYear() + ' – ' + MONTHS_SHORT[to.getMonth()] + ' ' + to.getFullYear() + ')</option>');
+        }
+        $('bdYear').innerHTML = opts.join('');
+        $('bdSegment').innerHTML = '<option value="">The whole company</option>' + bg.segments.map(function (s) {
+            return s.values.map(function (v) { return '<option value="' + v.id + '">' + esc(s.name + ': ' + v.name) + '</option>'; }).join('');
+        }).join('');
+        $('bdName').value = '';
+        $('bdError').hidden = true;
+        $('budgetDialog').showModal();
+    }
+
+    function createBudget() {
+        var body = { fyStart: $('bdYear').value, segmentValueId: $('bdSegment').value || null, name: $('bdName').value.trim() || undefined };
+        $('bdConfirm').disabled = true;
+        api('/api/insights/budgets', { method: 'POST', body: body }).then(function (r) {
+            $('budgetDialog').close();
+            loadBudgetIntoEditor(r);
+        }).catch(function (err) {
+            $('bdError').textContent = errText(err, 'Could not create the budget.'); $('bdError').hidden = false;
+        }).then(function () { $('bdConfirm').disabled = false; });
+    }
+
+    function openBudget(id) {
+        showStatus('Loading…');
+        api('/api/insights/budgets/' + id).then(function (r) {
+            if (state.view !== 'budgets') return;
+            showStatus('');
+            loadBudgetIntoEditor(r);
+        }).catch(function (err) { showStatus(errText(err, 'Could not open the budget.'), true); });
+    }
+
+    function loadBudgetIntoEditor(r) {
+        bg.data = r;
+        bg.lastYear = null;
+        if (r.canManage !== undefined) bg.canManage = !!r.canManage;
+        bg.original = {}; bg.cells = {};
+        r.lines.forEach(function (l) { bg.original[cellKey(l.accountId, l.monthIndex)] = l.amount; bg.cells[cellKey(l.accountId, l.monthIndex)] = l.amount; });
+        var b = r.budget;
+        $('beTitle').textContent = b.name;
+        $('beMeta').textContent = b.fy_label + ' · ' + niceDate(b.fy_start) + ' – ' + niceDate(b.fy_end) + ' · ' + (b.segment_name || 'Whole company');
+        $('beName').value = b.name;
+        $('beName').readOnly = !bg.canManage;
+        ['beFill', 'beSave', 'beDelete'].forEach(function (id) { $(id).hidden = !bg.canManage; });
+        $('beShowAll').checked = bg.canManage && r.lines.length === 0;
+        $('beShowAll').parentElement.hidden = !bg.canManage;
+        $('beHelp').textContent = bg.canManage
+            ? 'Amounts excl. VAT, positive in the normal direction (an expense of R1 000 = 1000). Type an annual total in the Total column to spread it evenly over 12 months; ⇉ copies the first month across. Nothing is saved until you click Save.'
+            : 'Read-only. Amounts excl. VAT.';
+        showBudgetPanel('editor');
+        setBudgetTab('grid');
+        renderBudgetGrid();
+        updateBudgetDirty();
+    }
+
+    function visibleAccounts() {
+        var showAll = $('beShowAll').checked;
+        return bg.data.accounts.filter(function (a) {
+            if (showAll && a.active) return true;
+            for (var i = 0; i < 12; i++) if (bg.cells[cellKey(a.id, i)] != null) return true;
+            return false;
+        });
+    }
+
+    function subRow(label, key, months) {
+        return '<tr class="sub"><td>' + esc(label) + '</td>' + months.map(function (_, i) { return '<td class="num" data-sub="' + key + ':' + i + '"></td>'; }).join('') +
+            '<td class="num" data-sub="' + key + ':t"></td></tr>';
+    }
+
+    function renderBudgetGrid() {
+        var months = bg.data.budget.months, ro = !bg.canManage;
+        var head = '<thead><tr><th>Account</th>' + months.map(function (m) { return '<th>' + esc(monthYearLabel(m)) + '</th>'; }).join('') + '<th>Total</th></tr></thead>';
+        var rowsHtml = [];
+        var accs = visibleAccounts();
+        var hasCos = accs.some(function (a) { return sectionOf(a) === 'cost_of_sales'; });
+        BUDGET_SECTIONS.forEach(function (sec) {
+            var list = accs.filter(function (a) { return sectionOf(a) === sec[0]; });
+            if (list.length) {
+                rowsHtml.push('<tr class="sec"><td colspan="14">' + esc(sec[1]) + '</td></tr>');
+                list.forEach(function (a) {
+                    var cells = '';
+                    for (var i = 0; i < 12; i++) {
+                        var v = bg.cells[cellKey(a.id, i)];
+                        cells += '<td><input type="text" inputmode="decimal" data-k="' + cellKey(a.id, i) + '" value="' + (v == null ? '' : v) + '"' + (ro ? ' readonly' : '') + '></td>';
+                    }
+                    var btns = ro ? '' : ' <button class="row-btn" data-copy="' + a.id + '" title="Copy the first month to all months">⇉</button><button class="row-btn" data-clear="' + a.id + '" title="Clear this row">✕</button>';
+                    rowsHtml.push('<tr' + (a.active ? '' : ' class="inactive"') + '><td title="' + esc(a.code + ' ' + a.name) + '">' + esc(a.code + ' ' + a.name) + (a.active ? '' : ' (inactive)') + btns + '</td>' + cells +
+                        '<td><input type="text" inputmode="decimal" class="total" data-total="' + a.id + '"' + (ro ? ' readonly' : '') + '></td></tr>');
+                });
+                rowsHtml.push(subRow('Total ' + sec[1].toLowerCase(), sec[0], months));
+            }
+            if ((sec[0] === 'cost_of_sales' && (hasCos || list.length)) || (sec[0] === 'operating_income' && !hasCos && list.length)) {
+                rowsHtml.push(subRow('Gross profit', 'gp', months));
+            }
+        });
+        if (!accs.length) {
+            rowsHtml.push('<tr><td colspan="14" class="muted">' + (bg.canManage ? 'No amounts yet. Tick “Show all accounts” to type amounts, or use “Fill from last year”.' : 'This budget has no amounts yet.') + '</td></tr>');
+        } else {
+            rowsHtml.push('<tr class="net"><td>Net profit</td>' + months.map(function (_, i) { return '<td class="num" data-sub="np:' + i + '"></td>'; }).join('') + '<td class="num" data-sub="np:t"></td></tr>');
+        }
+        $('beGrid').innerHTML = head + '<tbody>' + rowsHtml.join('') + '</tbody>';
+        updateBudgetTotals();
+        markChangedInputs();
+    }
+
+    function parseAmount(raw) {
+        var s = String(raw == null ? '' : raw).replace(/[\s R]/g, '');
+        if (s === '') return null;
+        if (s.indexOf('.') === -1) s = s.replace(',', '.'); else s = s.replace(/,/g, '');
+        var n = Number(s);
+        return Number.isFinite(n) && Math.abs(n) < 1e13 ? r2(n) : NaN;
+    }
+
+    function rowTotal(accId) {
+        var t = 0;
+        for (var i = 0; i < 12; i++) t += Number(bg.cells[cellKey(accId, i)]) || 0;
+        return r2(t);
+    }
+
+    function updateBudgetTotals() {
+        var sums = {};
+        BUDGET_SECTIONS.forEach(function (s) { sums[s[0]] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; });
+        bg.data.accounts.forEach(function (a) {
+            var sec = sums[sectionOf(a)];
+            for (var i = 0; i < 12; i++) { var v = Number(bg.cells[cellKey(a.id, i)]) || 0; sec[i] += v; sec[12] += v; }
+            var tin = $('beGrid').querySelector('input[data-total="' + a.id + '"]');
+            if (tin && document.activeElement !== tin) { var t = rowTotal(a.id); tin.value = t ? t.toFixed(2) : ''; }
+        });
+        var put = function (key, i, v) {
+            var el = $('beGrid').querySelector('[data-sub="' + key + ':' + (i === 12 ? 't' : i) + '"]');
+            if (el) el.textContent = money.format(r2(v));
+        };
+        for (var i = 0; i <= 12; i++) {
+            BUDGET_SECTIONS.forEach(function (s) { put(s[0], i, sums[s[0]][i]); });
+            var gp = sums.operating_income[i] - sums.cost_of_sales[i];
+            put('gp', i, gp);
+            put('np', i, gp + sums.other_income[i] - sums.operating_expense[i] - sums.depreciation_amort[i] - sums.finance_cost[i]);
+        }
+    }
+
+    function markChangedInputs() {
+        Array.prototype.forEach.call($('beGrid').querySelectorAll('input[data-k]'), function (el) {
+            var k = el.getAttribute('data-k');
+            el.classList.toggle('changed', cellVal(bg.cells, k) !== cellVal(bg.original, k) || Number.isNaN(parseAmount(el.value)));
+        });
+    }
+
+    function updateBudgetDirty() { $('beDirty').hidden = !budgetDirty(); }
+
+    // values: 12 numbers or nulls; a 0 becomes "empty" so the grid stays readable
+    function setRow(accId, values) {
+        for (var i = 0; i < 12; i++) {
+            var v = values[i];
+            bg.cells[cellKey(accId, i)] = (v == null || v === 0) ? null : r2(v);
+        }
+    }
+
+    function onGridInput(e) {
+        var el = e.target;
+        if (!el.hasAttribute('data-k')) return;
+        var v = parseAmount(el.value);
+        if (Number.isNaN(v)) { el.classList.add('changed'); return; }
+        bg.cells[el.getAttribute('data-k')] = v;
+        updateBudgetTotals(); markChangedInputs(); updateBudgetDirty();
+    }
+
+    function onGridChange(e) {
+        var el = e.target;
+        if (el.hasAttribute('data-total')) {
+            var acc = +el.getAttribute('data-total'), total = parseAmount(el.value);
+            if (Number.isNaN(total)) { el.value = rowTotal(acc) || ''; return; }
+            var vals = [];
+            if (total == null) vals = [null, null, null, null, null, null, null, null, null, null, null, null];
+            else {
+                var each = Math.floor((total / 12) * 100) / 100;
+                for (var i = 0; i < 12; i++) vals.push(each);
+                vals[11] = r2(total - each * 11);   // the rounding remainder goes to the last month
+            }
+            setRow(acc, vals);
+            renderBudgetGrid(); updateBudgetDirty();
+        } else if (el.hasAttribute('data-k')) {
+            var v = parseAmount(el.value);
+            if (Number.isNaN(v)) { showStatus('“' + el.value + '” is not an amount.', true); return; }
+            el.value = v == null ? '' : v;
+            showStatus('');
+        }
+    }
+
+    function onGridClick(e) {
+        var t = e.target, empty = [null, null, null, null, null, null, null, null, null, null, null, null];
+        if (t.hasAttribute('data-copy')) {
+            var acc = +t.getAttribute('data-copy'), first = bg.cells[cellKey(acc, 0)];
+            setRow(acc, empty.map(function () { return first; }));
+            renderBudgetGrid(); updateBudgetDirty();
+        } else if (t.hasAttribute('data-clear')) {
+            setRow(+t.getAttribute('data-clear'), empty);
+            renderBudgetGrid(); updateBudgetDirty();
+        }
+    }
+
+    // Enter = next row, same month (like a spreadsheet)
+    function onGridKey(e) {
+        if (e.key !== 'Enter' || !e.target.hasAttribute('data-k')) return;
+        e.preventDefault();
+        var inputs = Array.prototype.slice.call($('beGrid').querySelectorAll('input[data-k]'));
+        var col = e.target.getAttribute('data-k').split(':')[1];
+        for (var i = inputs.indexOf(e.target) + 1; i < inputs.length; i++) {
+            if (inputs[i].getAttribute('data-k').split(':')[1] === col) { inputs[i].focus(); inputs[i].select(); return; }
+        }
+    }
+
+    function openFillDialog() {
+        $('fdError').hidden = true;
+        $('fdConfirm').disabled = false;
+        $('fillDialog').showModal();
+    }
+
+    function applyFill() {
+        var g = Number(String($('fdGrowth').value).replace(',', '.'));
+        if (!Number.isFinite(g) || g < -100 || g > 1000) { $('fdError').textContent = 'Give a growth % between -100 and 1000.'; $('fdError').hidden = false; return; }
+        var scope = $('fdScope').value;
+        $('fdConfirm').disabled = true;
+        var go = bg.lastYear ? Promise.resolve(bg.lastYear) : api('/api/insights/budgets/' + bg.data.budget.id + '/last-year');
+        go.then(function (ly) {
+            bg.lastYear = ly;
+            var filled = 0;
+            bg.data.accounts.forEach(function (a) {
+                var vals = ly.actuals[a.id];
+                if (!vals || !a.active) return;
+                if (scope === 'income' && a.type !== 'income') return;
+                if (scope === 'expense' && a.type !== 'expense') return;
+                if (scope === 'empty') { for (var i = 0; i < 12; i++) if (bg.cells[cellKey(a.id, i)] != null) return; }
+                setRow(a.id, vals.map(function (v) { return v ? r2(v * (1 + g / 100)) : null; }));
+                filled++;
+            });
+            $('fillDialog').close();
+            renderBudgetGrid(); updateBudgetDirty();
+            showStatus(filled ? filled + ' account(s) filled from ' + ly.fyLabel + ' actuals' + (g ? ' ' + (g > 0 ? '+' : '') + g + '%' : '') + '. Check the amounts, then click Save.'
+                : 'Nothing to fill: no ' + ly.fyLabel + ' actuals for the chosen accounts' + (scope === 'empty' ? ' that have no budget yet' : '') + '.');
+        }).catch(function (err) {
+            $('fdError').textContent = errText(err, "Could not load last year's figures."); $('fdError').hidden = false;
+            $('fdConfirm').disabled = false;
+        });
+    }
+
+    function saveBudget() {
+        var bad = Array.prototype.some.call($('beGrid').querySelectorAll('input[data-k]'), function (el) { return Number.isNaN(parseAmount(el.value)); });
+        if (bad) { showStatus('Some cells do not hold a valid amount (marked yellow). Fix them first.', true); return; }
+        var cells = [];
+        Object.keys(bg.cells).forEach(function (k) {
+            var cur = cellVal(bg.cells, k);
+            if (cur !== cellVal(bg.original, k)) { var p = k.split(':'); cells.push({ accountId: +p[0], monthIndex: +p[1], amount: cur }); }
+        });
+        var name = $('beName').value.trim();
+        if (!name) { showStatus('Give the budget a name.', true); return; }
+        $('beSave').disabled = true;
+        showStatus('Saving…');
+        api('/api/insights/budgets/' + bg.data.budget.id, { method: 'PUT', body: { cells: cells, name: name } }).then(function (r) {
+            loadBudgetIntoEditor(r);
+            showStatus(r.changed || r.renamed ? 'Saved (' + r.changed + ' amount' + (r.changed === 1 ? '' : 's') + ' changed).' : 'Nothing had changed.');
+        }).catch(function (err) { showStatus(errText(err, 'Could not save the budget.'), true); })
+          .then(function () { $('beSave').disabled = false; });
+    }
+
+    function deleteBudget() {
+        if (!window.confirm('Delete the budget “' + bg.data.budget.name + '”? Report packs that were already published keep their frozen budget figures. The change log stays.')) return;
+        api('/api/insights/budgets/' + bg.data.budget.id, { method: 'DELETE' }).then(function () {
+            bg.data = null;
+            showBudgetList();
+            showStatus('Budget deleted.');
+        }).catch(function (err) { showStatus(errText(err, 'Could not delete the budget.'), true); });
+    }
+
+    function setBudgetTab(tab) {
+        if (tab !== 'grid' && budgetDirty() && !window.confirm('You have unsaved changes. The comparison uses the SAVED budget. Continue without saving?')) return;
+        bg.tab = tab;
+        $('beTabGrid').classList.toggle('active', tab === 'grid');
+        $('beTabActual').classList.toggle('active', tab === 'actual');
+        $('beTabChanges').classList.toggle('active', tab === 'changes');
+        $('bePaneGrid').hidden = tab !== 'grid';
+        $('bePaneActual').hidden = tab !== 'actual';
+        $('bePaneChanges').hidden = tab !== 'changes';
+        if (tab === 'actual') loadVsActual();
+        if (tab === 'changes') loadBudgetChanges();
+    }
+
+    function varianceCells(v) {
+        var cls = v.favourable == null ? '' : (v.favourable ? 'good' : 'bad');
+        return '<td class="num">' + money.format(v.budget) + '</td><td class="num">' + money.format(v.actual) + '</td><td class="num ' + cls + '">' +
+            (v.variance > 0 ? '+' : '') + money.format(v.variance) + '</td><td class="num ' + cls + '">' +
+            (v.variancePct == null ? '—' : (v.variancePct > 0 ? '+' : '') + v.variancePct.toFixed(1) + '%') + '</td>';
+    }
+
+    function loadVsActual(through) {
+        var q = through === undefined ? '' : '?through=' + through;
+        $('beSummary').innerHTML = '<tbody><tr><td class="muted">Loading…</td></tr></tbody>';
+        $('beAccounts').innerHTML = '';
+        api('/api/insights/budgets/' + bg.data.budget.id + '/vs-actual' + q).then(function (r) {
+            if (bg.tab !== 'actual') return;
+            $('beThrough').innerHTML = r.months.map(function (m, i) {
+                return '<option value="' + i + '"' + (i === r.throughMonth ? ' selected' : '') + '>' + esc(monthYearLabel(m)) + '</option>';
+            }).join('');
+            $('beSegNote').textContent = r.budget.segment_name ? ', only entries tagged ' + r.budget.segment_name : '';
+            if (r.throughMonth < 0) {
+                $('beSummary').innerHTML = '<tbody><tr><td class="muted">This financial year has not started yet, so there are no actual figures to compare with.</td></tr></tbody>';
+                return;
+            }
+            var head = '<thead><tr><th></th><th class="num">Budget to date</th><th class="num">Actual to date</th><th class="num">Difference</th><th class="num">%</th><th class="num">Full-year budget</th></tr></thead>';
+            $('beSummary').innerHTML = head + '<tbody>' + r.summary.map(function (s) {
+                var strong = s.key === 'grossProfit' || s.key === 'netProfit';
+                return '<tr' + (strong ? ' class="total"' : '') + '><td>' + esc(s.label) + '</td>' + varianceCells(s.ytd) + '<td class="num muted">' + money.format(s.fullYearBudget) + '</td></tr>';
+            }).join('') + '</tbody>';
+            $('beAccounts').innerHTML = r.rows.length === 0 ? '<tbody><tr><td class="muted">No budget amounts or actual figures yet.</td></tr></tbody>'
+                : head.replace('<th></th>', '<th>Account</th>') + '<tbody>' + r.rows.map(function (a) {
+                    return '<tr><td>' + esc(a.code + ' ' + a.name) + '</td>' + varianceCells(a.ytd) + '<td class="num muted">' + money.format(a.fullYearBudget) + '</td></tr>';
+                }).join('') + '</tbody>';
+            var find = function (k) { return r.summary.filter(function (s) { return s.key === k; })[0]; };
+            var rev = find('operatingIncome'), np = find('netProfit');
+            drawChart('budgetChart', {
+                data: {
+                    labels: r.months.map(monthYearLabel),
+                    datasets: [
+                        { type: 'bar', label: 'Revenue (actual)', data: rev.actual, backgroundColor: 'rgba(52,211,153,0.55)', borderRadius: 4, order: 3 },
+                        { type: 'line', label: 'Revenue budget', data: rev.budget, borderColor: '#34d399', backgroundColor: '#34d399', borderDash: [6, 4], pointRadius: 0, order: 1 },
+                        { type: 'line', label: 'Net profit (actual)', data: np.actual, borderColor: '#fbbf24', backgroundColor: '#fbbf24', tension: 0.3, order: 2 },
+                        { type: 'line', label: 'Net profit budget', data: np.budget, borderColor: '#fbbf24', backgroundColor: '#fbbf24', borderDash: [6, 4], pointRadius: 0, order: 1 },
+                    ],
+                },
+                options: { scales: { y: moneyAxis() } },
+            });
+        }).catch(function (err) { $('beSummary').innerHTML = ''; showStatus(errText(err, 'Could not compare the budget with actuals.'), true); });
+    }
+
+    function loadBudgetChanges() {
+        $('beChanges').innerHTML = '<tr><td colspan="5" class="muted">Loading…</td></tr>';
+        api('/api/insights/budgets/' + bg.data.budget.id + '/changes').then(function (r) {
+            var months = bg.data.budget.months;
+            var amt = function (v) { return v == null ? '<span class="muted">—</span>' : money2.format(v); };
+            $('beChanges').innerHTML = r.changes.length === 0 ? '<tr><td colspan="5" class="muted">No changes yet.</td></tr>'
+                : r.changes.map(function (c) {
+                    var what = c.event === 'line' ? esc((c.account_code || '') + ' ' + (c.account_name || 'account ' + c.account_id)) + ' · ' + esc(monthYearLabel(months[c.month_index]))
+                        : c.event === 'created' ? 'Budget created' + (c.detail ? ' (' + esc(c.detail) + ')' : '')
+                        : c.event === 'renamed' ? 'Renamed to “' + esc(c.budget_name) + '” ' + esc(c.detail || '') : esc(c.event);
+                    return '<tr><td class="muted">' + esc(niceDateTime(c.created_at)) + '</td><td>' + esc(c.user_name) + '</td><td>' + what + '</td><td class="num">' +
+                        (c.event === 'line' ? amt(c.old_amount) : '') + '</td><td class="num">' + (c.event === 'line' ? amt(c.new_amount) : '') + '</td></tr>';
+                }).join('');
+        }).catch(function (err) { $('beChanges').innerHTML = ''; showStatus(errText(err, 'Could not load the change log.'), true); });
+    }
+
+    function wireBudgets() {
+        $('viewBudgets').addEventListener('click', function () { setView('budgets'); });
+        $('newBudget').addEventListener('click', openBudgetDialog);
+        $('bdCancel').addEventListener('click', function () { $('budgetDialog').close(); });
+        $('bdConfirm').addEventListener('click', createBudget);
+        $('beBack').addEventListener('click', function () { if (confirmLeaveBudget()) showBudgetList(); });
+        $('beTabGrid').addEventListener('click', function () { setBudgetTab('grid'); });
+        $('beTabActual').addEventListener('click', function () { setBudgetTab('actual'); });
+        $('beTabChanges').addEventListener('click', function () { setBudgetTab('changes'); });
+        $('beThrough').addEventListener('change', function () { loadVsActual(+$('beThrough').value); });
+        $('beShowAll').addEventListener('change', renderBudgetGrid);
+        $('beName').addEventListener('input', updateBudgetDirty);
+        $('beFill').addEventListener('click', openFillDialog);
+        $('fdCancel').addEventListener('click', function () { $('fillDialog').close(); });
+        $('fdConfirm').addEventListener('click', applyFill);
+        $('beSave').addEventListener('click', saveBudget);
+        $('beDelete').addEventListener('click', deleteBudget);
+        var grid = $('beGrid');
+        grid.addEventListener('input', onGridInput);
+        grid.addEventListener('change', onGridChange);
+        grid.addEventListener('click', onGridClick);
+        grid.addEventListener('keydown', onGridKey);
+        window.addEventListener('beforeunload', function (e) {
+            if (state.view === 'budgets' && budgetDirty()) { e.preventDefault(); e.returnValue = ''; }
+        });
+    }
+
     function applyPreset() {
         var preset = $('preset').value;
         $('customRange').hidden = preset !== 'custom';
@@ -819,8 +1286,10 @@
             document.title = 'Insights — ' + (ctx.company.name || 'Lorenco Ecosystem');
             perms = ctx.permissions || perms;
             $('viewPacks').hidden = !perms.viewPacks;
+            $('viewBudgets').hidden = !perms.viewBudgets;
         }).catch(function () { /* overview call reports the error */ });
         wirePacks();
+        wireBudgets();
 
         $('viewCompany').addEventListener('click', function () { setView('company'); });
         $('viewGroup').addEventListener('click', function () { setView('group'); });

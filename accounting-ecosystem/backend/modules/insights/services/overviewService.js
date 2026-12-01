@@ -14,6 +14,8 @@
  *             dates.
  *   people  — Paytime finalized payroll + HR attention (peopleFleetSections.js).
  *   fleet   — Assets running costs + renewals/services due (peopleFleetSections.js).
+ *             Phase 3: finance.budget = whole-company budget vs actual
+ *             (budgetService.js), null when there is no budget.
  *   sales   — Checkout Charlie. Read through pos/services/salesAnalyticsService,
  *             which uses Charlie's report definitions (completed sales only,
  *             VAT-inclusive totals, endOfDay date rule).
@@ -39,6 +41,7 @@ const {
 const sales = require('../../pos/services/salesAnalyticsService');
 const db = require('../../accounting/config/database');
 const { peopleSection, fleetSection } = require('./peopleFleetSections');
+const { budgetForPeriod, compareWithActual } = require('./budgetService');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TREND_MONTHS = 12;
@@ -211,6 +214,15 @@ async function financeSection(companyId, period, compare, trendFrom) {
   const monthKeys = monthRangeLabels(trendFrom, period.to);
   const trend = buildMonthlySeries(trendData.accounts, aggregateLinesByMonth(trendData.lines), monthKeys);
 
+  // Phase 3: whole-company budget vs actual (null when no budget touches the period).
+  // A budget problem must never take the finance figures down.
+  let budget = null;
+  try {
+    budget = compareWithActual(await budgetForPeriod(companyId, period.from, period.to, monthKeys), cur);
+  } catch (err) {
+    console.error('[insights] budget vs actual:', err.message);
+  }
+
   return {
     available: true,
     source: 'Ledger Leo — posted General Ledger, excl. VAT',
@@ -227,6 +239,7 @@ async function financeSection(companyId, period, compare, trendFrom) {
       creditors:      kpi(balNow.creditors, balPrev.creditors),
     },
     trend: { months: monthKeys, labels: trend.labels, datasets: trend.datasets },
+    budget,
   };
 }
 

@@ -24,6 +24,7 @@
                 <button class="btn btn-sm active" id="viewCompany" role="tab">This company</button>
                 <button class="btn btn-sm" id="viewGroup" role="tab" hidden>Group</button>
                 <button class="btn btn-sm" id="viewPacks" role="tab" hidden>Report packs</button>
+                <button class="btn btn-sm" id="viewBudgets" role="tab" hidden>Budgets</button>
             </div>
             <label class="inline" id="presetLabel">Period
                 <select id="preset">
@@ -117,6 +118,78 @@
             <div class="panel" id="packSummaryPanel" hidden>
                 <div class="panel-head"><h3>Summary</h3></div>
                 <div class="pack-summary" id="packSummary"></div>
+            </div>
+        </section>
+
+        <!-- ── Budgets (Phase 3) ────────────────────────────────────────── -->
+        <section id="budgetsSection" hidden>
+            <div class="panel" id="budgetList">
+                <div class="panel-head">
+                    <h3>Budgets</h3>
+                    <button class="btn btn-sm btn-primary" id="newBudget" hidden>+ New budget</button>
+                </div>
+                <p class="muted small" id="budgetListIntro"></p>
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead><tr><th>Financial year</th><th>Budget</th><th>Covers</th><th class="num">Amounts</th><th>Last changed</th></tr></thead>
+                        <tbody id="budgetRows"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="panel" id="budgetEditor" hidden>
+                <div class="panel-head">
+                    <div>
+                        <h3 id="beTitle"></h3>
+                        <div class="muted small" id="beMeta"></div>
+                    </div>
+                    <button class="btn btn-sm" id="beBack">&larr; All budgets</button>
+                </div>
+                <div class="view-switch be-tabs" role="tablist">
+                    <button class="btn btn-sm active" id="beTabGrid" role="tab">Budget</button>
+                    <button class="btn btn-sm" id="beTabActual" role="tab">Budget vs actual</button>
+                    <button class="btn btn-sm" id="beTabChanges" role="tab">Change log</button>
+                </div>
+
+                <div id="bePaneGrid">
+                    <div class="be-toolbar" id="beToolbar">
+                        <label class="inline">Name <input type="text" id="beName" maxlength="120"></label>
+                        <button class="btn btn-sm" id="beFill">Fill from last year&hellip;</button>
+                        <label class="inline"><input type="checkbox" id="beShowAll"> Show all accounts</label>
+                        <span class="be-dirty" id="beDirty" hidden>Unsaved changes</span>
+                        <span class="be-spacer"></span>
+                        <button class="btn btn-sm btn-primary" id="beSave">Save</button>
+                        <button class="btn btn-sm btn-danger" id="beDelete">Delete budget</button>
+                    </div>
+                    <p class="muted small" id="beHelp"></p>
+                    <div class="table-wrap be-grid-wrap">
+                        <table class="data be-grid" id="beGrid"></table>
+                    </div>
+                </div>
+
+                <div id="bePaneActual" hidden>
+                    <div class="be-toolbar">
+                        <label class="inline">Up to and including <select id="beThrough"></select></label>
+                    </div>
+                    <div class="chart-box"><canvas id="budgetChart"></canvas></div>
+                    <div class="table-wrap">
+                        <table class="data" id="beSummary"></table>
+                    </div>
+                    <h4 class="be-sub">Per account</h4>
+                    <div class="table-wrap">
+                        <table class="data" id="beAccounts"></table>
+                    </div>
+                    <p class="muted small">Actuals are the posted General Ledger in Ledger Leo (same figures as Leo's Profit &amp; Loss)<span id="beSegNote"></span>. Green = better than budget, red = worse.</p>
+                </div>
+
+                <div id="bePaneChanges" hidden>
+                    <div class="table-wrap">
+                        <table class="data">
+                            <thead><tr><th>When</th><th>Who</th><th>What</th><th class="num">Was</th><th class="num">Now</th></tr></thead>
+                            <tbody id="beChanges"></tbody>
+                        </table>
+                    </div>
+                </div>
             </div>
         </section>
 
@@ -330,6 +403,36 @@
         <div class="actions">
             <button class="btn btn-sm" id="wdCancel">Cancel</button>
             <button class="btn btn-sm btn-danger" id="wdConfirm">Withdraw</button>
+        </div>
+    </dialog>
+
+    <dialog class="pack-dialog" id="budgetDialog">
+        <h3>New budget</h3>
+        <label>Financial year<select id="bdYear"></select></label>
+        <label>Covers<select id="bdSegment"><option value="">The whole company</option></select></label>
+        <label>Name<input type="text" id="bdName" maxlength="120" placeholder="Budget FY2027"></label>
+        <p class="muted small">One budget per financial year for the whole company, plus one per segment (branch / department) if you use segments in Ledger Leo. The dashboard compares with the whole-company budget.</p>
+        <div class="status error" id="bdError" hidden></div>
+        <div class="actions">
+            <button class="btn btn-sm" id="bdCancel">Cancel</button>
+            <button class="btn btn-sm btn-primary" id="bdConfirm">Create</button>
+        </div>
+    </dialog>
+
+    <dialog class="pack-dialog" id="fillDialog">
+        <h3>Fill from last year</h3>
+        <p class="muted small" id="fdIntro">Takes last financial year's actual figures per account per month and adds a growth percentage. You can still change every amount afterwards; nothing is saved until you click Save.</p>
+        <label>Growth % (negative for a decrease)<input type="number" id="fdGrowth" step="0.1" value="0"></label>
+        <label>Apply to<select id="fdScope">
+            <option value="empty">Only accounts that have no budget yet</option>
+            <option value="all">All accounts (overwrites what is there)</option>
+            <option value="income">Income accounts only (overwrites)</option>
+            <option value="expense">Expense accounts only (overwrites)</option>
+        </select></label>
+        <div class="status error" id="fdError" hidden></div>
+        <div class="actions">
+            <button class="btn btn-sm" id="fdCancel">Cancel</button>
+            <button class="btn btn-sm btn-primary" id="fdConfirm">Fill</button>
         </div>
     </dialog>
 

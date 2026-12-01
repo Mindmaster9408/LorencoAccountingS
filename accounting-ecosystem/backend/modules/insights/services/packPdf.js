@@ -136,6 +136,25 @@ function renderPackPdf({ pack, companyName }) {
         ['Debtors — owed to you', money(k.debtors.value), pct(k.debtors.changePct)],
         ['Creditors — you owe', money(k.creditors.value), pct(k.creditors.changePct)],
       ], ['Measure', 'Value', 'Change']);
+      // Phase 3: whole-company budget vs actual, frozen with the pack
+      const bv = f.budget;
+      if (bv) {
+        subheading('Budget vs actual');
+        const varCell = v => `${v.variance >= 0 ? '+' : '-'}${money(Math.abs(v.variance)).replace('-', '')}${v.variancePct == null ? '' : ' (' + pct(v.variancePct) + ')'}`;
+        table([
+          ['Revenue', money(bv.revenue.budget), money(bv.revenue.actual), varCell(bv.revenue)],
+          ['Gross profit', money(bv.grossProfit.budget), money(bv.grossProfit.actual), varCell(bv.grossProfit)],
+          ['Operating expenses', money(bv.operatingExpenses.budget), money(bv.operatingExpenses.actual), varCell(bv.operatingExpenses)],
+          ['Net profit', money(bv.netProfit.budget), money(bv.netProfit.actual), varCell(bv.netProfit)],
+        ], ['Measure', 'Budget', 'Actual', 'Actual vs budget']);
+        const notesB = [];
+        if (bv.prorated) notesB.push('Part-months are pro-rated by calendar days.');
+        if (bv.coverage < 1) notesB.push(`The budget covers ${Math.round(bv.coverage * 100)}% of this period.`);
+        if (notesB.length) {
+          doc.font('Helvetica').fontSize(8).fillColor(MUTED).text(notesB.join(' '), L, doc.y, { width: W });
+          doc.moveDown(0.8);
+        }
+      }
       const ds = (f.trend && f.trend.datasets) || [];
       const find = label => (ds.find(d => d.label === label) || { data: [] }).data;
       const rev = find('Revenue'), np = find('Net Profit');

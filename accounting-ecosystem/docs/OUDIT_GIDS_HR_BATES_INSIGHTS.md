@@ -1,4 +1,4 @@
-# Oudit-gids — HR, Bates (Assets) en Insights-metrieke
+# Oudit-gids — HR, Bates (Assets) en Insights (metrieke, verslagpakke, begrotings)
 
 > **Doel:** hierdie dokument maak 'n latere oudit vinnig. Dit sê wat gebou is, waar dit sit, watter reëls dit moet nakom, hoe om elke reël te toets (lees-alleen SQL plus E2E-skripte), wat Ruan besluit het, en wat nog oop is.
 > **Begin:** 2026-12-01. **Hou dit by:** voeg by elke nuwe fase of regstelling 'n reël by onder "Wysigingslog" (onderaan) en werk "Nog oop" by.
@@ -14,7 +14,8 @@
 | Bates Fase 1 | Live | `45cca7c` | 193 (gelaai) |
 | Insights: People, Fleet, Group | Live | `45cca7c` | geen |
 | Bates Fase 2 (Leo-waardevermindering + afskrywing, herinnerings, Paytime-motor, Stockton-onderdele) | Live | `52beb3d` | 194 + 195 (gelaai 2026-12-01) |
-| Insights Fase 2 (verslagpakke, kommentaar, PDF, e-pos; lees-alleen eienaar-rol `owner_viewer`) | **Gebou + getoets, nog nie gecommit nie** | — | 196 (**gelaai 2026-12-01**, idempotent herloop) |
+| Insights Fase 2 (verslagpakke, kommentaar, PDF, e-pos; lees-alleen eienaar-rol `owner_viewer`) | Live | `cbffc3a` | 196 (gelaai 2026-12-01) |
+| Insights Fase 3 (begrotings: begroting teenoor werklik op die dashboard, in pakke en per begroting) | **Gebou + getoets, nog nie gecommit nie** | — | 197 (**gelaai 2026-12-01**, idempotent herloop) |
 
 Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metrics.md` (repo-wortel).
 
@@ -59,6 +60,13 @@ Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metr
   - `modules/insights/packRoutes.js`: `/api/insights/packs…`
   - `modules/insights/services/packService.js` (konsep → publiseer met gevriesde syfers → onttrek; kommentaar; e-pos), `packPdf.js` (PDF uit die snapshot), `packAccess.js` (wie mag lees/bou/kommentaar lewer)
   - frontend: `frontend-insights/` "Report packs"-oortjie (lys, konsep-redigeerder, voorskou, publiseer-dialoog, onttrek, PDF, kommentaar)
+- **Fase 3 (begrotings):**
+  - migrasie `197_insights_budgets.sql`: `insights_budgets` (een per maatskappy + boekjaar + segment), `insights_budget_lines` (bedrag per rekening per maand), `insights_budget_changes` (veranderingslog, onveranderlik) + snellers
+  - `modules/insights/budgetRoutes.js`: `/api/insights/budgets…`
+  - `modules/insights/services/budgetService.js`: vaslegging, "verlede jaar + %", begroting teenoor werklik, `budgetForPeriod` vir die dashboard (deeltydse maande pro rata per dag)
+  - `overviewService.js` `financeSection`: `finance.budget` (null sonder begroting) — daarom vries pakke dit outomaties in hul snapshot; `packPdf.js` druk 'n "Budget vs actual"-tabel
+  - `packAccess.js`: `canViewBudgets` (volg `GL_REPORTS.VIEW`) en `canManageBudgets` (`INSIGHTS_BUDGETS.MANAGE` op die regte rol)
+  - frontend: "Budgets"-oortjie (lys, rooster met subtotale, invul uit verlede jaar, teenoor werklik met grafiek, veranderingslog); begrotingslyn op die Revenue-, Gross profit- en Net profit-kaarte en stippellyne op die neiginggrafiek
 - **Lees-alleen eienaar (`owner_viewer`):**
   - `config/permissions.js`: rol `owner_viewer` (vlak 10, in geen rolgroep nie), `INSIGHTS_PACKS`-toestemmings, `canManageRole`-reël (net rolle wat finansies mag sien, mag die rol toeken)
   - `shared/services/restrictedRoles.js`: die **harde gewitlys** van API's vir die rol (standaard WEIER)
@@ -92,7 +100,15 @@ Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metr
 
 | 2026-12-01 | Insights Fase 2 = verslagpakke. **Nuwe lees-alleen rol** vir eienaars (`owner_viewer`). **Net die rekenmeester/praktyk** bou en publiseer pakke; eienaars lees en lewer kommentaar. Ook: e-pos aan eienaars by publiseer, PDF-aflaai, kommentaar/vrae. |
 
+| 2026-12-01 | Insights Fase 3 = begrotings eerste (KPI-biblioteek en bedryfspakke later). Die **rekenmeester/praktyk én die kliënt se eie besigheidseienaar** lê begrotings vas; `owner_viewer` lees net. Bedrag **per rekening per maand**. Vaslegging in 'n **rooster in die app** en "**begin by verlede jaar + %**" (Excel-invoer nie gekies nie). |
+
 Keuses wat Claude self gemaak het (bevestig by 'n oudit):
+- Begrotings: een begroting per maatskappy per boekjaar vir die hele maatskappy, plus opsioneel een per Leo-segment (tak/departement). Die dashboard en pakke vergelyk net met die **hele-maatskappy**-begroting; segmentbegrotings word op hul eie "Budget vs actual"-oortjie teen net daardie segment se inskrywings vergelyk.
+- 'n Begroting begin altyd in die maatskappy se boekjaar-beginmaand (`companies.financial_year_end`), en word benoem volgens die **eindjaar** (FY2027 = Mrt 2026 – Feb 2027).
+- Deel van 'n maand op die dashboard (bv. "maand tot datum") = die maand se begroting **pro rata per kalenderdag**. Die kaart se info-ikoon sê dit, en ook as die begroting net 'n deel van die tydperk dek.
+- Teken soos Leo se P&L: inkomste en uitgawes albei positief in hul normale rigting; totale gaan deur Leo se eie `buildProfitLossTotals`. "Gunstig" = meer inkomste/wins of minder uitgawes as begroot.
+- "Begin by verlede jaar + %" vul net die rooster in die blaaier se geheue; niks word gestoor tot op Save nie. Verstek: net rekeninge wat nog leeg is.
+- 'n Begroting kan uitgevee word (die veranderingslog bly). Gepubliseerde pakke hou hul gevriesde begrotingsyfers.
 - Verslagpakke: by publiseer word die syfers **gevries** (snapshot); 'n gepubliseerde pak kan net **onttrek** word (met rede), nooit verander of uitgevee nie. Regstelling = onttrek + nuwe pak.
 - Die publiseer-e-pos bevat **geen syfers nie**, net 'n skakel; een e-pos per eienaar (hulle sien nie mekaar se adresse nie); ontvangers moet direkte `owner_viewer`/`business_owner`-lede van die maatskappy met 'n e-posadres wees.
 - 'n Kliënt se eie `business_owner` (direk) lees pakke maar bou dit nie. 'n Praktyk-eienaar wat 'n kliënt **deur die praktyk** oopmaak (ook rol `business_owner`), mag bou.
@@ -245,6 +261,31 @@ SELECT c.id FROM insights_pack_comments c JOIN insights_pack_comments p ON p.id 
 SELECT user_id, company_id, apps_access FROM user_company_access WHERE role = 'owner_viewer' AND apps_access IS NOT NULL AND NOT (apps_access <@ ARRAY['insights']::text[]);
 ```
 
+### 4.6c Insights-begrotings
+| Reël | Toets |
+|---|---|
+| Net rekenmeester/praktyk/besigheidseienaar/super admin lê vas; `owner_viewer`, winkelbestuurder, payroll_admin, kassier nie. | `tests/insights-budgets.test.js` + E2E `insights_budgets_e2e` |
+| Begrotings lees = `GL_REPORTS.VIEW`; `owner_viewer` lees soos 'n eienaar. | Unit-toets + E2E |
+| "Werklik" = Leo se P&L vir dieselfde datums (geen eie berekening). | E2E vergelyk "actual to date" met die dashboard se Leo-syfers vir die boekjaar tot datum |
+| Begrotingslyne net op inkomste-/uitgaweverekeninge van dieselfde maatskappy. | DB-sneller `insights_budget_lines_company_chk` + API-validering |
+| Een begroting per maatskappy + boekjaar + segment. | Unieke indeks `uq_insights_budgets_year` |
+| Elke verandering word gelog; die log kan nie verander of uitgevee word nie (oorleef 'n uitgeveede begroting). | DB-sneller `insights_budget_changes_guard` |
+| Pakke vries die begroting; latere begrotingswysigings verander nie 'n gepubliseerde pak nie. | E2E |
+| Deeltydse maande pro rata per dag. | Unit-toets `monthShare` + E2E (helfte van 'n maand) |
+
+```sql
+-- Begrotingslyne waarvan die maatskappy nie by die begroting pas nie (moet 0 wees)
+SELECT l.id FROM insights_budget_lines l JOIN insights_budgets b ON b.id = l.budget_id WHERE b.company_id <> l.company_id;
+-- Begrotingslyne op rekeninge van 'n ander maatskappy of wat nie inkomste/uitgawe is nie (moet 0 wees)
+SELECT l.id FROM insights_budget_lines l JOIN accounts a ON a.id = l.account_id WHERE a.company_id <> l.company_id OR a.type NOT IN ('income','expense');
+-- Segmentbegrotings op 'n segment van 'n ander maatskappy (moet 0 wees)
+SELECT b.id FROM insights_budgets b JOIN coa_segment_values v ON v.id = b.segment_value_id JOIN coa_segments s ON s.id = v.segment_id WHERE s.company_id <> b.company_id;
+-- Begrotings wat nie in die maatskappy se boekjaar-beginmaand begin nie (inligting; die API dwing dit by skep af)
+SELECT b.id, b.company_id, b.fy_start, c.financial_year_end FROM insights_budgets b JOIN companies c ON c.id = b.company_id;
+-- Lyne sonder 'n ooreenstemmende log-ry (inligting: elke gestoorde sel behoort 'n 'line'-ry te hê)
+SELECT l.id FROM insights_budget_lines l WHERE NOT EXISTS (SELECT 1 FROM insights_budget_changes c WHERE c.budget_id = l.budget_id AND c.account_id = l.account_id AND c.month_index = l.month_index AND c.event = 'line');
+```
+
 ### 4.7 Herinnerings-e-posse
 | Reël | Toets |
 |---|---|
@@ -268,8 +309,9 @@ Unit-toetse (`backend/tests/`):
 - `assets-phase2.test.js`
 - `insights-people-fleet-group.test.js`
 - `insights-packs.test.js` (gewitlys, rol-opstelling, pak-validering, e-pos sonder syfers, PDF)
+- `insights-budgets.test.js` (datums en boekjaar-etiket, pro rata, Leo-groepering, afwykings, selvalidering, toegang, dashboard-begroting met gemockte DB, PDF)
 
-Volle suite: `npm test` (1753 het geslaag op 2026-12-01). Lint: `npm run lint` (0 foute).
+Volle suite: `npm test` (1786 het geslaag op 2026-12-01, ná Fase 3). Lint: `npm run lint` (0 foute).
 
 E2E-skripte (`backend/scripts/e2e/`). Loop dit vanuit `accounting-ecosystem/backend`. Hulle bou 'n mini-Express-app met dieselfde middleware-ketting as `server.js`:
 
@@ -281,6 +323,7 @@ E2E-skripte (`backend/scripts/e2e/`). Loop dit vanuit `accounting-ecosystem/back
 | `node scripts/e2e/insights_e2e.js` | nee (net lees; groep oor gebruiker 1 se maatskappye) | 18/18 |
 | `node scripts/e2e/payroll_parity.js` | nee (net lees) | presies |
 | `node scripts/e2e/insights_packs_e2e.js` | ja, net in 51: skep 'n toets-`owner_viewer` (fiktiewe e-pos; word aan die einde gedeaktiveer), publiseer en onttrek 'n toetspak (bly, want gepubliseerde pakke is onuitveebaar), stuur **geen** regte e-pos nie (stub) | **47/47 op 2026-12-01** (toetsgebruiker 47 gedeaktiveer; 3 onttrekte toetspakke bly in 51 — 2 van herlope terwyl die script self reggemaak is) |
+| `node scripts/e2e/insights_budgets_e2e.js` | ja, net in 51: skep 'n begroting vir 51 se **huidige** boekjaar (weier as daar reeds een is), toets dit teen Leo, vries dit in 'n toetspak (onttrek; bly), en vee die begroting uit. Die veranderingslog bly (onveranderlik). Heraktiveer en deaktiveer weer die toets-`owner_viewer` | **37/37 op 2026-12-01** (eerste lopie; begroting uitgevee, 29 log-rye bly, 1 onttrekte toetspak bly in 51, toetsgebruiker gedeaktiveer) |
 
 Let wel:
 - Plaaslik wys `DATABASE_URL` na 'n ander databasis. Die skripte wat Leo se pg-pool nodig het, stel `ACCOUNTING_DATABASE_URL = SUPABASE_DB_URL` in hul eie proses. Render word nie geraak nie.
@@ -325,7 +368,9 @@ Toetsdata wat in 51 gelos is: bates 1–12 (sommige verkoop of ontkoppel), toets
    - Pakke: kennisgewing aan die rekenmeester as 'n eienaar 'n vraag vra (nou net sigbaar in die pak se kommentaartelling);
    - pakke: "syfers het sedert publiseer verander"-waarskuwing (vergelyk snapshot met regstreeks);
    - pakke: Excel-uitvoer (nie gevra in Fase 2 nie);
-   - Insights Fase 3 volgens die konsep: begrotings en KPI's.
+   - ~~Insights Fase 3: begrotings~~ gebou 2026-12-01 (migrasie 197 gelaai, E2E 37/37).
+   - Fase 3b: KPI-biblioteek (debiteurdae, loon as % van omset, voorraaddae …) met teikens, en bedryfspakke (hotel RevPAR/ADR, kleinhandel, vervaardiging);
+   - begrotings: Excel/CSV-invoer (nie gekies nie); segmentkeuse op die dashboard; 'n tweede "hersiene" begroting per jaar; begroting vir balansstaat/kontantvloei.
 8. Die hotel-onderhoudsprogram bly apart; niks om te doen tensy Ruan dit vra nie.
 
 ---
@@ -341,3 +386,6 @@ Toetsdata wat in 51 gelos is: bates 1–12 (sommige verkoop of ontkoppel), toets
 | 2026-12-01 | Desktop-app / offline-TODO van Ruan bygevoeg | Claude |
 | 2026-12-01 | Insights Fase 2 gebou (verslagpakke, kommentaar, PDF, e-pos, `owner_viewer`-rol met harde gewitlys). Unit-toetse 17/17, volle suite 1770, lint 0 foute. Migrasie 196 en E2E wag op Ruan. | Claude |
 | 2026-12-01 | Ruan het ja gesê: migrasie 196 gelaai (+ herloop: idempotent; 3 tabelle, RLS aan, 2 snellers). E2E 47/47 in 51. Drie scriptfoute reggemaak: `sso-launch` gee `appToken` (nie `token`), JSONB hou nie sleutelvolgorde nie (vergelyk gesorteer), herloop heraktiveer die toetsgebruiker. 4.6b SQL-kontroles: alles 0. | Claude |
+| 2026-12-01 | Insights Fase 2 gecommit + gepush (`cbffc3a`). | Claude |
+| 2026-12-01 | Insights Fase 3 (begrotings) gebou volgens Ruan se keuses. Unit-toetse 16/16, volle suite 1786, lint 0 foute. Migrasie 197 en E2E wag op Ruan. | Claude |
+| 2026-12-01 | Ruan het ja gesê: migrasie 197 gelaai (+ herloop: idempotent; 3 tabelle, RLS aan, 2 snellers). E2E 37/37 in 51 op die eerste lopie (insluitend pariteit met Leo se P&L). 4.6c SQL-kontroles: alles 0. | Claude |

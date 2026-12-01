@@ -194,3 +194,40 @@ tr.total td { font-weight: 700; border-top: 1px solid var(--border); }
 .comment-form .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .replying { font-size: 0.8rem; color: var(--accent-2); }
 @media (max-width: 760px) { .pack-form .row { grid-template-columns: 1fr; } }
+
+/* ── Budgets (Phase 3, 2026-12-01) ─────────────────────────────────────── */
+.kpi-budget { font-size: 0.74rem; color: var(--muted); margin-top: 4px; border-top: 1px dashed var(--border); padding-top: 4px; }
+.kpi-budget .up { color: var(--up); font-weight: 600; }
+.kpi-budget .down { color: var(--down); font-weight: 600; }
+.be-tabs { margin: 4px 0 12px; }
+.be-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+.be-toolbar input[type="text"] { width: 240px; }
+.be-spacer { flex: 1; }
+.be-dirty { color: var(--warn); font-size: 0.8rem; font-weight: 600; }
+.be-sub { margin: 16px 0 8px; font-size: 0.9rem; }
+.be-grid-wrap { max-height: 70vh; overflow: auto; }
+table.be-grid { font-size: 0.78rem; }
+table.be-grid th, table.be-grid td { padding: 3px 4px; }
+table.be-grid thead th { position: sticky; top: 0; background: #0f1524; z-index: 2; text-align: right; }
+table.be-grid thead th:first-child { text-align: left; }
+table.be-grid td:first-child, table.be-grid th:first-child { position: sticky; left: 0; background: #0f1524; z-index: 1; min-width: 220px; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.be-grid thead th:first-child { z-index: 3; }
+table.be-grid input {
+    width: 84px; text-align: right; padding: 4px 6px; font-size: 0.78rem;
+    background: rgba(255, 255, 255, 0.04); border: 1px solid transparent; border-radius: 6px;
+}
+table.be-grid input:hover { border-color: var(--border); }
+table.be-grid input.changed { border-color: rgba(250, 204, 21, 0.6); }
+table.be-grid input.total { width: 100px; font-weight: 600; }
+table.be-grid input[readonly] { background: transparent; cursor: default; }
+table.be-grid tr.sec td { font-weight: 700; color: var(--accent-2); padding-top: 10px; background: transparent; }
+table.be-grid tr.sec td:first-child { background: #0f1524; }
+table.be-grid tr.sub td { font-weight: 700; border-top: 1px solid var(--border); }
+table.be-grid tr.net td { font-weight: 700; color: var(--accent); border-top: 2px solid var(--border); }
+table.be-grid tr.inactive td:first-child { color: var(--muted); font-style: italic; }
+.row-btn { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0 3px; font-size: 0.8rem; }
+.row-btn:hover { color: var(--text); }
+.pack-dialog label { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+.pack-dialog select, .pack-dialog input[type="text"], .pack-dialog input[type="number"] { width: 100%; }
+td.good { color: var(--up); }
+td.bad { color: var(--down); }

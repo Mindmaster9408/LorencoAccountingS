@@ -1,5 +1,5 @@
 /**
- * Insights — who may read, build and comment (Phase 2, 2026-12-01)
+ * Insights — who may read, build and comment (Phase 2, 2026-12-01; budgets Phase 3)
  *
  * owner_viewer (read-only business owner, Ruan 2026-12-01):
  *   * sees the same Insights dashboard sections as a business owner — finance,
@@ -42,4 +42,17 @@ function canManagePacks(req) {
   return role === 'business_owner' && !!req.companyAccess?.via_practice_id;
 }
 
-module.exports = { readRole, forReading, canViewPacks, canCommentPacks, canManagePacks };
+/**
+ * Budgets (Phase 3, Ruan 2026-12-01): seeing a budget follows GL_REPORTS.VIEW
+ * (owner_viewer reads like a business owner); capturing = INSIGHTS_BUDGETS.MANAGE
+ * on the REAL role, so owner_viewer can never write.
+ */
+function canViewBudgets(req) {
+  return !!req.user?.isSuperAdmin || hasPermission(readRole(req.user?.role), 'GL_REPORTS', 'VIEW');
+}
+
+function canManageBudgets(req) {
+  return !!req.user?.isSuperAdmin || hasPermission(req.user?.role, 'INSIGHTS_BUDGETS', 'MANAGE');
+}
+
+module.exports = { readRole, forReading, canViewPacks, canCommentPacks, canManagePacks, canViewBudgets, canManageBudgets };

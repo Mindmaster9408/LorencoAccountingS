@@ -18,6 +18,9 @@
  * Phase 2 (2026-12-01): report packs (packRoutes.js) are the only writes —
  * packs, comments and e-mail log in their own insights_* tables (migration 196).
  * Read-only owners (role owner_viewer) see the dashboard + published packs.
+ * Phase 3 (2026-12-01): budgets (budgetRoutes.js, migration 197) — captured by
+ * the accountant/practice or the business owner; budget vs actual on the
+ * dashboard, in packs (frozen) and per budget.
  * ============================================================================
  */
 
@@ -26,13 +29,13 @@ const { supabase } = require('../../config/database');
 const { requireCompany } = require('../../middleware/auth');
 const { buildOverview, _internal: { isValidDate } } = require('./services/overviewService');
 const { buildGroup, groupCandidates } = require('./services/groupService');
-const { canViewPacks, canCommentPacks, canManagePacks } = require('./services/packAccess');
+const { canViewPacks, canCommentPacks, canManagePacks, canViewBudgets, canManageBudgets } = require('./services/packAccess');
 
 const router = express.Router();
 const MAX_RANGE_DAYS = 3 * 366; // keeps one request bounded
 
 router.get('/status', (req, res) => {
-  res.json({ module: 'insights', status: 'active', version: '0.2.0' });
+  res.json({ module: 'insights', status: 'active', version: '0.3.0' });
 });
 
 router.use(requireCompany);
@@ -59,6 +62,8 @@ router.get('/context', async (req, res) => {
         viewPacks: canViewPacks(req),
         commentPacks: canCommentPacks(req),
         managePacks: canManagePacks(req),
+        viewBudgets: canViewBudgets(req),
+        manageBudgets: canManageBudgets(req),
         readOnly: req.user?.role === 'owner_viewer',
       },
     });
@@ -139,5 +144,7 @@ router.get('/group', async (req, res) => {
 
 // Report packs (Phase 2)
 router.use(require('./packRoutes'));
+// Budgets + budget vs actual (Phase 3)
+router.use(require('./budgetRoutes'));
 
 module.exports = router;
