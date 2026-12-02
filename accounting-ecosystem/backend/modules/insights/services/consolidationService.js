@@ -43,7 +43,7 @@
 
 const { supabase } = require('../../../config/database');
 const db = require('../../accounting/config/database');
-const { fetchAccountBalances, aggregateLines } = require('../../accounting/services/glReportData');
+const { accountSums } = require('./financeData');
 const { classifyAccountBalance, buildProfitLossTotals, monthRangeLabels } = require('../../accounting/services/profitLossService');
 const lib = require('./kpiLibrary');
 
@@ -168,29 +168,33 @@ function minorityShare(value, ownershipPct, isParent) {
 
 // ─── Data ────────────────────────────────────────────────────────────────────
 
+/**
+ * One member's own books. Phase 7 (speed): the database sums debit / credit per
+ * account (financeData.accountSums — same journal rules as fetchAccountBalances)
+ * instead of three fetches of every line; Leo's classification is unchanged.
+ */
 async function memberBooks(companyId, from, to, windowFrom) {
-  const pl = await fetchAccountBalances(companyId, { fromDate: windowFrom, toDate: to, types: ['income', 'expense'] });
-  const bs = await fetchAccountBalances(companyId, { asOfDate: to, types: ['asset', 'liability', 'equity'] });
-  const plAll = await fetchAccountBalances(companyId, { asOfDate: to, types: ['income', 'expense'] });
-
-  const periodLines = pl.lines.filter(l => { const d = dateStr(l.date); return d >= from && d <= to; });
-  const periodTotals = plTotals(pl.accounts, aggregateLines(periodLines));
-  const byMonth = {};
-  for (const l of pl.lines) {
-    const m = dateStr(l.date).slice(0, 7);
-    if (!byMonth[m]) byMonth[m] = [];
-    byMonth[m].push(l);
-  }
+  const { accounts, sums, months } = await accountSums(companyId, { period: { from, to }, upto: { to } }, { from: windowFrom, to });
+  const plAccounts = accounts.filter(a => a.type === 'income' || a.type === 'expense');
+  const bsAccounts = accounts.filter(a => a.type === 'asset' || a.type === 'liability' || a.type === 'equity');
   const monthly = {};
-  for (const [m, ls] of Object.entries(byMonth)) monthly[m] = plTotals(pl.accounts, aggregateLines(ls));
-
-  const profitToDate = plTotals(plAll.accounts, aggregateLines(plAll.lines)).netProfit;
-  const bsLines = balanceSheetOf(bs.accounts, aggregateLines(bs.lines), profitToDate);
+  for (const [m, agg] of Object.entries(months)) monthly[m] = plTotals(plAccounts, agg);
+  const profitToDate = plTotals(plAccounts, sums.upto).netProfit;
+  const bsLines = balanceSheetOf(bsAccounts, sums.upto, profitToDate);
   return {
-    plAccounts: pl.accounts, bsAccounts: bs.accounts,
-    pl: periodTotals, monthly, bs: bsLines, bsTotals: bsTotals(bsLines),
-    hasLedger: pl.journalCount > 0 || bs.journalCount > 0,
+    plAccounts, bsAccounts,
+    pl: plTotals(plAccounts, sums.period), monthly, bs: bsLines, bsTotals: bsTotals(bsLines),
+    hasLedger: Object.keys(sums.upto).length > 0,
   };
+}
+
+/** Runs async tasks at most `limit` at a time (keeps Leo's shared pg pool calm). */
+async function limited(tasks, limit = 2) {
+  const out = new Array(tasks.length);
+  let next = 0;
+  const worker = async () => { while (next < tasks.length) { const i = next++; out[i] = await tasks[i](); } };
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+  return out;
 }
 
 async function linkedParties(memberIds) {
@@ -308,6 +312,20 @@ async function loadGroup(groupId) {
   return group;
 }
 
+/**
+ * Phase 7: total intercompany receivable / payable of a group at a date — the same
+ * GL control lines the consolidation eliminates (used by the group 3-way forecast).
+ */
+async function intercompanyBalancesAt(group, date) {
+  const memberIds = group.members.map(m => m.companyId);
+  const journalMap = await intercompanyJournals(await linkedParties(memberIds));
+  let receivable = 0, payable = 0;
+  for (const x of await intercompanyBalances(journalMap, date)) {
+    if (x.side === 'seller') receivable += x.amount; else payable += x.amount;
+  }
+  return { receivable: r2(receivable), payable: r2(payable) };
+}
+
 // ─── Consolidation ───────────────────────────────────────────────────────────
 
 /**
@@ -323,9 +341,10 @@ async function consolidate(group, from, to) {
   const trendMonths = monthRangeLabels(trendFrom, to);
   const warnings = [];
 
-  // 1. Each member's own books (one at a time — Leo's pg pool is shared)
+  // 1. Each member's own books (two at a time — each is 3 requests; Leo's pg pool is shared)
   const books = new Map();
-  for (const m of members) books.set(m.companyId, await memberBooks(m.companyId, from, to, windowFrom));
+  const loaded = await limited(members.map(m => () => memberBooks(m.companyId, from, to, windowFrom)));
+  members.forEach((m, i) => books.set(m.companyId, loaded[i]));
   for (const m of members) {
     const b = books.get(m.companyId);
     if (!b.hasLedger) warnings.push(`${m.name} has no posted entries in Ledger Leo yet — its column is zero.`);
@@ -500,6 +519,8 @@ async function consolidate(group, from, to) {
       trend,
     },
     ratios,
+    // Phase 7: the inputs of the ratios, so group targets / revenue growth can be applied on top
+    kpiInput: { days, pl: groupPl, bal },
     warnings,
     notes: [
       'Full consolidation: 100% of each company, with the part owned by minority shareholders shown separately.',
@@ -512,6 +533,7 @@ async function consolidate(group, from, to) {
 module.exports = {
   loadGroup,
   consolidate,
+  intercompanyBalancesAt,
   PL_LINES, BS_SECTIONS,
   _internal: { bsLineOf, balanceSheetOf, bsTotals, plTotals, addReversed, addAsIs, manualApplies, minorityShare, emptyBs },
 };

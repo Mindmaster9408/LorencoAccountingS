@@ -1,0 +1,682 @@
+{
+  "app": "insights",
+  "note": "Wolfie — Insights help articles (2026-12-02). Loaded as DRAFT by scripts/seed-sevco-help.js; a super user approves each in SEVCO → App Help before Wolfie uses it. Button and screen names match frontend-insights/index.html.",
+  "articles": [
+    {
+      "slug": "begin/wat-is-insights",
+      "screen_url": "/insights/",
+      "screen_name": "Insights dashboard",
+      "tags": [
+        "insights",
+        "begin",
+        "start",
+        "dashboard",
+        "oorsig",
+        "overview",
+        "what",
+        "wat",
+        "owner",
+        "eienaar"
+      ],
+      "af": {
+        "title": "Wat is Insights en waar kom die syfers vandaan?",
+        "body": "1. Maak Insights oop met die Insights-teël op die ECO Hub.\n2. Bo-aan kies jy die tydperk (bv. Last month). Die kaarte en grafieke wys daardie tydperk, vergelyk met die vorige tydperk.\n3. Financial performance kom uit Ledger Leo se geposte boeke (sonder BTW). Till sales kom uit Checkout Charlie, People & payroll uit Paytime (net gefinaliseerde payroll) en Fleet uit Assets.\n4. 'n Afdeling verskyn net as daardie app gebruik word en jou rol dit mag sien.\nLet wel: Insights verander nooit jou boeke nie — dit lees net."
+      },
+      "en": {
+        "title": "What is Insights and where do the figures come from?",
+        "body": "1. Open Insights with the Insights tile on the ECO Hub.\n2. At the top, choose the period (e.g. Last month). The cards and charts show that period, compared with the previous period.\n3. Financial performance comes from Ledger Leo's posted books (excl. VAT). Till sales come from Checkout Charlie, People & payroll from Paytime (finalized payroll only) and Fleet from Assets.\n4. A section only appears when that app is in use and your role may see it.\nNote: Insights never changes your books — it only reads them."
+      }
+    },
+    {
+      "slug": "begin/kontrolelys",
+      "screen_url": "/insights/",
+      "screen_name": "Getting started",
+      "tags": [
+        "begin",
+        "start",
+        "kontrolelys",
+        "checklist",
+        "getting started",
+        "setup",
+        "opstel",
+        "eerste",
+        "first"
+      ],
+      "af": {
+        "title": "Aan die gang: die kontrolelys",
+        "body": "1. Maak Insights oop. As die opstelling nog nie klaar is nie, wys bo-aan die paneel Getting started met sewe stappe.\n2. Elke stap word self afgemerk sodra die ding bestaan: boeke in Leo, bank op datum, begroting, KPI-teikens, minimum kontant, 'n eienaar wat kan inteken en die eerste report pack.\n3. Klik die knoppie langs 'n stap om reguit na die regte skerm te gaan.\n4. As al sewe klaar is, verdwyn die paneel.\nLet wel: net die rekenmeester, die praktyk of die besigheidseienaar sien die kontrolelys — 'n lees-alleen eienaar nie."
+      },
+      "en": {
+        "title": "Getting started: the checklist",
+        "body": "1. Open Insights. While setup is not finished, the Getting started panel shows seven steps at the top.\n2. Each step ticks itself as soon as the thing exists: books in Leo, bank up to date, budget, key ratio targets, minimum cash, an owner who can log in and the first report pack.\n3. Click the button next to a step to go straight to the right screen.\n4. When all seven are done, the panel disappears.\nNote: only the accountant, the practice or the business owner sees the checklist — a read-only owner does not."
+      }
+    },
+    {
+      "slug": "dashboard/tydperk",
+      "screen_url": "/insights/",
+      "screen_name": "Period",
+      "tags": [
+        "tydperk",
+        "period",
+        "maand",
+        "month",
+        "datum",
+        "date",
+        "custom",
+        "vergelyk",
+        "compare",
+        "jaar",
+        "year"
+      ],
+      "af": {
+        "title": "Die tydperk kies en vergelyk",
+        "body": "1. Kies bo-aan in die keuselys: This month to date, Last month, Last 3 full months, This calendar year to date of Last 12 full months.\n2. Vir eie datums: kies Custom…, vul die van- en tot-datum in en klik Apply.\n3. Onder die knoppies staan watter tydperk vergelyk word (bv. die vorige maand, of dieselfde datums verlede jaar vir jaar-tot-datum).\n4. Die pyltjies op die kaarte wys die verandering teenoor daardie vergelyking."
+      },
+      "en": {
+        "title": "Choosing and comparing the period",
+        "body": "1. At the top, choose from the list: This month to date, Last month, Last 3 full months, This calendar year to date or Last 12 full months.\n2. For your own dates: choose Custom…, fill in the from and to date and click Apply.\n3. Below the buttons it says which period is compared (e.g. the previous month, or the same dates last year for year-to-date).\n4. The arrows on the cards show the change against that comparison."
+      }
+    },
+    {
+      "slug": "dashboard/kaarte",
+      "screen_url": "/insights/",
+      "screen_name": "Financial performance",
+      "tags": [
+        "kaarte",
+        "cards",
+        "omset",
+        "revenue",
+        "wins",
+        "profit",
+        "marge",
+        "margin",
+        "kontant",
+        "cash",
+        "debiteure",
+        "debtors",
+        "krediteure",
+        "creditors"
+      ],
+      "af": {
+        "title": "Wat beteken die finansiële kaarte?",
+        "body": "1. Revenue: verkope volgens Leo, sonder BTW.\n2. Gross profit en Gross margin: omset min koste van verkope, en as persentasie van omset.\n3. Net profit: wins ná alle uitgawes (min waardevermindering en finansieringskoste).\n4. Cash in bank: die netto bankposisie aan die einde van die tydperk — 'n oortrokke rekening trek dit af.\n5. Debtors is wat kliënte jou skuld; Creditors is wat jy verskaffers skuld.\n6. As daar 'n begroting is, wys elke kaart ook Budget en hoe ver bo of onder.\nLet wel: die syfers kom uit geposte joernale; konsepte tel nie."
+      },
+      "en": {
+        "title": "What do the financial cards mean?",
+        "body": "1. Revenue: sales according to Leo, excluding VAT.\n2. Gross profit and Gross margin: revenue minus cost of sales, and as a percentage of revenue.\n3. Net profit: profit after all expenses (incl. depreciation and finance costs).\n4. Cash in bank: the net bank position at the end of the period — an overdraft reduces it.\n5. Debtors is what customers owe you; Creditors is what you owe suppliers.\n6. When there is a budget, each card also shows Budget and how far above or below.\nNote: the figures come from posted journals; drafts do not count."
+      }
+    },
+    {
+      "slug": "dashboard/what-changed",
+      "screen_url": "/insights/",
+      "screen_name": "What changed",
+      "tags": [
+        "what changed",
+        "kommentaar",
+        "commentary",
+        "verduideliking",
+        "why",
+        "hoekom",
+        "sean",
+        "feite",
+        "facts"
+      ],
+      "af": {
+        "title": "Die paneel What changed",
+        "body": "1. Onder Financial performance staan What changed: kort sinne oor wat die meeste verander het (omset, marge, die grootste uitgawes, netto wins, begroting, kontant, debiteure en KPI's in die rooi).\n2. Die sinne word deur reëls uit dieselfde Leo-syfers geskryf, so hulle is altyd reg.\n3. As Sean (plaaslike AI) 'n gladder weergawe geskryf het, sien jy 'n paragraaf; klik Show the facts vir die oorspronklike sinne.\n4. Sean se weergawe word net gewys as elke getal daarin ook in die feite staan.\nLet wel: dit is 'n opsomming van die syfers, nie advies nie."
+      },
+      "en": {
+        "title": "The What changed panel",
+        "body": "1. Under Financial performance is What changed: short sentences on what changed most (revenue, margin, the biggest expenses, net profit, budget, cash, debtors and key ratios in the red).\n2. The sentences are written by rules from the same Leo figures, so they are always right.\n3. When Sean (local AI) has written a smoother version, you see a paragraph; click Show the facts for the original sentences.\n4. Sean's version is only shown when every number in it is also in the facts.\nNote: it summarises the figures — it is not advice."
+      }
+    },
+    {
+      "slug": "dashboard/verkope",
+      "screen_url": "/insights/",
+      "screen_name": "Till sales",
+      "tags": [
+        "verkope",
+        "sales",
+        "till",
+        "kassa",
+        "charlie",
+        "pos",
+        "winkel",
+        "store",
+        "kategorie",
+        "category",
+        "filter",
+        "produk",
+        "product"
+      ],
+      "af": {
+        "title": "Kassaverkope (Checkout Charlie) en die filters",
+        "body": "1. Till sales wys voltooide kassaverkope met BTW: verkope, aantal bestellings en gemiddelde bestelling.\n2. Gebruik Filters om op winkel/kassa, produkkategorie of betaalmetode te filter. Klik Clear om terug te gaan na alles.\n3. Top performing products vergelyk elke produk met dieselfde datums verlede jaar.\n4. Latest sales wys die nuutste verkope in die tydperk.\nLet wel: kassaverkope sluit BTW in; Leo se omset nie — die twee getalle verskil dus."
+      },
+      "en": {
+        "title": "Till sales (Checkout Charlie) and the filters",
+        "body": "1. Till sales shows completed till sales incl. VAT: sales, number of orders and average order.\n2. Use Filters to narrow to a store/till, product category or payment method. Click Clear to go back to everything.\n3. Top performing products compares each product with the same dates last year.\n4. Latest sales shows the newest sales in the period.\nNote: till sales include VAT; Leo's revenue does not — so the two numbers differ."
+      }
+    },
+    {
+      "slug": "dashboard/mense-en-vloot",
+      "screen_url": "/insights/",
+      "screen_name": "People & payroll",
+      "tags": [
+        "mense",
+        "people",
+        "payroll",
+        "salaris",
+        "salary",
+        "werknemers",
+        "employees",
+        "hr",
+        "vloot",
+        "fleet",
+        "voertuie",
+        "vehicles",
+        "assets"
+      ],
+      "af": {
+        "title": "People & payroll en Fleet",
+        "body": "1. People & payroll wys koptelling, aansluiters en vertrekkers, en die payroll-koste vir die maatskappy uit Paytime.\n2. Net gefinaliseerde (vasgemaakte) payroll tel — 'n payslip wat nog oop is, verskyn nie.\n3. HR — needs attention lys sake uit die HR-app wat aandag nodig het.\n4. Fleet & equipment wys die bedryfskoste van voertuie en toerusting en wat binnekort verval (lisensies, dienste).\nLet wel: 'n lees-alleen eienaar sien nie HR se dissiplinêre rekords nie."
+      },
+      "en": {
+        "title": "People & payroll and Fleet",
+        "body": "1. People & payroll shows headcount, starters and leavers, and the payroll cost to company from Paytime.\n2. Only finalized (locked) payroll counts — a payslip that is still open does not appear.\n3. HR — needs attention lists items from the HR app that need attention.\n4. Fleet & equipment shows the running costs of vehicles and equipment and what expires soon (licences, services).\nNote: a read-only owner does not see HR disciplinary records."
+      }
+    },
+    {
+      "slug": "kpi/sleutelverhoudings",
+      "screen_url": "/insights/",
+      "screen_name": "Key ratios",
+      "tags": [
+        "kpi",
+        "ratios",
+        "verhoudings",
+        "sleutel",
+        "key",
+        "groen",
+        "green",
+        "rooi",
+        "red",
+        "oranje",
+        "amber",
+        "debtor days",
+        "marge"
+      ],
+      "af": {
+        "title": "Key ratios: wat die kleure beteken",
+        "body": "1. Key ratios staan bo die finansiële kaarte: bv. bruto marge, netto marge, debiteure-dae, krediteure-dae, huidige verhouding en (met Charlie) kassa-verhoudings.\n2. Beweeg oor die i langs 'n verhouding om te sien hoe dit bereken word.\n3. Groen = op teiken, oranje = in die waarskuwingsband, rooi = van teiken af. Sonder 'n teiken is daar geen kleur nie.\n4. Die klein lyn wys die laaste 12 maande."
+      },
+      "en": {
+        "title": "Key ratios: what the colours mean",
+        "body": "1. Key ratios sit above the financial cards: e.g. gross margin, net margin, debtor days, creditor days, current ratio and (with Charlie) till ratios.\n2. Hover over the i next to a ratio to see how it is calculated.\n3. Green = on target, amber = in the warning band, red = off target. Without a target there is no colour.\n4. The small line shows the last 12 months."
+      }
+    },
+    {
+      "slug": "kpi/teikens",
+      "screen_url": "/insights/",
+      "screen_name": "Targets",
+      "tags": [
+        "teikens",
+        "targets",
+        "kpi",
+        "waarskuwing",
+        "warning",
+        "alert",
+        "e-pos",
+        "email",
+        "afskakel",
+        "switch off"
+      ],
+      "af": {
+        "title": "KPI-teikens en die maandelikse e-pos stel",
+        "body": "1. Klik Targets bo-aan.\n2. Kies die finansiële jaar. Vul by elke verhouding die Target in en, as jy wil, 'n Warning level (die oranje band).\n3. Haal die regmerk by Show af vir verhoudings wat nie op die besigheid van toepassing is nie.\n4. Onder Monthly alert e-mail: merk die blokkie om 'n e-pos te stuur as verhoudings vir die vorige maand rooi is. Kies vanaf watter dag en vir wie (leeg = die maatskappy se rekenmeesters, administrateurs en eienaars).\n5. Klik Preview last month's alert om te sien wat gestuur sou word, en dan Save.\nLet wel: die e-pos noem net die name van die verhoudings — geen syfers nie."
+      },
+      "en": {
+        "title": "Setting KPI targets and the monthly e-mail",
+        "body": "1. Click Targets at the top.\n2. Choose the financial year. For each ratio fill in the Target and, if you want, a Warning level (the amber band).\n3. Untick Show for ratios that do not apply to the business.\n4. Under Monthly alert e-mail: tick the box to send an e-mail when ratios were red for the previous month. Choose from which day and to whom (empty = the company's accountants, administrators and owners).\n5. Click Preview last month's alert to see what would be sent, then Save.\nNote: the e-mail names the ratios only — no figures."
+      }
+    },
+    {
+      "slug": "begroting/skep",
+      "screen_url": "/insights/",
+      "screen_name": "Budgets",
+      "tags": [
+        "begroting",
+        "budget",
+        "skep",
+        "create",
+        "nuwe",
+        "new",
+        "verlede jaar",
+        "last year",
+        "persentasie",
+        "percentage"
+      ],
+      "af": {
+        "title": "'n Begroting maak (van verlede jaar + %)",
+        "body": "1. Klik Budgets bo-aan en dan + New budget.\n2. Gee dit 'n naam, kies die finansiële jaar (en 'n segment as jy per segment begroot) en klik Create.\n3. Die rooster het een ry per inkomste- en uitgawe-rekening en een kolom per maand. Tik bedrae in.\n4. Vinniger: klik Fill from last year…, kies 'n persentasie (bv. 8 vir 8% meer) en klik Fill. Pas dan aan waar nodig.\n5. Klik Save. Elke verandering word in die Change log aangeteken.\nLet wel: die dashboard en pakke vergelyk met die begroting vir die hele maatskappy."
+      },
+      "en": {
+        "title": "Making a budget (from last year + %)",
+        "body": "1. Click Budgets at the top, then + New budget.\n2. Give it a name, choose the financial year (and a segment if you budget per segment) and click Create.\n3. The grid has one row per income and expense account and one column per month. Type in amounts.\n4. Faster: click Fill from last year…, choose a percentage (e.g. 8 for 8% more) and click Fill. Then adjust where needed.\n5. Click Save. Every change is recorded in the Change log.\nNote: the dashboard and packs compare with the budget for the whole company."
+      }
+    },
+    {
+      "slug": "begroting/vs-werklik",
+      "screen_url": "/insights/",
+      "screen_name": "Budget vs actual",
+      "tags": [
+        "begroting",
+        "budget",
+        "werklik",
+        "actual",
+        "afwyking",
+        "variance",
+        "vergelyk",
+        "compare"
+      ],
+      "af": {
+        "title": "Begroting teenoor werklik",
+        "body": "1. Klik Budgets, maak 'n begroting oop en klik die oortjie Budget vs actual.\n2. Bo is die totale (omset, bruto wins, uitgawes, netto wins); onder is elke rekening.\n3. Groen beteken gunstig (bv. meer omset of minder uitgawes as begroot), rooi ongunstig.\n4. Op die dashboard wys die kaarte dieselfde vergelyking vir die gekose tydperk. 'n Halwe maand word volgens dae gereken."
+      },
+      "en": {
+        "title": "Budget vs actual",
+        "body": "1. Click Budgets, open a budget and click the Budget vs actual tab.\n2. At the top are the totals (revenue, gross profit, expenses, net profit); below is each account.\n3. Green means favourable (e.g. more revenue or lower expenses than budgeted), red unfavourable.\n4. On the dashboard the cards show the same comparison for the chosen period. A part month is counted by days."
+      }
+    },
+    {
+      "slug": "pakke/bou-en-publiseer",
+      "screen_url": "/insights/",
+      "screen_name": "Report packs",
+      "tags": [
+        "pak",
+        "pack",
+        "report",
+        "verslag",
+        "maandeliks",
+        "monthly",
+        "publiseer",
+        "publish",
+        "nota",
+        "notes",
+        "eienaar",
+        "owner"
+      ],
+      "af": {
+        "title": "'n Report pack bou en publiseer",
+        "body": "1. Klik Report packs en dan + New pack.\n2. Vul die titel en die tydperk in, kies die afdelings (bv. Financial performance, Till sales, Cash & 12-month forecast) en skryf die Summary vir die eienaar en notas per afdeling.\n3. Klik Save draft om later voort te gaan, of Preview figures om die syfers te sien.\n4. Klik Publish…, kies of die eienaars 'n e-pos moet kry en klik Publish.\n5. By publiseer word die syfers gevries — latere boekings in Leo verander die pak nie.\nLet wel: die e-pos bevat net 'n skakel, geen syfers nie."
+      },
+      "en": {
+        "title": "Building and publishing a report pack",
+        "body": "1. Click Report packs, then + New pack.\n2. Fill in the title and the period, choose the sections (e.g. Financial performance, Till sales, Cash & 12-month forecast) and write the Summary for the owner and notes per section.\n3. Click Save draft to continue later, or Preview figures to see the figures.\n4. Click Publish…, choose whether the owners get an e-mail and click Publish.\n5. Publishing freezes the figures — later postings in Leo do not change the pack.\nNote: the e-mail only holds a link, no figures."
+      }
+    },
+    {
+      "slug": "pakke/lees-en-vra",
+      "screen_url": "/insights/",
+      "screen_name": "Questions & comments",
+      "tags": [
+        "pak",
+        "pack",
+        "lees",
+        "read",
+        "vraag",
+        "question",
+        "kommentaar",
+        "comment",
+        "pdf",
+        "aflaai",
+        "download"
+      ],
+      "af": {
+        "title": "'n Pak lees, 'n vraag vra en die PDF aflaai",
+        "body": "1. Klik Report packs en klik die pak.\n2. Die syfers is soos dit was toe die pak gepubliseer is.\n3. Onder Questions & comments: tik jou vraag, kies waaroor dit gaan (bv. Financial performance of Forecast) en klik Post. Die rekenmeester kan antwoord.\n4. Klik Download PDF vir 'n weergawe om te druk of te stoor."
+      },
+      "en": {
+        "title": "Reading a pack, asking a question and downloading the PDF",
+        "body": "1. Click Report packs and click the pack.\n2. The figures are as they were when the pack was published.\n3. Under Questions & comments: type your question, choose what it is about (e.g. Financial performance or Forecast) and click Post. The accountant can reply.\n4. Click Download PDF for a copy to print or save."
+      }
+    },
+    {
+      "slug": "pakke/onttrek",
+      "screen_url": "/insights/",
+      "screen_name": "Withdraw report pack",
+      "tags": [
+        "onttrek",
+        "withdraw",
+        "fout",
+        "mistake",
+        "verander",
+        "change",
+        "regstel",
+        "correct",
+        "pak",
+        "pack"
+      ],
+      "af": {
+        "title": "'n Gepubliseerde pak regstel (onttrek)",
+        "body": "1. 'n Gepubliseerde pak kan nie verander word nie — dit is 'n bevrore rekord.\n2. Maak die pak oop en klik Withdraw…, gee 'n rede en klik Withdraw. Die pak bly sigbaar met die woord WITHDRAWN en die rede.\n3. Maak 'n nuwe pak met die regte syfers of notas en publiseer dit.\nLet wel: 'n konsep (nog nie gepubliseer nie) kan jy wel verander of met Delete draft uitvee."
+      },
+      "en": {
+        "title": "Correcting a published pack (withdraw)",
+        "body": "1. A published pack cannot be changed — it is a frozen record.\n2. Open the pack and click Withdraw…, give a reason and click Withdraw. The pack stays visible marked WITHDRAWN with the reason.\n3. Make a new pack with the right figures or notes and publish it.\nNote: a draft (not yet published) can still be changed, or removed with Delete draft."
+      }
+    },
+    {
+      "slug": "eienaar/uitnooi",
+      "screen_url": "/dashboard",
+      "screen_name": "ECO Hub — Users",
+      "tags": [
+        "eienaar",
+        "owner",
+        "uitnooi",
+        "invite",
+        "gebruiker",
+        "user",
+        "lees-alleen",
+        "read-only",
+        "toegang",
+        "access",
+        "login"
+      ],
+      "af": {
+        "title": "Die eienaar uitnooi (lees-alleen)",
+        "body": "1. Gaan na die ECO Hub en maak Users oop vir die maatskappy.\n2. Voeg die eienaar as gebruiker by en kies die rol Owner (read-only, Insights only).\n3. Die eienaar sien dan net die Insights-teël: die dashboard en die gepubliseerde report packs, en kan vrae op die pakke vra.\n4. Die eienaar kan niks verander nie en geen ander app oopmaak nie.\nLet wel: 'n besigheidseienaar wat self begrotings en teikens wil stel, kry eerder die rol Business owner."
+      },
+      "en": {
+        "title": "Inviting the owner (read-only)",
+        "body": "1. Go to the ECO Hub and open Users for the company.\n2. Add the owner as a user and choose the role Owner (read-only, Insights only).\n3. The owner then only sees the Insights tile: the dashboard and the published report packs, and can ask questions on the packs.\n4. The owner cannot change anything or open other apps.\nNote: a business owner who wants to set budgets and targets themselves gets the role Business owner instead."
+      }
+    },
+    {
+      "slug": "groep/skep",
+      "screen_url": "/insights/",
+      "screen_name": "Group",
+      "tags": [
+        "groep",
+        "group",
+        "konsolidasie",
+        "consolidation",
+        "filiaal",
+        "subsidiary",
+        "moeder",
+        "parent",
+        "eienaarskap",
+        "ownership",
+        "maatskappye",
+        "companies"
+      ],
+      "af": {
+        "title": "'n Groep maak (konsolidasie)",
+        "body": "1. Klik Group bo-aan en dan + New group.\n2. Gee die groep 'n naam en kies die moedermaatskappy (holding).\n3. Merk die ander maatskappye en vul in watter persentasie die groep van elkeen besit. Klik Save.\n4. Kies die groep in die keuselys: jy sien die gekonsolideerde wins-en-verlies, balansstaat en sleutelverhoudings. Merk Show each company om elke maatskappy apart te sien.\nLet wel: net maatskappye waar jy pakke bou en waar Insights aan is, kan gegroepeer word. Die moeder kan later nie verander nie."
+      },
+      "en": {
+        "title": "Making a group (consolidation)",
+        "body": "1. Click Group at the top, then + New group.\n2. Give the group a name and choose the parent (holding) company.\n3. Tick the other companies and fill in what percentage the group owns of each. Click Save.\n4. Choose the group in the list: you see the consolidated profit & loss, balance sheet and key ratios. Tick Show each company to see each company separately.\nNote: only companies where you build packs and where Insights is switched on can be grouped. The parent cannot be changed later."
+      }
+    },
+    {
+      "slug": "groep/eliminasies",
+      "screen_url": "/insights/",
+      "screen_name": "Eliminations",
+      "tags": [
+        "eliminasie",
+        "elimination",
+        "onderling",
+        "intercompany",
+        "groep",
+        "group",
+        "lening",
+        "loan",
+        "belegging",
+        "investment"
+      ],
+      "af": {
+        "title": "Eliminasies tussen groepmaatskappye",
+        "body": "1. Fakture, kredietnotas en betalings in Leo tussen maatskappye in die groep (kliënte of verskaffers wat aan 'n ander groepmaatskappy gekoppel is) word outomaties uitgehaal. Sien Intercompany (eliminated automatically).\n2. Vir iets anders (bv. 'n lening tussen maatskappye of die moeder se belegging): klik Eliminations, kies Profit & loss (one month) of Balance sheet (standing), voeg lyne met + Line by sodat debiet = krediet, en klik Save elimination.\n3. 'n Eliminasie kan net gekanselleer word, nie verander nie.\nLet wel: as die verkoper en koper se syfers verskil, wys die groep 'n lyn Intercompany difference — investigate."
+      },
+      "en": {
+        "title": "Eliminations between group companies",
+        "body": "1. Invoices, credit notes and payments in Leo between companies in the group (customers or suppliers linked to another group company) are taken out automatically. See Intercompany (eliminated automatically).\n2. For anything else (e.g. a loan between companies or the parent's investment): click Eliminations, choose Profit & loss (one month) or Balance sheet (standing), add lines with + Line so that debit = credit, and click Save elimination.\n3. An elimination can only be cancelled, not changed.\nNote: when the seller's and buyer's figures differ, the group shows a line Intercompany difference — investigate."
+      }
+    },
+    {
+      "slug": "groep/pakke",
+      "screen_url": "/insights/",
+      "screen_name": "Group report packs",
+      "tags": [
+        "groep",
+        "group",
+        "pak",
+        "pack",
+        "gekonsolideer",
+        "consolidated",
+        "publiseer",
+        "publish"
+      ],
+      "af": {
+        "title": "'n Groeppak publiseer",
+        "body": "1. Kies die groep onder Group en klik Group packs.\n2. Klik + New group pack, vul die titel, tydperk en notas in en klik Save draft.\n3. Klik Publish (freeze figures): die gekonsolideerde syfers en die groep se 13-week-kontantvooruitskatting word gevries.\n4. Klik Download PDF vir die gekonsolideerde verslag.\nLet wel: groeppakke verskyn nie in 'n enkele maatskappy se Report packs nie."
+      },
+      "en": {
+        "title": "Publishing a group pack",
+        "body": "1. Choose the group under Group and click Group packs.\n2. Click + New group pack, fill in the title, period and notes and click Save draft.\n3. Click Publish (freeze figures): the consolidated figures and the group's 13-week cash forecast are frozen.\n4. Click Download PDF for the consolidated report.\nNote: group packs do not appear in a single company's Report packs."
+      }
+    },
+    {
+      "slug": "vooruitskatting/13-weke",
+      "screen_url": "/insights/",
+      "screen_name": "Forecast",
+      "tags": [
+        "vooruitskatting",
+        "forecast",
+        "kontant",
+        "cash",
+        "13",
+        "weke",
+        "weeks",
+        "kontantvloei",
+        "cash flow",
+        "bank"
+      ],
+      "af": {
+        "title": "Die 13-week-kontantvooruitskatting lees",
+        "body": "1. Klik Forecast bo-aan.\n2. Dit begin by die kontant in die bank vandag (soos in Leo geposte banklyne) en wys week vir week wat inkom en uitgaan.\n3. In: kliënte se oop fakture op hul vervaldatum (agterstallig oor die eerste 4 weke versprei; meer as 90 dae agterstallig tel nie) en ander inkomste op sy gewone ritme.\n4. Uit: verskaffers se oop fakture op hul vervaldatum en ander betalings (salarisse, huur, BTW) soos die afgelope 6 maande.\n5. Merk Show each account om elke rekening te sien. Die punte onder die tabel verduidelik verskille en eenmalige bedrae.\nLet wel: hoe beter die bank in Leo op datum is, hoe beter die vooruitskatting."
+      },
+      "en": {
+        "title": "Reading the 13-week cash forecast",
+        "body": "1. Click Forecast at the top.\n2. It starts from the cash in the bank today (bank lines posted in Leo) and shows week by week what comes in and goes out.\n3. In: customers' open invoices on their due date (overdue spread over the first 4 weeks; more than 90 days overdue does not count) and other income on its usual rhythm.\n4. Out: suppliers' open invoices on their due date and other payments (salaries, rent, VAT) as in the last 6 months.\n5. Tick Show each account to see every account. The points below the table explain differences and once-off amounts.\nNote: the more up to date the bank is in Leo, the better the forecast."
+      }
+    },
+    {
+      "slug": "vooruitskatting/eie-lyne-en-scenarios",
+      "screen_url": "/insights/",
+      "screen_name": "Your own forecast lines",
+      "tags": [
+        "vooruitskatting",
+        "forecast",
+        "lyn",
+        "line",
+        "lening",
+        "loan",
+        "voertuig",
+        "vehicle",
+        "scenario",
+        "best",
+        "worst",
+        "kontrak",
+        "contract",
+        "onttrekking",
+        "drawings"
+      ],
+      "af": {
+        "title": "Eie lyne en scenario's (best, base, worst)",
+        "body": "1. Onder Your own forecast lines: vul die beskrywing in, kies die soort (bv. Loan received, Asset purchase, Income, Drawings / dividends), die bedrag en die datum.\n2. Kies Repeat: Once, Every week of Every month (met 'n opsionele einddatum).\n3. Merk in watter scenario's dit geld (Base, Best, Worst) en klik Add line. Edit en Remove staan langs elke lyn.\n4. Bo-aan wissel jy tussen Base, Best case en Worst case. Worst case vorder by verstek 85% van oop fakture in, 2 weke later.\nLet wel: 'n verwyderde lyn bly in die Change log."
+      },
+      "en": {
+        "title": "Own lines and scenarios (best, base, worst)",
+        "body": "1. Under Your own forecast lines: fill in the description, choose the kind (e.g. Loan received, Asset purchase, Income, Drawings / dividends), the amount and the date.\n2. Choose Repeat: Once, Every week or Every month (with an optional end date).\n3. Tick which scenarios it applies to (Base, Best, Worst) and click Add line. Edit and Remove sit next to each line.\n4. At the top you switch between Base, Best case and Worst case. Worst case collects 85% of open invoices, 2 weeks later, by default.\nNote: a removed line stays in the Change log."
+      }
+    },
+    {
+      "slug": "vooruitskatting/instellings-en-e-pos",
+      "screen_url": "/insights/",
+      "screen_name": "Forecast settings",
+      "tags": [
+        "minimum",
+        "kontant",
+        "cash",
+        "e-pos",
+        "email",
+        "waarskuwing",
+        "warning",
+        "maandag",
+        "monday",
+        "instellings",
+        "settings",
+        "scenario"
+      ],
+      "af": {
+        "title": "Minimum kontant en die Maandag-e-pos",
+        "body": "1. Klik Forecast en gaan na Forecast settings.\n2. Vul Minimum cash to keep in — die grafiek wys dan 'n rooi lyn en die weke daaronder word rooi.\n3. Merk die blokkie om elke Maandag 'n e-pos te kry as die vooruitskatting onder die minimum gaan. Vul ontvangers in of laat leeg (rekenmeesters, administrateurs en eienaars).\n4. In die tabel stel jy Best case en Worst case (persentasies en hoeveel weke later kliënte betaal). Base is altyd die syfers soos hulle is.\n5. Klik Check this week's low-cash e-mail om te toets, en Save settings.\nLet wel: die e-pos noem net die week — geen bedrae nie."
+      },
+      "en": {
+        "title": "Minimum cash and the Monday e-mail",
+        "body": "1. Click Forecast and go to Forecast settings.\n2. Fill in Minimum cash to keep — the chart then shows a red line and the weeks below it turn red.\n3. Tick the box to get an e-mail every Monday when the forecast goes below the minimum. Fill in recipients or leave empty (accountants, administrators and owners).\n4. In the table you set Best case and Worst case (percentages and how many weeks later customers pay). Base is always the figures as they are.\n5. Click Check this week's low-cash e-mail to test, then Save settings.\nNote: the e-mail names the week only — no amounts."
+      }
+    },
+    {
+      "slug": "vooruitskatting/12-maande",
+      "screen_url": "/insights/",
+      "screen_name": "12-month forecast",
+      "tags": [
+        "12",
+        "maande",
+        "months",
+        "3-way",
+        "drie",
+        "balansstaat",
+        "balance sheet",
+        "wins",
+        "profit",
+        "jaar",
+        "year",
+        "begroting"
+      ],
+      "af": {
+        "title": "Die 12-maande-vooruitskatting (wins, kontant en balansstaat)",
+        "body": "1. Onder die 13 weke op Forecast staan die 12-maande-vooruitskatting vanaf hierdie maand.\n2. Die wins kom uit die begroting; waar daar nie een is nie, uit dieselfde maand verlede jaar, en anders uit die gemiddeld van die laaste 3 maande. Die ry Based on wys wat gebruik is.\n3. Debiteure en krediteure volg vandag se debiteure- en krediteure-dae; jou eie lyne (lenings, aankope, onttrekkings) skuif die balansstaat.\n4. Die balansstaat balanseer elke maand en die kontant is wat die kontantvloei oorlaat.\nLet wel: inkomstebelasting word nie voorspel nie; voorraad en BTW bly op hul huidige vlak."
+      },
+      "en": {
+        "title": "The 12-month forecast (profit, cash and balance sheet)",
+        "body": "1. Below the 13 weeks on Forecast is the 12-month forecast from this month.\n2. Profit comes from the budget; where there is none, from the same month last year, otherwise from the average of the last 3 months. The Based on row shows what was used.\n3. Debtors and creditors follow today's debtor and creditor days; your own lines (loans, purchases, drawings) move the balance sheet.\n4. The balance sheet balances every month and cash is what the cash flow leaves.\nNote: income tax is not forecast; inventory and VAT stay at their current level."
+      }
+    },
+    {
+      "slug": "dashboard/drill-down",
+      "screen_url": "/insights/",
+      "screen_name": "Financial performance",
+      "tags": [
+        "drill",
+        "transaksies",
+        "transactions",
+        "rekeninge",
+        "accounts",
+        "detail",
+        "wat is in",
+        "what makes up",
+        "joernaal",
+        "journal",
+        "klik",
+        "click"
+      ],
+      "af": {
+        "title": "Sien wat agter 'n syfer sit (drill-down)",
+        "body": "1. Klik op die dashboard op 'n finansiële kaart met 'n › regs bo (Revenue, Gross profit, Net profit, Cash in bank, Debtors of Creditors).\n2. Jy sien die rekeninge wat die syfer maak, met die grootste eerste. Die totaal is dieselfde as die kaart.\n3. Klik op 'n rekening om sy transaksies uit Ledger Leo te sien: datum, verwysing, beskrywing, debiet en krediet. Vir bank, debiteure en krediteure sien jy ook die openings- en sluitsaldo.\n4. Klik Show more vir meer transaksies, of klik die naam bo-aan om terug te gaan na die rekeninge. Klik Close om toe te maak.\nLet wel: dit wys die syfers soos hulle nou in Leo is. In 'n gepubliseerde report pack is die syfers gevries, daarom kan jy nie daar inzoem nie."
+      },
+      "en": {
+        "title": "See what is behind a figure (drill-down)",
+        "body": "1. On the dashboard, click a financial card with a › at the top right (Revenue, Gross profit, Net profit, Cash in bank, Debtors or Creditors).\n2. You see the accounts that make up the figure, largest first. The total is the same as the card.\n3. Click an account to see its transactions from Ledger Leo: date, reference, description, debit and credit. For bank, debtors and creditors you also see the opening and closing balance.\n4. Click Show more for more transactions, or click the name at the top to go back to the accounts. Click Close to close.\nNote: it shows the figures as they are in Leo now. A published report pack's figures are frozen, so you cannot drill down there."
+      }
+    },
+    {
+      "slug": "pakke/outomaties",
+      "screen_url": "/insights/",
+      "screen_name": "Report packs",
+      "tags": [
+        "outomaties",
+        "automatic",
+        "konsep",
+        "draft",
+        "maandeliks",
+        "monthly",
+        "e-pos",
+        "email",
+        "eienaar",
+        "owner",
+        "opsomming",
+        "summary"
+      ],
+      "af": {
+        "title": "Elke maand outomaties: konsep-pak en e-pos aan die eienaar",
+        "body": "1. Klik Report packs. Onder die lys staan Every month, automatically (net vir die rekenmeester of praktyk).\n2. Merk die blokkie vir 'n konsep-pak, kies vanaf watter dag en watter afdelings. Op daardie dag word 'n konsep vir die vorige maand gemaak met die What changed-punte as eerste opsomming. Jy kry 'n kort e-pos om dit na te gaan.\n3. Merk die tweede blokkie om die eienaars elke maand 'n e-pos \"your figures are ready\" te stuur, met opskrifte sonder bedrae en 'n skakel. Vul adresse in of laat leeg (die maatskappy se eienaars).\n4. Klik What would happen this month? om te toets, en dan Save.\nLet wel: niks word outomaties gepubliseer nie — jy gaan die konsep na en publiseer self. Geen Insights-e-pos bevat ooit syfers nie."
+      },
+      "en": {
+        "title": "Every month automatically: a draft pack and an owner e-mail",
+        "body": "1. Click Report packs. Below the list is Every month, automatically (accountant or practice only).\n2. Tick the box for a draft pack, choose from which day and which sections. On that day a draft for the previous month is made with the What changed points as a first summary. You get a short e-mail to check it.\n3. Tick the second box to send the owners a monthly \"your figures are ready\" e-mail, with headlines without amounts and a link. Fill in addresses or leave empty (the company's owners).\n4. Click What would happen this month? to test, then Save.\nNote: nothing is published automatically — you check the draft and publish it yourself. No Insights e-mail ever holds figures."
+      }
+    },
+    {
+      "slug": "groep/teikens-begroting-vooruitskatting",
+      "screen_url": "/insights/",
+      "screen_name": "Group",
+      "tags": [
+        "groep",
+        "group",
+        "teikens",
+        "targets",
+        "begroting",
+        "budget",
+        "vooruitskatting",
+        "forecast",
+        "e-pos",
+        "email",
+        "kommentaar"
+      ],
+      "af": {
+        "title": "Groepteikens, groepbegroting en die groep se vooruitskatting",
+        "body": "1. Kies die groep onder Group. Bo-aan staan What changed vir die hele groep.\n2. Klik Targets om die groep se eie teikens vir die sleutelverhoudings te stel (die moeder se finansiële jaar), en merk die blokkie vir 'n maandelikse e-pos as 'n groepverhouding rooi is. Klik Save targets.\n3. Budget vs actual is die som van die maatskappye se eie begrotings (op elke maatskappy se Budgets), vergelyk met hul eie syfers voor eliminasies. Maatskappye sonder begroting word genoem en uitgelaat.\n4. Op Forecast kies jy die groep by Forecast for: jy sien die groep se 13 weke en 12 maande, en by Forecast settings stel jy 'n minimum en die Maandag-e-pos vir die groep.\nLet wel: die e-posse noem net verhoudings of die week — geen bedrae nie."
+      },
+      "en": {
+        "title": "Group targets, group budget and the group forecast",
+        "body": "1. Choose the group under Group. At the top is What changed for the whole group.\n2. Click Targets to set the group's own key ratio targets (the parent's financial year), and tick the box for a monthly e-mail when a group ratio is red. Click Save targets.\n3. Budget vs actual is the sum of the companies' own budgets (on each company's Budgets), compared with their own figures before eliminations. Companies without a budget are named and left out.\n4. On Forecast, choose the group at Forecast for: you see the group's 13 weeks and 12 months, and under Forecast settings you set a minimum and the Monday e-mail for the group.\nNote: the e-mails name ratios or the week only — no amounts."
+      }
+    },
+    {
+      "slug": "begin/op-die-foon",
+      "screen_url": "/insights/",
+      "screen_name": "Insights dashboard",
+      "tags": [
+        "foon",
+        "phone",
+        "selfoon",
+        "mobile",
+        "tablet",
+        "app",
+        "installeer",
+        "install"
+      ],
+      "af": {
+        "title": "Insights op jou foon",
+        "body": "1. Maak die ECO Hub in jou foon se blaaier oop, teken in en tik op die Insights-teël. Daar is niks om te installeer nie.\n2. Die knoppies bo-aan (This company, Report packs, Forecast …) skuif sywaarts — sleep met jou vinger om meer te sien.\n3. Wye tabelle (soos die 13 weke) skuif ook sywaarts; die eerste kolom bly staan.\n4. Tik op 'n kaart met › om te sien wat agter die syfer sit; die venster vul dan die hele skerm. Tik Close om terug te gaan.\nLet wel: vrae op 'n report pack kan jy ook op die foon vra onder Questions & comments."
+      },
+      "en": {
+        "title": "Insights on your phone",
+        "body": "1. Open the ECO Hub in your phone's browser, sign in and tap the Insights tile. There is nothing to install.\n2. The buttons at the top (This company, Report packs, Forecast …) scroll sideways — swipe to see more.\n3. Wide tables (like the 13 weeks) scroll sideways too; the first column stays in place.\n4. Tap a card with › to see what is behind the figure; the window then fills the screen. Tap Close to go back.\nNote: you can also ask questions on a report pack from your phone under Questions & comments."
+      }
+    }
+  ]
+}

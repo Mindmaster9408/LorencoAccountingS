@@ -16,7 +16,10 @@
 | Bates Fase 2 (Leo-waardevermindering + afskrywing, herinnerings, Paytime-motor, Stockton-onderdele) | Live | `52beb3d` | 194 + 195 (gelaai 2026-12-01) |
 | Insights Fase 2 (verslagpakke, kommentaar, PDF, e-pos; lees-alleen eienaar-rol `owner_viewer`) | Live | `cbffc3a` | 196 (gelaai 2026-12-01) |
 | Insights Fase 3 (begrotings: begroting teenoor werklik op die dashboard, in pakke en per begroting) | Live | `8e4087f` | 197 (gelaai 2026-12-01) |
-| Insights Fase 5 (13-week kontantvooruitskatting + 12-maande 3-rigting, eie lyne + scenario's, lae-kontant-e-pos, groepvooruitskatting, "What changed"-kommentaar) | **Gebou + getoets, nog nie gecommit nie** | — | 201 (**gelaai 2026-12-01**, idempotent herloop) |
+| Insights Fase 8 (eienaar-ervaring: drill-down na Leo-transaksies, outomatiese maandelikse konsep-pak, eienaar-e-pos sonder syfers, foonvriendelik) | **Gebou + getoets, nog nie gecommit nie** | — | 206 (**gelaai 2026-12-02**, idempotent herloop) |
+| Insights Fase 7 (groepe klaar: groepbegroting = som van lede, groepteikens + maandelikse e-pos, groep-lae-kontant-e-pos, groep-3-rigting, groep-kommentaar, vinniger konsolidasie) | **Gebou + getoets, nog nie gecommit nie** | — | 205 (**gelaai 2026-12-02**, idempotent herloop) |
+| Insights Fase 6 (verkoopbaar-blokkeerders: vinniger dashboard, "Getting started"-kontrolelys, Wolfie die hulp-bot + 22 artikels) | **Gebou + getoets, nog nie gecommit nie** | — | geen migrasie; 22 artikels as DRAFT gelaai 2026-12-02 (wag op goedkeuring in SEVCO) |
+| Insights Fase 5 (13-week kontantvooruitskatting + 12-maande 3-rigting, eie lyne + scenario's, lae-kontant-e-pos, groepvooruitskatting, "What changed"-kommentaar) | Live | `e43ec74` | 201 (gelaai 2026-12-01) |
 | Insights Fase 4 (gestoorde groepe, konsolidasie met eliminasies + minderheidslyn, groep-dashboard, groeppakke) | Live | `5d6f89c` | 199 (gelaai 2026-12-01) |
 | Insights Fase 3b (KPI-biblioteek: 19 sleutelverhoudings, teikens groen/oranje/rooi, maandelikse "in die rooi"-e-pos) | Live | `d84b8de` | 198 (**gelaai 2026-12-01**, idempotent herloop) |
 
@@ -127,9 +130,13 @@ Oorhandigings: `SESSION_HANDOFF_2026-12-01-hr.md`, `-assets.md`, `-insights-metr
 | 2026-12-01 | Insights Fase 4: **gestoorde groepe** (rekenmeester/praktyk of super admin skep: moeder + lede + eienaarskap-%; wie toegang tot ALLE lede het, sien dit; ad-hoc-aansig bly); **volle konsolidasie + minderheidslyn**; eliminasies **outomaties (Leo-fakture tussen groepmaatskappye) + handmatig**; uitsette: **gekonsolideerde P&L + balansstaat, groep-dashboard, groeppakke**. |
 | 2026-12-01 | Ruan (vaste reël, CLAUDE.md Deel J): elke app-verslag eindig met **"Gereed vir kliënte?"** (ja/nee/amper + korste lys blokkeerders); bou na **verkoopbaar** so vinnig moontlik. |
 | 2026-12-01 | Ruan: **pryse gaan nie in kode nie** — leë `app-pricing.js` is nooit 'n blokkeerder nie. |
+| 2026-12-02 | Insights Fase 8 = **eienaar-ervaring**: outomatiese **konsep**-pak vir die rekenmeester (nooit outomaties gepubliseer nie); **drill-down** van syfer → rekeninge → Leo-transaksies, **ook vir owner_viewer**; **foonvriendelike** aansig; maandelikse eienaar-e-pos **sonder syfers** (opskrifte + skakel). Uitvoer na Excel/CSV nie gekies nie. |
+| 2026-12-02 | Insights Fase 7 = **groepe klaar**: groepbegroting = **som van die lede se eie begrotings** (geen ekstra invoer); groep-verhoudings kry **eie teikens + maandelikse "in die rooi"-e-pos**; groep-lae-kontant-e-pos: ontvangers = **eie lys, of die moeder se rekenmeesters/administrateurs/eienaars**. |
+| 2026-12-02 | Insights Fase 6 = **verkoopbaar-blokkeerders**: hulp-bot **Wolfie** (Ruan: "pack leader"), spoed meet + regmaak (Ruan het **net-lees tydmeting op die grootste regte maatskappy** goedgekeur — net tye, geen syfers, niks gestoor nie), kontrolelys vir 'n nuwe kliënt. |
 | 2026-12-01 | Insights Fase 5: **albei vooruitskattings** (13-week kontant eerste, dan 12-maande 3-rigting); rekenmeester/praktyk + besigheidseienaar (dieselfde mense as begrotings) pas aan met **eie lyne + scenario's (best/base/worst)**; kommentaar = **reëls maak die feite + plaaslike Ollama skryf dit mooier oor**; uitsette: **Forecast-oortjie, bevrore in pakke + PDF, opt-in lae-kontant-e-pos, groepvooruitskatting**. |
 
 Keuses wat Claude self gemaak het (bevestig by 'n oudit):
+- Fase 7 — groepbegroting word vergelyk met die begrote maatskappye se **eie** syfers **voor** eliminasies (begrotings sluit onderlinge verkope in); maatskappye sonder begroting word uitgelaat en genoem. Groepteikens volg die **moeder** se finansiële jaar; net finansies-verhoudings; omsetgroei met die vorige tydperk se konsolidasie. Groep-3-rigting = lede se eie vooruitskattings (groep-scenario + -basis, lede se eie lyne) teen 100% plus groeplyne; onderlinge debiteur/krediteur by die begin uitgehaal en konstant gehou; toekomstige onderlinge handel nie geëlimineer nie (bladsy sê so). Groep-e-posse loop binne die bestaande uurlikse KPI- en lae-kontant-lopers (geen ekstra timer nie).
 - Fase 5 — 13 weke = 7-dag-blokke vanaf die dag ná vandag. Kontant nou = dieselfde netto bankposisie as die dashboard. Klante: oop (geposte, onbetaalde) fakture op hul vervaldatum; agterstallig ≤ 90 dae oor weke 1–4 versprei; > 90 dae **nie** getel nie (gewys as twyfelagtig). Verskaffers: op vervaldatum, agterstallig in week 1. Alles anders wat die afgelope 6 volle maande deur die bank is, per grootboekrekening, op sy eie ritme (weekliks / maandeliks op sy gewone dag / elke 2de maand); debiteure-/krediteurebeheerlyne uitgesluit (dit is die fakture); rekeninge in ≤ 2 van 6 maande = eenmalig (gelys, nie herhaal nie). Verskil tussen Leo se debiteure/krediteure en die oop fakture word **gewys**.
 - Fase 5 — scenario's: base = syfers soos hulle is (nie veranderbaar nie); best: ander inkomste +5%; worst: ander inkomste −10%, 85% van oop klantfakture ingevorder, 2 weke later. Best/worst per maatskappy (of groep) veranderbaar.
 - Fase 5 — 3-rigting: opening = balansstaat aan die einde van verlede maand (Leo se manier, balanseer); 12 maande vanaf hierdie maand; P&L per rekening uit begroting → dieselfde maand verlede jaar → 3-maande-gemiddeld (of die gekose basis); debiteure/krediteure volg vandag se debiteure-/krediteuredae; PPE met aankope, verkope en waardevermindering; lenings en ekwiteit met eie lyne; kontant = wat die kontantvloeistaat oorlaat — elke maand balanseer (gekontroleer). Voorraad, BTW, PAYE, toevallings bly konstant; inkomstebelasting word nie voorspel nie.
@@ -407,6 +414,61 @@ SELECT id FROM insights_commentary WHERE ai_status = 'done' AND ai_text LIKE '[b
 SELECT company_id, min_cash, alert_recipients FROM insights_forecast_settings WHERE alerts_enabled;
 ```
 
+### 4.6g Insights Fase 6 — spoed, kontrolelys, Wolfie
+| Reël | Toets |
+|---|---|
+| Die vinniger dashboard gee **presies** Leo se syfers (P&L, rekening-inskrywings, saldo's, maand-einde-reeks, tendens) — ook vir 'n tydperk middel in 'n maand en met 'n omkering. | `tests/insights-speed.test.js` (ou pad = nuwe pad) + E2E `insights_speed_e2e` (regte SQL teen `fetchAccountBalances` in 51 + 61) |
+| Payroll-totale uit 6 velde = uit die hele payslip. | Unit-toets + E2E |
+| Kontrolelys: 7 stappe, self afgemerk uit bestaande data, net vir opstellers (nie owner_viewer nie). | `tests/insights-phase6.test.js` + E2E |
+| Wolfie se artikels noem net knoppies/opskrifte wat regtig op die Insights-bladsy is. | `tests/insights-phase6.test.js` |
+
+Spoed (gemeet 2026-12-02 vanaf Ruan se rekenaar, ~185 ms per databasis-rondte; net-lees): maatskappy 7 (grootste regte grootboek, 1 943 lyne) dashboard **16–36 s → ~2 s**; vooruitskatting 1–3 s. Die databasis self loop die lyne-navraag in ~4 ms — die tyd was rondtes + elke lyn oordra. Nou: finansies = 3 versoeke (rekeninge + 2 SQL-somme) i.p.v. ~15; afdelings loop saam; People haal 6 payslip-velde i.p.v. die hele JSON.
+
+```sql
+-- Wolfie se artikels (inligting): hoeveel DRAFT / APPROVED per taal
+SELECT status, language, COUNT(*) FROM sean_knowledge_items WHERE domain = 'INSIGHTS_HELP' AND layer = 'APP_HELP' GROUP BY 1, 2 ORDER BY 1, 2;
+-- Vrae aan Wolfie sonder 'n artikel (om nuwe artikels te skryf)
+SELECT question, language, created_at FROM sevco_help_questions WHERE app = 'insights' AND status = 'unmatched' ORDER BY created_at DESC LIMIT 50;
+```
+
+### 4.6h Insights Fase 7 — groepe klaar
+| Reël | Toets |
+|---|---|
+| Elke lid se kolom = Leo se eie syfers (nou in die databasis opgetel). | E2E `insights_groups_p7_e2e` (teen ou elke-lyn-pad) + Fase 4-unit-toets (onveranderde groepsyfers) |
+| Groepbegroting = som van die begrote lede, teen hul eie syfers; die res genoem. | `tests/insights-groups-p7.test.js` + E2E |
+| Groepteikens: net finansies; status groen/oranje/rooi; nie-finansies-teiken geweier. | Unit-toets + E2E |
+| Groep-3-rigting balanseer elke maand, ook met 'n ongelyke onderlinge paar. | Unit-toets + E2E |
+| Groep-e-posse: opt-in, een keer per tydperk, geen bedrae. | E2E (stub-sender) |
+| Groeppak vries verhoudings (met status), begroting, kommentaar en die 12-maande-vooruitskatting. | E2E |
+
+```sql
+-- Meer as een gestuurde groep-e-pos per groep + soort + tydperk (moet 0 wees)
+SELECT group_id, kind, period_key FROM insights_group_alert_log WHERE status = 'sent' GROUP BY 1, 2, 3 HAVING COUNT(*) > 1;
+-- Groepteikens vir 'n nie-finansies-verhouding (moet 0 wees — die app weier dit)
+SELECT t.id, t.kpi_key FROM insights_group_kpi_targets t WHERE t.kpi_key NOT IN ('gross_margin_pct','net_margin_pct','opex_ratio_pct','revenue_growth_pct','debtor_days','creditor_days','stock_days','current_ratio','quick_ratio','cash_runway_months','interest_cover');
+-- Opt-in groep-e-posse (inligting)
+SELECT 'kpi' AS kind, group_id FROM insights_group_kpi_settings WHERE alerts_enabled
+UNION ALL SELECT 'cash', group_id FROM insights_forecast_settings WHERE group_id IS NOT NULL AND alerts_enabled;
+```
+
+### 4.6i Insights Fase 8 — eienaar-ervaring
+| Reël | Toets |
+|---|---|
+| Drill-down: die rekeninge tel op tot die kaart (Leo se P&L-groepering, bank netto met oortrokke rekening). | `tests/insights-phase8.test.js` + E2E `insights_phase8_e2e` (teen `/overview`) |
+| Drill-down: owner_viewer mag; store_manager nie; 'n ander maatskappy se rekening = 404. | E2E |
+| Net lewendige syfers word ingezoem; 'n bevrore pak nie. | frontend (`markDrillable(!notes)`) |
+| Outomatiese pak is 'n **konsep**, gemerk `auto_drafted`, een per maand, nie as daar reeds 'n pak vir die maand is nie; die eienaar sien dit nie. | E2E |
+| Eienaar-e-pos en "konsep gereed"-e-pos bevat geen bedrae nie. | Unit-toets + E2E |
+
+```sql
+-- Meer as een outomatiese konsep / eienaar-e-pos per maatskappy per maand (moet 0 wees)
+SELECT company_id, kind, period_month FROM insights_pack_automation_log WHERE status IN ('created','sent') GROUP BY 1, 2, 3 HAVING COUNT(*) > 1;
+-- Outomaties gemaakte pakke wat (sonder 'n mens) gepubliseer is — moet 0 wees: published_by moet 'n mens wees
+SELECT id FROM insights_report_packs WHERE auto_drafted AND status <> 'draft' AND published_by_user_id IS NULL;
+-- Opt-in outomatisering (inligting)
+SELECT company_id, auto_draft_enabled, auto_draft_day, owner_summary_enabled, owner_summary_day FROM insights_pack_automation WHERE auto_draft_enabled OR owner_summary_enabled;
+```
+
 ### 4.7 Herinnerings-e-posse
 | Reël | Toets |
 |---|---|
@@ -431,11 +493,15 @@ Unit-toetse (`backend/tests/`):
 - `insights-people-fleet-group.test.js`
 - `insights-packs.test.js` (gewitlys, rol-opstelling, pak-validering, e-pos sonder syfers, PDF)
 - `insights-budgets.test.js` (datums en boekjaar-etiket, pro rata, Leo-groepering, afwykings, selvalidering, toegang, dashboard-begroting met gemockte DB, PDF)
+- `insights-phase8.test.js` (drill-down tel op tot elke kaart, rekeninge sonder sub-tipe, bank netto, outomatisering-validering, e-posse sonder bedrae)
+- `insights-groups-p7.test.js` (groepbegroting, groepteikens + status, nie-finansies-teiken geweier, groepfeite, groep-3-rigting balanseer met ongelyke onderlinge paar)
+- `insights-speed.test.js` (ou vyf-navraag-pad = nuwe SQL-som-pad vir 3 tydperke incl. middel-van-maand + omkering; payroll 6 velde = hele payslip)
+- `insights-phase6.test.js` (kontrolelys, Wolfie-opstelling, artikels pas by die bladsy)
 - `insights-forecast.test.js` (13-week-blokke, ritme-herkenning, fakture + scenario's, eie lyne, 13-week-ketting, groepsom, 3-rigting balanseer elke maand, validering, kommentaarfeite + getal-kontrole, lae-kontant-e-pos sonder bedrae, toegang, PDF's)
 - `insights-groups.test.js` (volledige konsolidasie teen gemockte Leo: eliminasies, minderheid, balanseer; balansstaat-lyne, eliminasie-datums, lede- en eliminasie-validering, toegang, pakke gemeng nie, groep-PDF)
 - `insights-kpis.test.js` (biblioteek volledig, elke formule, null-gevalle, groen/oranje/rooi, teikenvalidering, sigbaarheid per afdeling, pak-filter, balansgroepe + oortrekking, maandeinde-reeks, e-pos sonder syfers, toegang, PDF)
 
-Volle suite: `npm test` (1890 het geslaag op 2026-12-01, ná Fase 5). Lint: `npm run lint` (0 foute).
+Volle suite: `npm test` (1959 het geslaag op 2026-12-02, ná Fase 8). Lint: `npm run lint` (0 foute).
 
 E2E-skripte (`backend/scripts/e2e/`). Loop dit vanuit `accounting-ecosystem/backend`. Hulle bou 'n mini-Express-app met dieselfde middleware-ketting as `server.js`:
 
@@ -448,6 +514,9 @@ E2E-skripte (`backend/scripts/e2e/`). Loop dit vanuit `accounting-ecosystem/back
 | `node scripts/e2e/payroll_parity.js` | nee (net lees) | presies |
 | `node scripts/e2e/insights_packs_e2e.js` | ja, net in 51: skep 'n toets-`owner_viewer` (fiktiewe e-pos; word aan die einde gedeaktiveer), publiseer en onttrek 'n toetspak (bly, want gepubliseerde pakke is onuitveebaar), stuur **geen** regte e-pos nie (stub) | **47/47 op 2026-12-01** (toetsgebruiker 47 gedeaktiveer; 3 onttrekte toetspakke bly in 51 — 2 van herlope terwyl die script self reggemaak is) |
 | `node scripts/e2e/insights_groups_ic_e2e.js . 61` | ja, net in 51 + 61: gekoppelde kliënt (51→61) en verskaffer (61→51) — bly; pos 'n R1 000 + BTW onderlinge faktuur deur **Leo se eie roetes** aan albei kante, toets die outomatiese eliminasie, en verklaar albei dan deur Leo nietig (omkeringsjoernale bly, soos in die regte lewe) | **19/19 op 2026-12-01** (het 'n regte fout in die ontwerp gevind: saldo's moet uit die grootboek kom, nie die staat nie — reggemaak) |
+| `node scripts/e2e/insights_phase8_e2e.js` | Ja, **net in 51** (weier as 51 reeds outomatisering of 'n pak vir verlede maand het): drill-down, outomatiese konsep (aan die einde uitgevee), eienaar-e-pos via stub; outomatisering-ry + log skoongemaak | **28/28** op 2026-12-02 (eerste lopie) |
+| `node scripts/e2e/insights_groups_p7_e2e.js` | Ja, **net sandboxes 51 + 61**: toetsgroep (gedeaktiveer aan die einde), groepteikens/-instellings/-vooruitskattingsinstellings + alert-log skoongemaak, 1 onttrekte groeppak, log bly. E-pos = stub | **26/26** op 2026-12-02 (eerste lopie) |
+| `node scripts/e2e/insights_speed_e2e.js` | **Net lees**, sandboxes 51 + 61: nuwe finansie-pad = Leo se eie pad vir 3 tydperke, payroll slank = vol, kontrolelys, tye. Skryf niks | **12/12** op 2026-12-02 |
 | `node scripts/e2e/insights_forecast_e2e.js` | Ja, **net in sandboxes 51 + 61** (weier as 51 reeds vooruitskatting-instellings/-lyne het): toetslyne (verwyder, bly gelog), 1 onttrekte pak + 1 onttrekte groeppak, 1 gedeaktiveerde toetsgroep; 51 se instellings, lae-kontant-log en kommentaar-rye word skoongemaak. E-pos = stub | **56/56** op 2026-12-01 (eerste lopie) |
 | `node scripts/e2e/insights_groups_e2e.js . <2de TEST-maatskappy> [--live-read]` | Deel A ja, **net in sandboxes** (51 + 'n tweede aktiewe maatskappy met "TEST" in die naam; weier anders): toetsgroep (gedeaktiveer aan die einde), eliminasies (gekanselleer), 1 onttrekte groeppak, log bly. Deel B (opsioneel) **net lees**: konsolideer maatskappye 1+2 in die geheue (regte gekoppelde paar), druk net slaag/druip | **50/50 op 2026-12-01** (met 61 = TEST 2; live-read: skakels tussen 1 en 2 gevind, maar geen geposte onderlinge fakture nie — dus 0 om te elimineer; konsolidasie balanseer; niks gestoor nie). Toetsgroepe 1–3 bly gedeaktiveer in 51+61 |
 | `node scripts/e2e/insights_kpis_e2e.js` | ja, net in 51: stel teikens/instellings en herstel dit aan die einde (geen teikens, alle KPI's aan, waarskuwings af); weier as 51 reeds teikens het; waarskuwing-e-pos met 'n **stub** (geen regte e-pos), sy log-rye word verwyder; 1 onttrekte toetspak bly; die KPI-log bly (onveranderlik) | **33/33 op 2026-12-01** (eerste lopie; 51 herstel: 0 teikens, alle KPI's aan, waarskuwings af, 0 e-poslog-rye; 7 log-rye + 1 onttrekte toetspak bly; toetsgebruiker gedeaktiveer) |
@@ -504,6 +573,9 @@ Toetsdata wat in 51 gelos is: bates 1–12 (sommige verkoop of ontkoppel), toets
 9. Insights Fase 4 later: valuta-omskakeling (al 58 maatskappye is tans ZAR); ongerealiseerde wins op voorraad tussen groepmaatskappye; klandisiewaarde/verkrygingsdatum; groep-KPI-teikens; groepbegrotings; outomatiese eliminasie van onderlinge lenings (nou handmatig).
 10. **Gereed vir kliënte (Deel J) — Insights: AMPER.** Blokkeerders (pryse is **nie** een nie: Ruan 2026-12-01, pryse gaan nie in kode nie): (b) visuele blaaier-kontrole van pakke, begrotings, KPI's en groepe ná deploy nooit gedoen nie; (c) help-artikels vir Insights (soos Pip/Lenny) bestaan nie; (d) spoed van die dashboard op 'n groot maatskappy nie gemeet nie; (e) hang af van Leo, wat self AMPER is (sien Leo se blokkeerders).
 11. Insights Fase 5 later: 3-rigting + lae-kontant-e-pos vir groepe; kommentaar vir groepe; BTW-/PAYE-betaaldatums uit Leo se tydperke in plaas van die bank-ritme; inkomstebelasting in die 3-rigting; voorraad volgens voorraaddae; 'n "wat as"-skuif vir pryse/volumes.
+12. Insights Fase 6 later: `financeAggregates()` na Leo se `glReportData.js` skuif sodra die ander sessie se Leo-werk daar gecommit is (sodat ander verslae dit ook gebruik); groepkonsolidasie haal nog per lid 3× `fetchAccountBalances` (stadig met baie lede) — dieselfde SQL-som-patroon; HR/Assets se `fetchAllRows` maak minstens 2 rondtes per tabel; Wolfie se ikoon (nou 🐺-emoji); spoed op Render self meet (nie net vanaf Ruan se rekenaar nie).
+13. Insights Fase 7 later: groepbegroting met eie oorskrywing (Ruan het som-van-lede gekies); valuta-omskakeling; onderlinge handel in die vooruitskatting elimineer (nou net die beginsaldo's); minderheid in die groep-3-rigting.
+14. Insights Fase 8 later: uitvoer na Excel/CSV (Ruan het dit nie nou gekies nie); drill-down in groepe (per lid); die praktyk-eienaar wat 'n kliënt deur die praktyk bereik, kry nie die "konsep gereed"-e-pos nie (net direkte toegang) — oorweeg; Wolfie se 4 nuwe artikels is gelaai (DRAFT) en moet nog goedgekeur word.
 
 ---
 
@@ -530,3 +602,9 @@ Toetsdata wat in 51 gelos is: bates 1–12 (sommige verkoop of ontkoppel), toets
 | 2026-12-01 | Insights Fase 4 gecommit + gepush (`5d6f89c`; die frontend vir groepe was weens 'n fout in die patch-helper nog nie in die lêers nie — voor die push weer toegepas en nagegaan). | Claude |
 | 2026-12-01 | Insights Fase 5 (vooruitskatting + kommentaar) gebou volgens Ruan se keuses. Unit-toetse 23/23, volle suite 1890, lint 0 foute. Migrasie 201 en E2E wag op Ruan. Plaaslike werker: nuwe taaksoort `insights_commentary` (config.env JOB_KINDS bygewerk; werker moet herbegin). | Claude |
 | 2026-12-01 | Ruan het ja gesê: migrasie 201 gelaai (+ herloop: idempotent; 5 tabelle, RLS aan, 2 snellers, nuwe taaksoort). E2E 56/56 in 51 + 61 op die eerste lopie (kontant = dashboard, fakture = SQL, 3-rigting balanseer elke maand, pakke + groeppak vries die vooruitskatting). Plaaslike AI is in die toets-omgewing af, so die oorskryf-pad is net deur unit-toetse gedek. 4.6f SQL-kontroles: alles 0; geen rye buite 51/61 nie. | Claude |
+| 2026-12-02 | Insights Fase 6 (verkoopbaar-blokkeerders) gebou: spoed (financeData.js SQL-somme, afdelings saam, slank payroll), kontrolelys (gettingStartedService.js), Wolfie (knowledge.js, SEVCO-keuse, widget, 22 artikels AF+EN). Net-lees tydmeting op maatskappy 7 met Ruan se OK. Unit-toetse 18 nuut, suite 1931, lint 0; E2E `insights_speed_e2e` 12/12 (net lees). Geen migrasie. Artikels wag op Ruan se ja om as DRAFT gelaai te word. | Claude |
+| 2026-12-02 | Ruan het ja gesê: Wolfie se 22 artikels gelaai as DRAFT (44 rye, AF + EN, GLOBAL, domain INSIGHTS_HELP). Wolfie verskyn sodra Ruan minstens een in SEVCO → App Help (Insights) goedkeur. | Claude |
+| 2026-12-02 | Insights Fase 7 (groepe klaar) gebou volgens Ruan se keuses: groupInsightsService (vergelyking, teikens, begroting, kommentaar), groupKpiService + groupKpiRoutes, groupAlertService (maandelikse KPI- + weeklikse kontant-e-pos binne bestaande lopers), forecastService groupThreeWay/sumThreeWay, consolidationService memberBooks via accountSums (vinniger), kpiService.cleanConfigBody gedeel, frontend groep-teikens/-begroting/-kommentaar + groep-instellings op Forecast. Unit-toetse 7 nuut, suite 1939, lint 0. Migrasie 205 + E2E wag op Ruan. | Claude |
+| 2026-12-02 | Ruan het ja gesê: migrasie 205 gelaai (+ herloop; 3 tabelle met RLS, groep-log-gebeure, groep-lae-kontant toegelaat, insights_commentary.group_id). E2E 26/26 in 51 + 61 op die eerste lopie (lid-kolomme = Leo se eie syfers, groepteikens + rooi, groep-e-posse via stub, groep-3-rigting balanseer, groeppak vries alles). 51/61 het geen begroting nie, so die groepbegroting-pad is net deur unit-toetse gedek. 4.6h SQL-kontroles: alles 0. | Claude |
+| 2026-12-02 | Insights Fase 8 (eienaar-ervaring) gebou: drillService + drillRoutes, packAutomationService (konsep + eienaar-e-pos binne die uurlikse loper), commentaryService.ownerHeadlines, migrasie 206, frontend drill-dialoog + outomatisering-paneel + foon-CSS, 4 nuwe Wolfie-artikels in die JSON. Unit-toetse 20 nuut, suite 1959, lint 0. Migrasie 206 + E2E + laai van die nuwe artikels wag op Ruan. | Claude |
+| 2026-12-02 | Ruan het ja gesê: migrasie 206 gelaai (+ herloop; 2 tabelle met RLS + insights_report_packs.auto_drafted). E2E 28/28 in 51 op die eerste lopie (drill-down tel op tot elke kaart, owner_viewer mag / store_manager nie / geen kruis-maatskappy-lek, outomatiese konsep een per maand en onsigbaar vir die eienaar, eienaar-e-pos sonder bedrae). 51 het geen direkte pak-bouer met e-pos nie, so die "konsep gereed"-e-pos is net deur unit-toetse gedek. 4 nuwe Wolfie-artikels gelaai as DRAFT (nou 26 per taal). 4.6i SQL-kontroles: alles 0. | Claude |

@@ -228,7 +228,8 @@ describe('validation', () => {
     expect(X.validateSettings({ min_cash: '25000', alerts_enabled: true, alert_recipients: 'a@x.co, b@y.co a@x.co' }, { isGroup: false }))
       .toEqual({ min_cash: 25000, alerts_enabled: true, alert_recipients: ['a@x.co', 'b@y.co'] });
     expect(() => X.validateSettings({ alert_recipients: ['nope'] }, { isGroup: false })).toThrow(/valid e-mail/);
-    expect(() => X.validateSettings({ alerts_enabled: true }, { isGroup: true })).toThrow(/per company/);
+    // Phase 7: a group has the low-cash e-mail too
+    expect(X.validateSettings({ min_cash: 1000, alerts_enabled: true }, { isGroup: true })).toEqual({ min_cash: 1000, alerts_enabled: true });
     expect(() => X.validateSettings({ basis: 'magic' }, { isGroup: false })).toThrow(F.ForecastError);
   });
 });

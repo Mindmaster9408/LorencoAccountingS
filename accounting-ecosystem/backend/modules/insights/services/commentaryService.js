@@ -131,6 +131,81 @@ function buildFacts(a) {
   return facts;
 }
 
+/**
+ * Phase 8 — the same story WITHOUT a single amount, for the owner e-mail
+ * (Ruan: Insights e-mails never carry figures). Directions and ratio names only.
+ * @param {object} a { finance, raw, kpis } as for buildFacts
+ * @returns string[]
+ */
+function ownerHeadlines(a) {
+  const out = [];
+  const fin = a.finance;
+  if (!fin || !fin.available || !a.raw || !a.raw.pl) return out;
+  const cur = a.raw.pl, prev = a.raw.prevPl || {};
+  const k = fin.kpis || {};
+  const dir = (now, before, up, down, same) => (Math.abs((now || 0) - (before || 0)) < 0.5 ? same : (now > before ? up : down));
+  if (prev.operatingIncome || cur.operatingIncome) out.push(dir(cur.operatingIncome, prev.operatingIncome, 'Revenue was higher than the previous period.', 'Revenue was lower than the previous period.', 'Revenue was about the same as the previous period.'));
+  const gm = k.grossMarginPct;
+  if (gm && gm.changePts != null && Math.abs(gm.changePts) >= 1) out.push(`Gross margin was ${gm.changePts > 0 ? 'better' : 'weaker'} than the previous period.`);
+  out.push((cur.netProfit >= 0 ? 'The business made a profit' : 'The business made a loss') + (prev.netProfit != null ? (cur.netProfit >= (prev.netProfit || 0) ? ', better than the previous period.' : ', weaker than the previous period.') : '.'));
+  const b = fin.budget;
+  if (b && b.revenue && b.revenue.budget) out.push(`Revenue was ${b.revenue.variance >= 0 ? 'above' : 'below'} budget.`);
+  if (k.cash && k.cash.value != null && k.cash.previous != null) out.push(dir(k.cash.value, k.cash.previous, 'There was more cash in the bank than at the end of the previous period.', 'There was less cash in the bank than at the end of the previous period.', 'Cash in the bank was about the same as at the end of the previous period.'));
+  const red = ((a.kpis && a.kpis.available && a.kpis.items) || []).filter(i => i.status === 'red').map(i => i.label);
+  if (red.length) out.push(`Off target: ${red.join(', ')}.`);
+  return out;
+}
+
+/**
+ * Phase 7 — facts for a saved group, from two consolidations (period + comparison).
+ * @param {object} a { cur, prev (consolidate() results), ratios (with status), budget (group budget or null) }
+ */
+function buildGroupFacts(a) {
+  const facts = [];
+  const cur = a.cur, prev = a.prev;
+  if (!cur || !cur.dashboard) return facts;
+  const d = cur.dashboard, p = prev && prev.dashboard ? prev.dashboard : {};
+  if (p.revenue) {
+    const ch = ((d.revenue - p.revenue) / Math.abs(p.revenue)) * 100;
+    const dir = Math.abs(ch) < 0.05 ? 'the same as' : `${pct1(ch)}% ${ch > 0 ? 'higher than' : 'lower than'}`;
+    facts.push({ key: 'revenue', text: `Group revenue after eliminations was ${money(d.revenue)}, ${dir} the previous period (${money(p.revenue)}).` });
+  } else if (d.revenue) {
+    facts.push({ key: 'revenue', text: `Group revenue after eliminations was ${money(d.revenue)}.` });
+  }
+  const gm = x => (x && x.revenue ? (x.grossProfit / x.revenue) * 100 : null);
+  const gNow = gm(d), gPrev = gm(p);
+  if (gNow != null && gPrev != null && Math.abs(gNow - gPrev) >= 1) {
+    facts.push({ key: 'margin', text: `Group gross margin was ${pct1(gNow)}%, ${pct1(gNow - gPrev)} percentage points ${gNow > gPrev ? 'higher' : 'lower'} than the previous period.` });
+  }
+  // the company whose own revenue moved most
+  const revLine = l => l && l.key === 'operatingIncome';
+  const nowRev = (cur.pl.lines || []).find(revLine), prevRev = prev && prev.pl ? (prev.pl.lines || []).find(revLine) : null;
+  if (nowRev && prevRev && (cur.members || []).length > 1) {
+    const moves = cur.members.map(m => ({ name: m.name, now: nowRev.values[m.companyId] || 0, before: (prevRev.values || {})[m.companyId] || 0 }))
+      .map(x => ({ ...x, change: x.now - x.before })).filter(x => Math.round(x.change) !== 0)
+      .sort((x, y) => Math.abs(y.change) - Math.abs(x.change));
+    if (moves[0]) facts.push({ key: 'company_mover', text: `Of the companies, ${moves[0].name}'s own revenue moved most: ${money(moves[0].now)} against ${money(moves[0].before)}.` });
+  }
+  const np = d.netProfit;
+  facts.push({ key: 'net_profit', text: `${np >= 0 ? 'Group net profit was ' + money(np) : 'The group made a net loss of ' + money(Math.abs(np))}` +
+    `${d.nci ? `, of which ${money(Math.abs(d.nci))} belongs to minority shareholders` : ''} (previous period: ${(p.netProfit || 0) >= 0 ? 'profit ' + money(p.netProfit || 0) : 'loss ' + money(Math.abs(p.netProfit))}).` });
+  const b = a.budget;
+  if (b && b.revenue && b.revenue.budget) {
+    const v = b.revenue.variance;
+    facts.push({ key: 'budget_revenue', text: `The companies' revenue (before eliminations) was ${money(Math.abs(v))} ${v >= 0 ? 'above' : 'below'} their combined budget${b.revenue.variancePct != null ? ` (${pct1(b.revenue.variancePct)}%)` : ''}.` });
+  }
+  if (d.cash != null && p.cash != null) {
+    const ch = d.cash - p.cash;
+    facts.push({ key: 'cash', text: `Group cash in the bank was ${money(d.cash)} on ${niceDate(cur.period.to)}, ${money(Math.abs(ch))} ${ch >= 0 ? 'more' : 'less'} than on ${niceDate(prev.period.to)}.` });
+  }
+  if (p.debtors && Math.abs(d.debtors - p.debtors) >= 1000 && Math.abs((d.debtors - p.debtors) / p.debtors) >= 0.1) {
+    facts.push({ key: 'debtors', text: `Money owed to the group by customers ${d.debtors > p.debtors ? 'rose' : 'fell'} to ${money(d.debtors)} (from ${money(p.debtors)}).` });
+  }
+  const red = (a.ratios || []).filter(r => r.status === 'red').map(r => r.label);
+  if (red.length) facts.push({ key: 'kpis', text: `Off target for the group: ${red.join(', ')}.` });
+  return facts;
+}
+
 // ─── Pure: checking a rewrite ────────────────────────────────────────────────
 
 /** Every number in a text, normalised ('R12,345' / '12 345' → 12345; '4.5' → 4.5). */
@@ -176,9 +251,25 @@ async function buildCommentary({ companyId, finance, raw, kpis, period, comparis
   const facts = buildFacts({ finance, raw, kpis, period, comparison });
   if (!facts.length) return { available: false, reason: finance && finance.available ? 'no_facts' : (finance && finance.reason) || 'no_data' };
   const out = { available: true, facts, source: 'Written by rules from the Ledger Leo figures above', rewrite: null, rewriteStatus: 'off' };
+  return withRewrite(out, { companyId, groupId: null, period, enqueue });
+}
+
+/**
+ * Phase 7: the same for a saved group (rules from the consolidation; the rewrite
+ * row sits on the parent company with group_id set — the hash includes the group).
+ */
+async function buildGroupCommentary({ group, cur, prev, ratios, budget, enqueue = false }) {
+  const facts = buildGroupFacts({ cur, prev, ratios, budget });
+  if (!facts.length) return { available: false, reason: 'no_facts' };
+  const out = { available: true, facts, source: 'Written by rules from the consolidated Ledger Leo figures', rewrite: null, rewriteStatus: 'off' };
+  return withRewrite(out, { companyId: group.parent_company_id, groupId: group.id, period: cur.period, enqueue });
+}
+
+async function withRewrite(out, { companyId, groupId, period, enqueue }) {
+  const facts = out.facts;
   if (!queue.enabled()) return out;
   try {
-    const hash = factsHash(companyId, period, facts);
+    const hash = factsHash(groupId ? 'g' + groupId : companyId, period, facts);
     const { rows: [row] } = await db.query(
       `SELECT id, ai_status, ai_text, ai_model FROM insights_commentary WHERE company_id = $1 AND period_from = $2 AND period_to = $3 AND facts_hash = $4`,
       [companyId, period.from, period.to, hash]);
@@ -191,9 +282,9 @@ async function buildCommentary({ companyId, finance, raw, kpis, period, comparis
     }
     if (!enqueue) return out;
     const { rows: [ins] } = await db.query(
-      `INSERT INTO insights_commentary (company_id, period_from, period_to, facts_hash, facts) VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO insights_commentary (company_id, period_from, period_to, facts_hash, facts${groupId ? ', group_id' : ''}) VALUES ($1, $2, $3, $4, $5${groupId ? ', $6' : ''})
        ON CONFLICT (company_id, period_from, period_to, facts_hash) DO NOTHING RETURNING id`,
-      [companyId, period.from, period.to, hash, JSON.stringify(facts)]);
+      groupId ? [companyId, period.from, period.to, hash, JSON.stringify(facts), groupId] : [companyId, period.from, period.to, hash, JSON.stringify(facts)]);
     if (ins) {
       const q = await queue.enqueue(JOB_KIND, companyId, ins.id);
       out.rewriteStatus = q.queued ? 'queued' : 'off';
@@ -235,6 +326,6 @@ async function complete(job, output) {
 }
 
 module.exports = {
-  buildCommentary, payload, complete, JOB_KIND,
-  _internal: { buildFacts, checkRewrite, numbersIn, factsHash, buildMessages, money, movers },
+  buildCommentary, buildGroupCommentary, ownerHeadlines, payload, complete, JOB_KIND,
+  _internal: { buildFacts, buildGroupFacts, checkRewrite, numbersIn, factsHash, buildMessages, money, movers },
 };

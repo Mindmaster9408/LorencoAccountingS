@@ -40,8 +40,7 @@
  */
 
 const db = require('../../accounting/config/database');
-const { fetchAccountBalances, aggregateLines } = require('../../accounting/services/glReportData');
-const { classifyAccountBalance, aggregateLinesByMonth, monthRangeLabels } = require('../../accounting/services/profitLossService');
+const { classifyAccountBalance, monthRangeLabels } = require('../../accounting/services/profitLossService');
 const { todaySA } = require('../../../shared/utils/expiry');
 
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
@@ -599,7 +598,10 @@ function validateLine(body, { today }) {
   return { label, kind: b.kind, amount: r2(amount), start_date: start, recurrence, end_date: end, scenarios: SCENARIOS.filter(s => scen.includes(s)), notes };
 }
 
-function validateSettings(body, { isGroup }) {
+// Phase 7 (Ruan 2026-12-02): a group has the low-cash e-mail too (default recipients = the parent's people).
+// The second argument is kept for callers; groups and companies validate the same way now.
+// eslint-disable-next-line no-unused-vars
+function validateSettings(body, { isGroup } = {}) {
   const b = body || {};
   const out = {};
   if (b.scenarios !== undefined) out.scenarios = validateScenarios(b.scenarios);
@@ -607,7 +609,7 @@ function validateSettings(body, { isGroup }) {
     if (!BASES.includes(b.basis)) throw new ForecastError(400, 'Unknown forecast basis');
     out.basis = b.basis;
   }
-  if (!isGroup) {
+  {
     if (b.min_cash !== undefined) {
       if (b.min_cash === null || b.min_cash === '') out.min_cash = null;
       else {
@@ -625,8 +627,6 @@ function validateSettings(body, { isGroup }) {
       if (bad.length) throw new ForecastError(400, `Not a valid e-mail address: ${bad[0]}`);
       out.alert_recipients = [...new Set(list)];
     }
-  } else if (b.min_cash != null || b.alerts_enabled === true) {
-    throw new ForecastError(400, 'The low-cash e-mail is set per company, not per group');
   }
   return out;
 }
@@ -779,25 +779,30 @@ async function companyThreeWay(companyId, opts = {}) {
   const budgets = require('./budgetService');
   const { _internal: cons } = require('./consolidationService');
   const settings = opts.settings || await loadSettings({ companyId });
-  const params = scenarioParams(settings, opts.scenario);
+  // Phase 7: a group forecast passes its own scenario (params) and basis
+  const params = opts.params || scenarioParams(settings, opts.scenario);
+  const basisSetting = opts.basis || settings.basis;
   const startMonth = monthKeyOf(asOf);
   const months = Array.from({ length: MONTHS_3WAY }, (_, i) => addMonths(startMonth, i));
   const openDate = monthEnd(addMonths(startMonth, -1));
   const histFrom = `${addMonths(startMonth, -12)}-01`;
 
-  const [hist, plAll, bsData, budget, lines] = await Promise.all([
-    fetchAccountBalances(companyId, { fromDate: histFrom, toDate: openDate, types: ['income', 'expense'] }),
-    fetchAccountBalances(companyId, { asOfDate: openDate, types: ['income', 'expense'] }),
-    fetchAccountBalances(companyId, { asOfDate: openDate, types: ['asset', 'liability', 'equity'] }),
+  // Phase 7 (speed): one summed query (financeData.accountSums, same journal rules as
+  // fetchAccountBalances) instead of three fetches of every line.
+  const { accountSums } = require('./financeData');
+  const [sums, budget, lines] = await Promise.all([
+    accountSums(companyId, { upto: { to: openDate } }, { from: histFrom, to: openDate }),
     budgets.budgetByMonth(companyId, `${months[0]}-01`, monthEnd(months[months.length - 1])),
-    loadLines({ companyId }),
+    opts.withLines === false ? [] : loadLines({ companyId }),
   ]);
+  const plAcc = sums.accounts.filter(a => a.type === 'income' || a.type === 'expense');
+  const bsAcc = sums.accounts.filter(a => a.type === 'asset' || a.type === 'liability' || a.type === 'equity');
   const { _internal: bi } = budgets;
-  const accounts = budget ? mergeAccounts(hist.accounts, budget.accounts) : hist.accounts;
-  const profitToDate = plTotalsNet(plAll.accounts, aggregateLines(plAll.lines));
-  const openingBs = cons.balanceSheetOf(bsData.accounts, aggregateLines(bsData.lines), profitToDate);
+  const accounts = budget ? mergeAccounts(plAcc, budget.accounts) : plAcc;
+  const profitToDate = plTotalsNet(plAcc, sums.sums.upto);
+  const openingBs = cons.balanceSheetOf(bsAcc, sums.sums.upto, profitToDate);
 
-  const histByMonth = aggregateLinesByMonth(hist.lines);
+  const histByMonth = sums.months;
   const actualOf = key => bi.actualAmounts(accounts, histByMonth[key] || {});
   const last3 = [1, 2, 3].map(i => addMonths(startMonth, -i));
   const trendAmounts = {};
@@ -809,7 +814,7 @@ async function companyThreeWay(companyId, opts = {}) {
   const plByMonth = months.map(m => {
     const ly = addMonths(m, -12);
     const hasLy = !!histByMonth[ly] && Object.keys(histByMonth[ly]).length > 0;
-    let basis = settings.basis;
+    let basis = basisSetting;
     if (basis === 'auto') basis = budget && budget.covered.has(m) ? 'budget' : hasLy ? 'last_year' : 'trend';
     if (basis === 'budget' && !(budget && budget.covered.has(m))) basis = hasLy ? 'last_year' : 'trend';
     if (basis === 'last_year' && !hasLy) basis = 'trend';
@@ -821,7 +826,87 @@ async function companyThreeWay(companyId, opts = {}) {
     months, opening: { date: openDate, bs: openingBs }, plByMonth,
     history: { revenue3, costs3 }, lines, params, bsTotals: cons.bsTotals,
   });
-  return { available: true, source: 'Ledger Leo — balance sheet at the end of last month, P&L from budget / last year / recent months', basisSetting: settings.basis, ...f };
+  return { available: true, source: 'Ledger Leo — balance sheet at the end of last month, P&L from budget / last year / recent months', basisSetting, ...f };
+}
+
+const BS_KEYS_3WAY = () => require('./consolidationService').BS_SECTIONS.flatMap(s => s.lines.map(([k]) => k));
+const CF_KEYS = ['netProfit', 'depreciation', 'debtorsChange', 'creditorsChange', 'operating', 'capex', 'assetSales', 'investing', 'loans', 'capital', 'drawings', 'financing', 'net', 'openingCash', 'closingCash'];
+
+/**
+ * Pure (Phase 7): adds members' 3-way forecasts together and takes out the
+ * intercompany receivable / payable at the opening date (held constant — a
+ * forecast cannot know future intercompany trade). An unequal pair keeps the
+ * group balanced on "Intercompany difference — investigate", as in the consolidation.
+ * parts: [{ name, f }] (buildThreeWay results, same months); ic: { receivable, payable }
+ */
+function sumThreeWay(parts, ic, bsTotalsFn, scenario) {
+  const keys = BS_KEYS_3WAY();
+  const R = r2(ic.receivable || 0), P = r2(ic.payable || 0);
+  const elim = bs => {
+    const o = { ...bs };
+    o.debtors = r2((o.debtors || 0) - R);
+    o.creditors = r2((o.creditors || 0) - P);
+    o.intercompany_difference = r2((o.intercompany_difference || 0) + (P - R));
+    return o;
+  };
+  const sumObj = (objs, ks) => { const o = {}; for (const k of ks) o[k] = r2(objs.reduce((t, x) => t + (Number(x[k]) || 0), 0)); return o; };
+  const openingBs = elim(sumObj(parts.map(p => p.f.opening.bs), keys));
+  const months = parts[0].f.months.map((m0, i) => {
+    const ms = parts.map(p => p.f.months[i]);
+    const bs = elim(sumObj(ms.map(m => m.bs), keys));
+    const bases = [...new Set(ms.map(m => m.basisLabel))];
+    return {
+      month: m0.month, label: m0.label, basis: bases.length === 1 ? ms[0].basis : 'mixed', basisLabel: bases.length === 1 ? bases[0] : 'Mixed (per company)',
+      pl: sumObj(ms.map(m => m.pl), PL_KEYS), cashFlow: sumObj(ms.map(m => m.cashFlow), CF_KEYS), bs, totals: bsTotalsFn(bs),
+    };
+  });
+  const totalOf = k => r2(months.reduce((t, x) => t + x.pl[k], 0));
+  const notes = [
+    'Group forecast = the companies\' own forecasts added up at 100% (the minority share is not split off), with the intercompany balances at the start taken out.',
+    'Future intercompany sales and purchases are not eliminated — a forecast cannot know them. Each company\'s own lines and basis are used.',
+  ];
+  if (Math.abs(P - R) >= 0.01) notes.push('The intercompany receivable and payable at the start do not match — the difference is shown as "Intercompany difference — investigate".');
+  if (months.some(x => !x.totals.balanced)) notes.push('A forecast month does not balance — please report this.');
+  return {
+    opening: { date: parts[0].f.opening.date, bs: openingBs, totals: bsTotalsFn(openingBs) },
+    months,
+    year: { revenue: totalOf('operatingIncome'), grossProfit: totalOf('grossProfit'), netProfit: totalOf('netProfit'), closingCash: months.length ? months[months.length - 1].cashFlow.closingCash : 0 },
+    ratios: { debtorDays: null, creditorDays: null },
+    lowestCash: months.reduce((lo, x) => (lo == null || x.cashFlow.closingCash < lo.closingCash ? { month: x.month, label: x.label, closingCash: x.cashFlow.closingCash } : lo), null),
+    scenario,
+    intercompany: { receivable: R, payable: P },
+    companies: parts.map(p => ({ companyId: p.companyId, name: p.name, netProfit: p.f.year.netProfit, closingCash: p.f.year.closingCash })),
+    notes: notes.concat(parts.flatMap(p => (p.f.notes || []).map(t => `${p.name}: ${t}`))),
+  };
+}
+
+/** Phase 7: the group's 12-month 3-way forecast (group scenario + basis; members' own lines; group lines as an extra part). */
+async function groupThreeWay(group, opts = {}) {
+  const asOf = checkAsOf(opts.asOf);
+  const settings = opts.settings || await loadSettings({ groupId: group.id });
+  const params = scenarioParams(settings, opts.scenario);
+  const cons = require('./consolidationService');
+  const parts = [], skipped = [];
+  for (const m of group.members) {
+    const f = await companyThreeWay(m.companyId, { asOf, params, basis: settings.basis });
+    if (f.available) parts.push({ companyId: m.companyId, name: m.name, f }); else skipped.push(m.name);
+  }
+  if (!parts.length) return { available: false, reason: 'no_data' };
+  // group-level own lines: a zero "company" that only carries those lines (balanced by construction)
+  const groupLines = await loadLines({ groupId: group.id });
+  if (groupLines.length) {
+    const months = parts[0].f.months.map(m => m.month);
+    const zeroPl = { operatingIncome: 0, costOfSales: 0, grossProfit: 0, otherIncome: 0, operatingExpenses: 0, depreciation: 0, operatingProfit: 0, financeCosts: 0, netProfit: 0 };
+    const f = buildThreeWay({ months, opening: { date: parts[0].f.opening.date, bs: cons._internal.emptyBs() },
+      plByMonth: months.map(month => ({ month, basis: 'trend', pl: { ...zeroPl } })), history: { revenue3: 0, costs3: 0 },
+      lines: groupLines, params, bsTotals: cons._internal.bsTotals });
+    f.notes = [];
+    parts.push({ companyId: null, name: 'Group lines', f });
+  }
+  const ic = await cons.intercompanyBalancesAt(group, parts[0].f.opening.date);
+  const out = sumThreeWay(parts, ic, cons._internal.bsTotals, { name: params.name, label: params.label });
+  if (skipped.length) out.notes.push(`No Ledger Leo figures yet for: ${skipped.join(', ')}.`);
+  return { available: true, source: 'Ledger Leo — every group company\'s balance sheet at the end of last month; intercompany balances taken out', basisSetting: settings.basis, ...out };
 }
 
 function mergeAccounts(a, b) {
@@ -992,10 +1077,10 @@ module.exports = {
   ForecastError,
   SCENARIOS, SCENARIO_LABELS, DEFAULT_SCENARIOS, KINDS, RECURRENCES, BASES, BASIS_LABELS,
   loadSettings, loadLines, saveSettings, addLine, updateLine, removeLine, listChanges,
-  companyCash13, groupCash13, companyThreeWay, packForecast, todaySA, mondayOf,
+  companyCash13, groupCash13, companyThreeWay, groupThreeWay, packForecast, todaySA, mondayOf,
   _internal: {
     weekBlocks, blockOf, detectPatterns, patternInBlocks, customerReceipts, supplierPayments, occurrences,
-    linesInBlocks, build13Week, sum13Week, buildThreeWay, scaleAmounts, linesInMonth, validateLine, validateSettings,
+    linesInBlocks, build13Week, sum13Week, buildThreeWay, sumThreeWay, scaleAmounts, linesInMonth, validateLine, validateSettings,
     validateScenarios, scenarioParams, lookback, addDays, addMonths, monthEnd, fmt,
   },
 };

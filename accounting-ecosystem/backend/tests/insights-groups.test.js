@@ -50,6 +50,26 @@ jest.mock('../modules/accounting/services/glReportData', () => ({
   fetchFyStartMonth: jest.fn(async () => 3),
   balanceOf: jest.fn(),
 }));
+// Phase 7: the consolidation sums per account in the database (financeData.accountSums) —
+// mocked from the SAME fictional lines, so the expected group figures below are unchanged.
+jest.mock('../modules/insights/services/financeData', () => {
+  const add = (m, l) => { m[l.account_id] = m[l.account_id] || { debit: 0, credit: 0 }; m[l.account_id].debit += l.debit; m[l.account_id].credit += l.credit; };
+  return {
+    accountSums: jest.fn(async (companyId, windows, months) => {
+      const ids = new Set(mockACC[companyId].map(a => a.id));
+      const lines = mockLINES[companyId].filter(l => ids.has(l.account_id));
+      const sums = {};
+      for (const [name, w] of Object.entries(windows)) {
+        sums[name] = {};
+        for (const l of lines) if ((!w.from || l.date >= w.from) && l.date <= w.to) add(sums[name], l);
+      }
+      const byMonth = {};
+      if (months) for (const l of lines) if (l.date >= months.from && l.date <= months.to) add(byMonth[l.date.slice(0, 7)] = byMonth[l.date.slice(0, 7)] || {}, l);
+      return { accounts: mockACC[companyId], sums, months: byMonth };
+    }),
+    financeAggregates: jest.fn(),
+  };
+});
 const mockTABLES = {
   customers: [{ id: 501, company_id: 1, name: 'B Ltd', linked_company_id: 2 }],
   suppliers: [{ id: 601, company_id: 2, name: 'A Ltd', supplier_name: 'A Ltd', linked_company_id: 1 }],

@@ -16,6 +16,7 @@
  *   PUT    /groups/:id/forecast/lines/:lid                                       [group manage]
  *   DELETE /groups/:id/forecast/lines/:lid                                       [group manage]
  *   GET    /groups/:id/forecast/changes                                          [group view]
+ *   POST   /groups/:id/forecast/alerts/preview  this week's group low-cash check   [group manage]
  *
  * view   = GL_REPORTS.VIEW (owner_viewer reads like a business owner)
  * manage = INSIGHTS_FORECAST.MANAGE: accountant/practice + business owner (Ruan)
@@ -120,7 +121,9 @@ router.get('/groups/:id/forecast', withGroup, async (req, res) => {
   try {
     const settings = await forecast.loadSettings(scope);
     const cash13 = await forecast.groupCash13(req.group, { asOf: req.query.asOf, scenario: scenarioOf(req), settings });
-    res.json({ cash13, settings, lines: await forecast.loadLines(scope), canManage: !!req.groupCanManage, meta: meta() });
+    // Phase 7: the group's 12-month 3-way forecast
+    const threeWay = await forecast.groupThreeWay(req.group, { asOf: req.query.asOf, scenario: scenarioOf(req), settings });
+    res.json({ cash13, threeWay, settings, lines: await forecast.loadLines(scope), canManage: !!req.groupCanManage, meta: meta() });
   } catch (err) { fail(res, err, 'build the group forecast'); }
 });
 
@@ -144,6 +147,12 @@ router.delete('/groups/:id/forecast/lines/:lid', withGroup, needGroupManage, asy
   const id = lineId(req, res); if (!id) return;
   try { res.json(await forecast.removeLine({ groupId: req.group.id }, req.user, id)); }
   catch (err) { fail(res, err, 'remove the group forecast line'); }
+});
+
+// Phase 7: what this week's group low-cash e-mail would do — nothing is sent or logged.
+router.post('/groups/:id/forecast/alerts/preview', withGroup, needGroupManage, async (req, res) => {
+  try { res.json(await require('./services/groupAlertService').sendGroupCashAlert(req.group, { dryRun: true })); }
+  catch (err) { fail(res, err, 'build the group low-cash preview'); }
 });
 
 router.get('/groups/:id/forecast/changes', withGroup, async (req, res) => {

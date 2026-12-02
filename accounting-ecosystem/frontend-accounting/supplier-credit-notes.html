@@ -330,6 +330,17 @@
                 <td class="num">${Number(l.quantity)}</td><td class="num">${money(l.unit_price)}</td><td class="num">${Number(l.vat_rate)}</td>
                 <td class="num">${money(l.subtotal_ex_vat)}</td><td class="num">${money(l.vat_amount)}</td><td class="num">${money(l.total_inc_vat)}</td></tr>`).join('')}</tbody>
               <tfoot><tr><td colspan="5">Total</td><td class="num">${money(n.subtotal_ex_vat)}</td><td class="num">${money(n.vat_amount)}</td><td class="num">${money(n.total_inc_vat)}</td></tr></tfoot></table>
+            ${(n.allocations || []).length ? `<div class="sc-muted" style="margin-top:12px"><strong>Applied to:</strong>
+              ${n.allocations.map(a => `invoice ${esc(a.invoice_number || '#' + a.invoice_id)} ${money(a.amount)} (${esc(String(a.created_at).slice(0, 10))})`).join(' · ')}</div>` : ''}
+            ${n.status === 'posted' && Number(n.unapplied_amount) > 0.005 ? `
+              <div class="sc-card" style="margin-top:14px;background:rgba(255,255,255,.02)">
+                <h2 style="font-size:14px">Apply ${money(n.unapplied_amount)} unapplied credit to an invoice</h2>
+                <div class="sc-grid">
+                  <div class="sc-field"><label>Invoice of ${esc(n.supplier_name)}</label><select class="sc-select" id="apInvoice"><option value="">Loading…</option></select></div>
+                  <div class="sc-field"><label>Amount (blank = as much as possible)</label><input class="sc-input" id="apAmount" type="number" step="0.01" min="0"></div>
+                </div>
+                <div class="sc-actions"><button class="sc-btn sc-btn-primary" id="apApply">Apply credit</button></div>
+              </div>` : ''}
             <div class="sc-actions">
               ${n.status === 'draft' ? `<button class="sc-btn sc-btn-primary" id="dtPost">Post</button><button class="sc-btn sc-btn-ghost" id="dtEdit">Edit</button>` : ''}
               ${n.status !== 'void' ? `<button class="sc-btn sc-btn-danger" id="dtVoid">Void</button>` : ''}
@@ -338,6 +349,26 @@
           </div>`;
         const on = (idSel, fn) => { const b = document.getElementById(idSel); if (b) b.addEventListener('click', fn); };
         on('dtClose', () => { document.getElementById('scEditor').innerHTML = ''; });
+        const apSel = document.getElementById('apInvoice');
+        if (apSel) {
+          api('/suppliers/invoices?supplierId=' + encodeURIComponent(n.supplier_id)).then(({ invoices }) => {
+            const open = (invoices || []).filter(i => ['unpaid', 'part_paid'].includes(i.status));
+            apSel.innerHTML = open.length ? open.map(i => `<option value="${i.id}">${esc(i.invoice_number || '#' + i.id)} · ${esc(String(i.date).slice(0, 10))} · owing ${money(Number(i.total_amount) - Number(i.amount_paid || 0))}</option>`).join('')
+                                          : '<option value="">No open invoices for this supplier</option>';
+          }).catch(err => { apSel.innerHTML = `<option value="">${esc(err.message)}</option>`; });
+        }
+        on('apApply', async e => {
+          const invoiceId = apSel && apSel.value;
+          if (!invoiceId) { alertBox('Choose an invoice first.'); return; }
+          if (busy) return;
+          busy = true; e.target.disabled = true;
+          try {
+            const amt = document.getElementById('apAmount').value;
+            const r = await api(`/suppliers/credit-notes/${n.id}/apply`, { method: 'POST', body: JSON.stringify({ invoiceId, amount: amt === '' ? null : amt }) });
+            alertBox(`${money(r.applied)} applied. Invoice still owing ${money(r.invoiceOwing)}; credit left ${money(r.unappliedLeft)}.`, 'ok');
+            await showDetail(n.id); await loadList();
+          } catch (err) { alertBox(err.message); e.target.disabled = false; } finally { busy = false; }
+        });
         on('dtEdit', () => openEditor(n));
         on('dtPost', async e => {
           if (busy || !confirm('Post this credit note? It is written to the General Ledger and can afterwards only be voided.')) return;

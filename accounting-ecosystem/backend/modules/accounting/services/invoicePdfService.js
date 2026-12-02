@@ -14,6 +14,7 @@
  * but they share the same company-branding header and money-formatting.
  * ============================================================================
  */
+const { logoBufferFromDataUri } = require('./companyLogo');
 const PDFDocument = require('pdfkit');
 
 const ACCENT   = '#1d4ed8'; // Leo blue — distinct from Practice's purple report-pack branding
@@ -48,21 +49,23 @@ function drawCompanyHeader(doc, company, docTitleText) {
 
   doc.rect(L, y, W, 70).fill(HDR_BG);
 
-  if (company.logo_url) {
-    // Caller is responsible for resolving logo_url to a Buffer/data URI
-    // before calling this service — pdfkit's doc.image() needs raw bytes,
-    // not a remote URL, and this service must stay side-effect-free (no
-    // network fetches of its own) so it can be unit-tested without a
-    // running server. company.logoBuffer is the field actually read here.
+  // 2026-12-02: the logo is companies.logo_data (a PNG/JPEG data URI, shared with
+  // Paytime — services/companyLogo.js). It used to need logo_url AND a logoBuffer
+  // that no caller ever supplied, so no invoice, quote or statement had a logo.
+  // Decoding is pure (no network), so this service stays side-effect-free.
+  const logo = company.logoBuffer || logoBufferFromDataUri(company.logo_data);
+  let logoDrawn = false;
+  if (logo) {
     try {
-      if (company.logoBuffer) doc.image(company.logoBuffer, L + 12, y + 10, { fit: [90, 50] });
+      doc.image(logo, L + 12, y + 10, { fit: [90, 50] });
+      logoDrawn = true;
     } catch (_) {
       // Corrupt/unreadable logo data must never break document generation —
       // fall through to text-only branding.
     }
   }
 
-  const textX = company.logoBuffer ? L + 112 : L + 12;
+  const textX = logoDrawn ? L + 112 : L + 12;
   doc.fontSize(14).font('Helvetica-Bold').fillColor(DARKTEXT)
     .text(company.trading_name || company.company_name || 'Company', textX, y + 10, { width: W - 200, lineBreak: false });
   doc.fontSize(8).font('Helvetica').fillColor(MUTED);

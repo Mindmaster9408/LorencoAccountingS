@@ -276,9 +276,10 @@
                 <div class="no-logo">No Logo</div>
               </div>
               <div>
-                <input type="file" id="logoFile" accept="image/*" style="display:none" onchange="previewLogo(this)">
+                <input type="file" id="logoFile" accept="image/png,image/jpeg" style="display:none" onchange="uploadLogo(this)">
                 <button type="button" class="btn btn-secondary" onclick="document.getElementById('logoFile').click()">Upload Logo</button>
-                <small style="display:block; margin-top:5px;">Max 2MB, PNG/JPG</small>
+                <button type="button" class="btn btn-secondary" id="removeLogoBtn" style="display:none" onclick="removeLogo()">Remove</button>
+                <small style="display:block; margin-top:5px;">Max 500 KB, PNG/JPG. Saved straight away; prints on invoices, quotes, statements and payslips.</small>
               </div>
             </div>
           </div>
@@ -645,6 +646,7 @@
       document.getElementById('accountNumber').value = data.accountNumber || '';
       document.getElementById('accountType').value = data.accountType || 'cheque';
       document.getElementById('accountHolder').value = data.accountHolder || '';
+      loadLogoPreview(!!data.hasLogo);
     }
 
     function loadCurrentCompany() {
@@ -714,7 +716,8 @@
         if (res.ok) {
           showAlert('Company profile saved successfully!', 'success');
         } else {
-          throw new Error('Failed to save');
+          const out = await res.json().catch(() => ({}));
+          throw new Error(out.error || 'Failed to save');
         }
       } catch (err) {
         showAlert('Failed to save company settings: ' + (err.message || 'Server error'), 'danger');
@@ -773,14 +776,62 @@
       loadCompanyDetails(id);
     }
 
-    function previewLogo(input) {
-      if (input.files && input.files[0]) {
-        const reader = new FileReader();
-        reader.onload = function(e) {
-          document.getElementById('logoPreview').innerHTML = `<img src="${e.target.result}" alt="Logo">`;
-        };
-        reader.readAsDataURL(input.files[0]);
-      }
+    // ── Company logo (2026-12-02) ─────────────────────────────────────────────
+    // Was a preview only — nothing was ever saved. Now stored on the server in
+    // companies.logo_data (the same logo Paytime prints on payslips) and printed
+    // on invoices, quotes and statements. Never kept in browser storage.
+    function logoCompanyId() {
+      return parseInt(localStorage.getItem('activeCompanyId')) || parseInt(localStorage.getItem('selectedCompanyId')) || null;
+    }
+    function showNoLogo() {
+      document.getElementById('logoPreview').innerHTML = '<div class="no-logo">No Logo</div>';
+      document.getElementById('removeLogoBtn').style.display = 'none';
+    }
+    async function loadLogoPreview(hasLogo) {
+      const companyId = logoCompanyId();
+      if (!hasLogo || !companyId) { showNoLogo(); return; }
+      try {
+        const res = await fetch(`/api/accounting/company/${companyId}/logo`, { headers: { 'Authorization': 'Bearer ' + localStorage.getItem('token') } });
+        if (!res.ok) { showNoLogo(); return; }
+        const url = URL.createObjectURL(await res.blob());
+        document.getElementById('logoPreview').innerHTML = `<img src="${url}" alt="Logo">`;
+        document.getElementById('removeLogoBtn').style.display = '';
+      } catch (e) { showNoLogo(); }
+    }
+    async function putLogo(body) {
+      const companyId = logoCompanyId();
+      if (!companyId) throw new Error('No company selected');
+      const res = await fetch(`/api/accounting/company/${companyId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + localStorage.getItem('token') },
+        body: JSON.stringify(body)
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || 'Server error');
+    }
+    function uploadLogo(input) {
+      const file = input.files && input.files[0];
+      input.value = '';
+      if (!file) return;
+      if (!/^image\/(png|jpeg)$/.test(file.type)) { showAlert('The logo must be a PNG or JPG image.', 'error'); return; }
+      if (file.size > 500 * 1024) { showAlert('The logo is too large — use an image under 500 KB.', 'error'); return; }
+      const reader = new FileReader();
+      reader.onload = async function(e) {
+        try {
+          await putLogo({ logoData: e.target.result });
+          await loadLogoPreview(true);
+          showAlert('Logo saved.', 'success');
+        } catch (err) { showAlert('Logo not saved: ' + err.message, 'error'); }
+      };
+      reader.readAsDataURL(file);
+    }
+    async function removeLogo() {
+      if (!confirm('Remove the company logo? It is also removed from payslips.')) return;
+      try {
+        await putLogo({ removeLogo: true });
+        showNoLogo();
+        showAlert('Logo removed.', 'success');
+      } catch (err) { showAlert('Logo not removed: ' + err.message, 'error'); }
     }
 
     function showAlert(message, type) {

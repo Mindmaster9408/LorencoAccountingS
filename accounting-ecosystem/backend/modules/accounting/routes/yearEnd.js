@@ -183,7 +183,7 @@ async function buildClosePlan(companyId, fromDate, toDate, { lockPeriod = true, 
   const { rows: closed } = await db.query(
     `SELECT id, financial_year_label, to_char(from_date, 'YYYY-MM-DD') AS from_date, to_char(to_date, 'YYYY-MM-DD') AS to_date
        FROM year_end_close_records
-      WHERE company_id = $1 AND from_date <= $3 AND to_date >= $2`,
+      WHERE company_id = $1 AND status = 'closed' AND from_date <= $3 AND to_date >= $2`,
     [companyId, fromDate, toDate]
   );
   const exact = closed.find(r => r.from_date === fromDate && r.to_date === toDate);
@@ -260,7 +260,7 @@ async function buildClosePlan(companyId, fromDate, toDate, { lockPeriod = true, 
           AND a.type IN ('income', 'expense')
           AND j.source_type IS DISTINCT FROM 'year_end_close'
           AND NOT EXISTS (SELECT 1 FROM year_end_close_records r
-                           WHERE r.company_id = $1 AND j.date BETWEEN r.from_date AND r.to_date)`,
+                           WHERE r.company_id = $1 AND r.status = 'closed' AND j.date BETWEEN r.from_date AND r.to_date)`,
       [companyId, fromDate]),
   ]);
   const nDrafts = drafts.rows[0].n;
@@ -330,8 +330,10 @@ router.get('/years', authenticate, hasPermission('report.view'), async (req, res
       db.query(`SELECT to_char(MIN(date), 'YYYY-MM-DD') AS d FROM journals
                  WHERE company_id = $1 AND status IN ('posted', 'reversed') AND source_type IS DISTINCT FROM 'year_end_close'`, [companyId]),
       db.query(`SELECT r.id, r.financial_year_label, to_char(r.from_date, 'YYYY-MM-DD') AS from_date, to_char(r.to_date, 'YYYY-MM-DD') AS to_date,
-                       r.closing_journal_id, r.closed_at, r.net_amount, r.status, u.full_name AS closed_by
+                       r.closing_journal_id, r.closed_at, r.net_amount, r.status, u.full_name AS closed_by,
+                       r.reopened_at, r.reopen_reason, ru.full_name AS reopened_by
                   FROM year_end_close_records r LEFT JOIN users u ON u.id = r.closed_by_user_id
+                  LEFT JOIN users ru ON ru.id = r.reopened_by_user_id
                  WHERE r.company_id = $1 ORDER BY r.from_date DESC`, [companyId]),
     ]);
     if (cErr) throw new Error(cErr.message);
@@ -347,8 +349,10 @@ router.get('/years', authenticate, hasPermission('report.view'), async (req, res
     for (let y = endYear; y > endYear - 6; y--) {
       const fy = financialYearRange(y, startMonth);
       if (firstDate && fy.toDate < firstDate && years.length >= 1) break;
-      const record = records.find(r => r.from_date === fy.fromDate && r.to_date === fy.toDate) || null;
-      years.push({ ...fy, ended: fy.toDate < today, record });
+      const same = r => r.from_date === fy.fromDate && r.to_date === fy.toDate;
+      const record = records.find(r => same(r) && r.status === 'closed') || null;
+      const reopened = records.filter(r => same(r) && r.status === 'reopened');
+      years.push({ ...fy, ended: fy.toDate < today, record, reopened });
     }
     res.json({ yearEndSet, financialYearEnd: (company && company.financial_year_end) || null, firstJournalDate: firstDate || null, years, records });
   } catch (err) {
@@ -417,6 +421,7 @@ router.post('/close', authenticate, requireAccountant, async (req, res) => {
       .eq('company_id', companyId)
       .eq('from_date', fromDate)
       .eq('to_date', toDate)
+      .eq('status', 'closed')   // a re-opened year (migration 204) may be closed again
       .maybeSingle();
 
     if (existErr) throw new Error(existErr.message);
@@ -693,6 +698,121 @@ router.post('/opening-balances', authenticate, requireAccountant, async (req, re
     console.error('[year-end] POST /opening-balances error:', error.message);
     res.status(500).json({ error: 'Failed to create opening balance journal: ' + error.message });
   }
+});
+
+// ─── Re-open a closed year (migration 204, 2026-12-02) ───────────────────────
+// Admin only, reason required. One transaction:
+//   1. a counter-journal dated on the year-end, source_type 'year_end_close',
+//      lines swapped — so every report stays right in both views (pre-closing
+//      reports leave both out; the balance sheet nets them to zero). Written here,
+//      not via JournalService.reverseJournal, which would date it today (it treats
+//      the closing journal itself as "year closed") and refuses locked periods;
+//   2. the closing journal is marked reversed (same columns reverseJournal sets);
+//   3. every locked period inside the year is unlocked;
+//   4. the close record is kept as history: status 'reopened', who/when/why.
+// A later closed year must be re-opened first (newest first), so retained
+// earnings never skip a year.
+
+function requireYearEndAdmin(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Not authenticated' });
+  if (req.user.isSuperAdmin || req.user.isGlobalAdmin || req.user.role === 'admin') return next();
+  return res.status(403).json({ error: 'Re-opening a closed year requires admin access' });
+}
+
+router.post('/records/:id/reopen', authenticate, requireYearEndAdmin, async (req, res) => {
+  const companyId = req.user.companyId;
+  const userId = req.user.id;
+  const recordId = parseInt(req.params.id, 10);
+  const reason = String((req.body && req.body.reason) || '').trim();
+  if (!Number.isInteger(recordId)) return res.status(400).json({ error: 'Invalid record id' });
+  if (reason.length < 5) return res.status(400).json({ error: 'A reason (at least 5 characters) is required to re-open a year' });
+
+  const client = await db.getClient();
+  let result;
+  try {
+    await client.query('BEGIN');
+    const { rows: rec } = await client.query(
+      `SELECT id, financial_year_label, status, closing_journal_id,
+              to_char(from_date, 'YYYY-MM-DD') AS from_date, to_char(to_date, 'YYYY-MM-DD') AS to_date
+         FROM year_end_close_records WHERE id = $1 AND company_id = $2 FOR UPDATE`, [recordId, companyId]);
+    if (!rec.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Year-end close record not found' }); }
+    const r = rec[0];
+    if (r.status !== 'closed') { await client.query('ROLLBACK'); return res.status(409).json({ error: `${r.financial_year_label} is not closed (status ${r.status})` }); }
+
+    const { rows: later } = await client.query(
+      `SELECT financial_year_label FROM year_end_close_records
+        WHERE company_id = $1 AND status = 'closed' AND from_date > $2 ORDER BY from_date`, [companyId, r.to_date]);
+    if (later.length) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: `Re-open the later closed year(s) first: ${later.map(x => x.financial_year_label).join(', ')}.`, code: 'LATER_YEAR_CLOSED' });
+    }
+
+    const { rows: j } = await client.query(
+      `SELECT id, reference, description, status, reversed_by_journal_id, source_type
+         FROM journals WHERE id = $1 AND company_id = $2 FOR UPDATE`, [r.closing_journal_id, companyId]);
+    if (!j.length || j[0].source_type !== 'year_end_close' || j[0].status !== 'posted' || j[0].reversed_by_journal_id) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'The closing journal is missing, not posted or already reversed — contact support.', code: 'CLOSING_JOURNAL_STATE' });
+    }
+    const { rows: lines } = await client.query(
+      `SELECT account_id, description, debit, credit FROM journal_lines WHERE journal_id = $1 ORDER BY line_number, id`, [j[0].id]);
+
+    const { rows: rev } = await client.query(
+      `INSERT INTO journals
+         (company_id, date, reference, description, status, source_type,
+          created_by_user_id, posted_by_user_id, posted_at, reversal_of_journal_id, metadata)
+       VALUES ($1, $2, $3, $4, 'posted', 'year_end_close', $5, $5, NOW(), $6, $7::jsonb)
+       RETURNING id`,
+      [companyId, r.to_date, `REV-${j[0].reference || j[0].id}`,
+        `Year re-opened: ${r.financial_year_label} (${r.from_date} to ${r.to_date}). Reason: ${reason}`,
+        userId, j[0].id, JSON.stringify({ year_end_reopen: true, record_id: r.id, reason })]);
+    const reopenJournalId = rev[0].id;
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      await client.query(
+        `INSERT INTO journal_lines (journal_id, account_id, line_number, description, debit, credit)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [reopenJournalId, l.account_id, i + 1, `Year re-opened: ${l.description || ''}`, l.credit || 0, l.debit || 0]);
+    }
+    const mark = await client.query(
+      `UPDATE journals SET status = 'reversed', reversed_by_journal_id = $1
+        WHERE id = $2 AND company_id = $3 AND status = 'posted' AND reversed_by_journal_id IS NULL`,
+      [reopenJournalId, j[0].id, companyId]);
+    if (mark.rowCount !== 1) throw new Error('closing journal changed at the same time');
+
+    const { rows: unlocked } = await client.query(
+      `UPDATE accounting_periods SET is_locked = false, locked_by_user_id = NULL
+        WHERE company_id = $1 AND is_locked = true AND from_date >= $2 AND to_date <= $3
+        RETURNING id, to_char(from_date, 'YYYY-MM-DD') AS from_date, to_char(to_date, 'YYYY-MM-DD') AS to_date`,
+      [companyId, r.from_date, r.to_date]);
+
+    await client.query(
+      `UPDATE year_end_close_records
+          SET status = 'reopened', reopened_at = NOW(), reopened_by_user_id = $3, reopen_reason = $4, reopen_journal_id = $5
+        WHERE id = $1 AND company_id = $2`, [r.id, companyId, userId, reason, reopenJournalId]);
+
+    await client.query('COMMIT');
+    result = { record: r, reopenJournalId, unlocked };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[year-end] POST /records/:id/reopen error:', err.message);
+    return res.status(500).json({ error: 'Re-opening the year failed — nothing was changed: ' + err.message });
+  } finally {
+    client.release();
+  }
+
+  await AuditLogger.logUserAction(
+    req, 'YEAR_END_REOPENED', 'YEAR_END_CLOSE_RECORD', result.record.id,
+    { status: 'closed', closingJournalId: result.record.closing_journal_id },
+    { status: 'reopened', reopenJournalId: result.reopenJournalId, unlockedPeriods: result.unlocked, reason },
+    `Year ${result.record.financial_year_label} re-opened: ${reason}`
+  );
+  res.json({
+    message: `${result.record.financial_year_label} re-opened`,
+    financialYearLabel: result.record.financial_year_label,
+    reopenJournalId: result.reopenJournalId,
+    unlockedPeriods: result.unlocked,
+  });
 });
 
 module.exports = router;

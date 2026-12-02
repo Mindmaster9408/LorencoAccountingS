@@ -485,7 +485,7 @@ async function buildInvoicePdf(companyId, invoice) {
     loadInvoiceCustomer(companyId, invoice.customer_id),
     supabase.from('customer_invoice_lines').select('*').eq('invoice_id', invoice.id).order('id'),
     supabase.from('companies')
-      .select('company_name, trading_name, registration_number, vat_number, address_street, address_suburb, address_city, contact_email, contact_phone, logo_url, bank_name, bank_account_holder, bank_account_number, bank_branch_code')
+      .select('company_name, trading_name, registration_number, vat_number, address_street, address_suburb, address_city, contact_email, contact_phone, logo_url, logo_data, bank_name, bank_account_holder, bank_account_number, bank_branch_code')
       .eq('id', companyId).maybeSingle(),
   ]);
   if (custErr) throw new Error(custErr.message);

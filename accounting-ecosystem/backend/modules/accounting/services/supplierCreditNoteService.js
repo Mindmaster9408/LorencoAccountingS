@@ -16,6 +16,9 @@
  *            (payment screen, aged creditors, status). The rest is unapplied
  *            credit on the supplier's account (statement, aged creditors,
  *            supplier balance, AP reconciliation).
+ *   apply  → (migration 204) unapplied credit of a posted note can be applied to any
+ *            open invoice of the same supplier. Every application is a row in
+ *            supplier_credit_note_allocations; applied_amount is their sum.
  *   void   → draft: just void. Posted: the applied amount is taken off the
  *            invoice again and the journal is reversed (not deleted).
  *
@@ -200,8 +203,12 @@ async function fetchNote(companyId, id) {
   const { data: lines, error: lErr } = await supabase.from('supplier_credit_note_lines')
     .select('*, accounts!account_id(code, name)').eq('credit_note_id', noteId).order('sort_order');
   if (lErr) throw new Error(lErr.message);
+  const { data: allocs, error: aErr } = await supabase.from('supplier_credit_note_allocations')
+    .select('id, invoice_id, amount, created_at, supplier_invoices!invoice_id(invoice_number)').eq('credit_note_id', noteId).order('id');
+  if (aErr) throw new Error(aErr.message);
   const { suppliers: sup, supplier_invoices: inv, ...rest } = data;
   return {
+    allocations: (allocs || []).map(({ supplier_invoices: ai, ...a }) => ({ ...a, invoice_number: ai ? ai.invoice_number : null })),
     ...rest,
     supplier_name: sup ? sup.name : null,
     source_invoice: inv || null,
@@ -383,6 +390,10 @@ async function post(companyId, userId, id) {
           await client.query(
             `UPDATE supplier_invoices SET amount_paid = $1, status = $2, updated_at = NOW() WHERE id = $3 AND company_id = $4`,
             [newPaid, invoiceStatus(inv[0].total_amount, newPaid), note.source_invoice_id, companyId]);
+          await client.query(
+            `INSERT INTO supplier_credit_note_allocations (company_id, credit_note_id, invoice_id, amount, created_by_user_id)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [companyId, note.id, note.source_invoice_id, application.applied, userId || null]);
         }
       }
       await client.query(
@@ -419,42 +430,52 @@ async function voidNote(companyId, userId, id, reason) {
   const vatLock = await JournalService.isVatPeriodLocked(note.posted_journal_id);
   if (vatLock.locked) throw httpError(403, `Cannot void this credit note — it is included in locked VAT period ${vatLock.periodKey}.`, 'VAT_PERIOD_LOCKED');
 
-  // 1. Note + invoice first (one transaction)
-  let invoiceBefore = null;
+  // 1. Note + every invoice it was applied to, first (one transaction)
+  let restore = null; // { invoices: [{id, amount_paid, status}], allocations: [...] }
   await inTransaction(async client => {
     const { rows: n } = await client.query(
-      `SELECT status, applied_amount, source_invoice_id FROM supplier_credit_notes WHERE id = $1 AND company_id = $2 FOR UPDATE`, [note.id, companyId]);
+      `SELECT status FROM supplier_credit_notes WHERE id = $1 AND company_id = $2 FOR UPDATE`, [note.id, companyId]);
     if (!n.length || n[0].status !== 'posted') throw httpError(409, 'The credit note was changed at the same time — nothing was voided');
-    const applied = r2(n[0].applied_amount);
-    if (applied > 0 && n[0].source_invoice_id) {
+    const { rows: allocs } = await client.query(
+      `SELECT id, invoice_id, amount, created_by_user_id, created_at FROM supplier_credit_note_allocations
+        WHERE credit_note_id = $1 AND company_id = $2 ORDER BY id`, [note.id, companyId]);
+    const invoices = [];
+    const byInvoice = new Map();
+    for (const a of allocs) byInvoice.set(a.invoice_id, r2((byInvoice.get(a.invoice_id) || 0) + Number(a.amount)));
+    for (const [invoiceId, amount] of [...byInvoice.entries()].sort((x, y) => x[0] - y[0])) {
       const { rows: inv } = await client.query(
-        `SELECT id, total_amount, amount_paid, status FROM supplier_invoices WHERE id = $1 AND company_id = $2 FOR UPDATE`,
-        [n[0].source_invoice_id, companyId]);
-      if (inv.length) {
-        invoiceBefore = { id: inv[0].id, amount_paid: inv[0].amount_paid, status: inv[0].status };
-        const newPaid = r2(Math.max(0, Number(inv[0].amount_paid) - applied));
-        const status = ['void', 'cancelled', 'draft'].includes(inv[0].status) ? inv[0].status : invoiceStatus(inv[0].total_amount, newPaid);
-        await client.query(`UPDATE supplier_invoices SET amount_paid = $1, status = $2, updated_at = NOW() WHERE id = $3 AND company_id = $4`,
-          [newPaid, status, inv[0].id, companyId]);
-      }
+        `SELECT id, total_amount, amount_paid, status FROM supplier_invoices WHERE id = $1 AND company_id = $2 FOR UPDATE`, [invoiceId, companyId]);
+      if (!inv.length) continue;
+      invoices.push({ id: inv[0].id, amount_paid: inv[0].amount_paid, status: inv[0].status });
+      const newPaid = r2(Math.max(0, Number(inv[0].amount_paid) - amount));
+      const status = ['void', 'cancelled', 'draft'].includes(inv[0].status) ? inv[0].status : invoiceStatus(inv[0].total_amount, newPaid);
+      await client.query(`UPDATE supplier_invoices SET amount_paid = $1, status = $2, updated_at = NOW() WHERE id = $3 AND company_id = $4`,
+        [newPaid, status, inv[0].id, companyId]);
     }
+    await client.query('DELETE FROM supplier_credit_note_allocations WHERE credit_note_id = $1 AND company_id = $2', [note.id, companyId]);
     await client.query(
-      `UPDATE supplier_credit_notes SET status = 'void', voided_at = NOW(), voided_by_user_id = $3, void_reason = $4, updated_at = NOW()
+      `UPDATE supplier_credit_notes SET status = 'void', applied_amount = 0, voided_at = NOW(), voided_by_user_id = $3, void_reason = $4, updated_at = NOW()
         WHERE id = $1 AND company_id = $2`, [note.id, companyId, userId || null, cleanReason]);
+    restore = { invoices, allocations: allocs, applied: r2(allocs.reduce((t, a) => t + Number(a.amount), 0)) };
   });
 
-  // 2. Reverse the journal; if that fails, put the note + invoice back
+  // 2. Reverse the journal; if that fails, put the note, its allocations and the invoices back
   try {
     await JournalService.reverseJournal(note.posted_journal_id, companyId, userId, `Reversal: supplier credit note ${note.credit_note_number} voided`);
   } catch (err) {
     try {
       await inTransaction(async client => {
         await client.query(
-          `UPDATE supplier_credit_notes SET status = 'posted', voided_at = NULL, voided_by_user_id = NULL, void_reason = NULL, updated_at = NOW()
-            WHERE id = $1 AND company_id = $2`, [note.id, companyId]);
-        if (invoiceBefore) {
+          `UPDATE supplier_credit_notes SET status = 'posted', applied_amount = $3, voided_at = NULL, voided_by_user_id = NULL, void_reason = NULL, updated_at = NOW()
+            WHERE id = $1 AND company_id = $2`, [note.id, companyId, restore.applied]);
+        for (const inv of restore.invoices) {
           await client.query(`UPDATE supplier_invoices SET amount_paid = $1, status = $2, updated_at = NOW() WHERE id = $3 AND company_id = $4`,
-            [invoiceBefore.amount_paid, invoiceBefore.status, invoiceBefore.id, companyId]);
+            [inv.amount_paid, inv.status, inv.id, companyId]);
+        }
+        for (const a of restore.allocations) {
+          await client.query(
+            `INSERT INTO supplier_credit_note_allocations (company_id, credit_note_id, invoice_id, amount, created_by_user_id, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6)`, [companyId, note.id, a.invoice_id, a.amount, a.created_by_user_id, a.created_at]);
         }
       });
     } catch (restoreErr) {
@@ -462,7 +483,54 @@ async function voidNote(companyId, userId, id, reason) {
     }
     throw httpError(500, `Journal reversal failed — the credit note was left posted: ${err.message}`);
   }
-  return { note: await fetchNote(companyId, note.id), reversed: true, invoiceRestored: !!invoiceBefore };
+  return { note: await fetchNote(companyId, note.id), reversed: true, invoiceRestored: restore.invoices.length > 0 };
+}
+
+/**
+ * Apply (part of) a posted credit note's unapplied credit to an open invoice of
+ * the same supplier. amount defaults to min(unapplied, what is still owed).
+ * Credit note + invoice rows are locked; one transaction.
+ */
+async function applyCredit(companyId, userId, id, invoiceId, amount) {
+  const noteId = parseInt(id, 10);
+  const invId = parseInt(invoiceId, 10);
+  if (!Number.isInteger(noteId) || !Number.isInteger(invId)) throw httpError(400, 'Credit note and invoice are required');
+  const wanted = amount === undefined || amount === null || amount === '' ? null : r2(amount);
+  if (wanted !== null && !(wanted > 0)) throw httpError(400, 'Amount must be more than 0');
+
+  const result = await inTransaction(async client => {
+    const { rows: n } = await client.query(
+      `SELECT id, supplier_id, status, total_inc_vat, applied_amount FROM supplier_credit_notes WHERE id = $1 AND company_id = $2 FOR UPDATE`,
+      [noteId, companyId]);
+    if (!n.length) throw httpError(404, 'Supplier credit note not found');
+    if (n[0].status !== 'posted') throw httpError(409, 'Only a posted credit note can be applied');
+    const unapplied = r2(Number(n[0].total_inc_vat) - Number(n[0].applied_amount));
+    if (unapplied <= 0) throw httpError(409, 'This credit note has no unapplied credit left');
+
+    const { rows: inv } = await client.query(
+      `SELECT id, supplier_id, total_amount, amount_paid, status, invoice_number FROM supplier_invoices WHERE id = $1 AND company_id = $2 FOR UPDATE`,
+      [invId, companyId]);
+    if (!inv.length) throw httpError(404, 'Supplier invoice not found');
+    if (inv[0].supplier_id !== n[0].supplier_id) throw httpError(400, 'That invoice belongs to another supplier');
+    if (!['unpaid', 'part_paid'].includes(inv[0].status)) throw httpError(409, `Invoice ${inv[0].invoice_number || invId} is ${inv[0].status} — nothing to apply credit to`);
+    const owed = r2(Number(inv[0].total_amount) - Number(inv[0].amount_paid));
+    if (owed <= 0) throw httpError(409, 'Nothing is owed on that invoice');
+
+    const apply = wanted === null ? r2(Math.min(unapplied, owed)) : wanted;
+    if (apply > unapplied + 0.005) throw httpError(422, `Only ${unapplied.toFixed(2)} credit is left on this credit note`);
+    if (apply > owed + 0.005) throw httpError(422, `Only ${owed.toFixed(2)} is still owed on that invoice`);
+
+    const newPaid = r2(Number(inv[0].amount_paid) + apply);
+    await client.query(`UPDATE supplier_invoices SET amount_paid = $1, status = $2, updated_at = NOW() WHERE id = $3 AND company_id = $4`,
+      [newPaid, invoiceStatus(inv[0].total_amount, newPaid), invId, companyId]);
+    await client.query(
+      `INSERT INTO supplier_credit_note_allocations (company_id, credit_note_id, invoice_id, amount, created_by_user_id) VALUES ($1, $2, $3, $4, $5)`,
+      [companyId, noteId, invId, apply, userId || null]);
+    await client.query(`UPDATE supplier_credit_notes SET applied_amount = applied_amount + $3, updated_at = NOW() WHERE id = $1 AND company_id = $2`,
+      [noteId, companyId, apply]);
+    return { applied: apply, unappliedLeft: r2(unapplied - apply), invoiceOwing: r2(owed - apply) };
+  });
+  return { ...result, note: await fetchNote(companyId, noteId) };
 }
 
 /**
@@ -484,5 +552,5 @@ module.exports = {
   // pure
   calcLineVAT, normaliseLines, computeApplication, invoiceStatus, buildGlLines,
   // data
-  list, fetchNote, createDraft, draftFromInvoice, updateDraft, post, voidNote, unappliedCreditBySupplier,
+  list, fetchNote, createDraft, draftFromInvoice, updateDraft, post, voidNote, applyCredit, unappliedCreditBySupplier,
 };

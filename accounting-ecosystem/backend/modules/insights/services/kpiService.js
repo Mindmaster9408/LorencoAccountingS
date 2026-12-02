@@ -93,9 +93,21 @@ async function getConfig(companyId, fyStartArg) {
  */
 async function saveConfig(companyId, user, body = {}) {
   const startMonth = await fetchFyStartMonth(companyId);
+  const { fyStart, cleanTargets, disabled, alerts } = cleanConfigBody(body, startMonth);
+  return writeConfig(companyId, user, fyStart, cleanTargets, disabled, alerts);
+}
+
+/**
+ * Pure (Phase 7 — shared with group targets): validates a targets/settings save.
+ * allowedKeys limits which KPIs may appear (a group only has the finance ones).
+ * @returns {{ fyStart, cleanTargets, disabled, alerts }}
+ */
+function cleanConfigBody(body, startMonth, allowedKeys = null, whose = "the company's") {
+  body = body || {};
+  const allowed = k => !allowedKeys || allowedKeys.has(k);
   const fyStart = String(body.fyStart || '');
   if (!/^\d{4}-\d{2}-01$/.test(fyStart) || Number(fyStart.slice(5, 7)) !== startMonth) {
-    throw new KpiError(400, `fyStart must be the first day of the company's financial year (month ${startMonth}).`);
+    throw new KpiError(400, `fyStart must be the first day of ${whose} financial year (month ${startMonth}).`);
   }
   const year = Number(fyStart.slice(0, 4));
   if (year < 2000 || year > 2100) throw new KpiError(400, 'Choose a financial year between 2000 and 2100');
@@ -106,7 +118,7 @@ async function saveConfig(companyId, user, body = {}) {
   const seen = new Set();
   const cleanTargets = targets.map(t => {
     const def = lib.BY_KEY.get(t && t.key);
-    if (!def) throw new KpiError(400, `Unknown KPI "${t && t.key}"`);
+    if (!def || !allowed(def.key)) throw new KpiError(400, `Unknown KPI "${t && t.key}"`);
     if (seen.has(def.key)) throw new KpiError(400, `${def.label} appears twice`);
     seen.add(def.key);
     const blank = v => v === null || v === undefined || v === '';
@@ -123,8 +135,8 @@ async function saveConfig(companyId, user, body = {}) {
   // validate enabled flags + alerts
   let disabled = null;
   if (body.enabled && typeof body.enabled === 'object') {
-    for (const k of Object.keys(body.enabled)) if (!lib.BY_KEY.has(k)) throw new KpiError(400, `Unknown KPI "${k}"`);
-    disabled = lib.KPIS.filter(d => body.enabled[d.key] === false).map(d => d.key);
+    for (const k of Object.keys(body.enabled)) if (!lib.BY_KEY.has(k) || !allowed(k)) throw new KpiError(400, `Unknown KPI "${k}"`);
+    disabled = lib.KPIS.filter(d => allowed(d.key) && body.enabled[d.key] === false).map(d => d.key);
   }
   let alerts = null;
   if (body.alerts && typeof body.alerts === 'object') {
@@ -136,6 +148,11 @@ async function saveConfig(companyId, user, body = {}) {
     if (!Number.isInteger(day) || day < 1 || day > 28) throw new KpiError(400, 'The alert day must be 1–28');
     alerts = { enabled: body.alerts.enabled === true, recipients: [...new Set(recips)], day };
   }
+  return { fyStart, cleanTargets, disabled, alerts };
+}
+
+/** The transaction part of saveConfig (unchanged behaviour). */
+async function writeConfig(companyId, user, fyStart, cleanTargets, disabled, alerts) {
 
   const uid = user?.userId || null, uname = userName(user);
   const client = await db.getClient();
@@ -344,5 +361,6 @@ module.exports = {
   loadSettings,
   buildKpiSection,
   filterForSections,
+  cleanConfigBody,
   _internal: { fyStartFor, fyLabel, daysInclusive, retailStats },
 };

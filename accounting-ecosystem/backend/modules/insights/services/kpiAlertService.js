@@ -152,6 +152,14 @@ async function runDueAlerts({ now = new Date() } = {}) {
       console.error(`[insights-kpi-alerts] company ${row.company_id}:`, err.message);
     }
   }
+  // Phase 7: saved groups (opt-in per group) in the same hourly run
+  try { const g = await require('./groupAlertService').runDueKpi({ now }); out.groups = g.groups || 0; out.sent += g.sent || 0; } catch (err) {
+    console.error('[insights-kpi-alerts] groups:', err.message);
+  }
+  // Phase 8: automatic pack drafts + the monthly owner e-mail (opt-in per company)
+  try { const a = await require('./packAutomationService').runDue({ now }); out.drafts = a.drafts || 0; out.sent += a.sent || 0; } catch (err) {
+    console.error('[insights-kpi-alerts] pack automation:', err.message);
+  }
   return out;
 }
 

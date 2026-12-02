@@ -76,7 +76,7 @@ router.post('/:customerId/statement/send', authenticate, hasPermission('ar.invoi
 
     const { data: company, error: companyErr } = await supabase
       .from('companies')
-      .select('company_name, trading_name, registration_number, vat_number, address_street, address_suburb, address_city, contact_email, contact_phone, logo_url, bank_name, bank_account_holder, bank_account_number, bank_branch_code')
+      .select('company_name, trading_name, registration_number, vat_number, address_street, address_suburb, address_city, contact_email, contact_phone, logo_url, logo_data, bank_name, bank_account_holder, bank_account_number, bank_branch_code')
       .eq('id', companyId)
       .maybeSingle();
     if (companyErr) throw new Error(companyErr.message);

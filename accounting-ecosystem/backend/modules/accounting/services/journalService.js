@@ -619,10 +619,11 @@ class JournalService {
     if (originalDate >= today) return { date: originalDate, mode: 'original', reason: 'original_dated_today_or_later' };
 
     // Year-end already closed over this date → the closed year must not change.
+    // 2026-12-02 (migration 204): read the LIVE close records — a re-opened year
+    // keeps its (reversed) closing journal, but is open again.
     const { rows: yeRows } = await db.query(
-      `SELECT 1 FROM journals
-        WHERE company_id = $1 AND source_type = 'year_end_close'
-          AND status IN ('posted', 'reversed') AND date >= $2
+      `SELECT 1 FROM year_end_close_records
+        WHERE company_id = $1 AND status = 'closed' AND to_date >= $2
         LIMIT 1`,
       [companyId, originalDate]
     );
@@ -689,6 +690,12 @@ class JournalService {
 
     if (originalJournal.reversed_by_journal_id) {
       throw new Error('Journal has already been reversed');
+    }
+    // A year-end closing journal is undone only by re-opening the year (Year-End
+    // Close screen, POST /year-end/records/:id/reopen): that also unlocks the year
+    // and keeps the close record right. A loose reversal would leave both wrong.
+    if (originalJournal.source_type === 'year_end_close') {
+      throw new Error('A year-end closing journal cannot be reversed on its own — re-open the year on the Year-End Close screen instead.');
     }
 
     // Guard: if the ORIGINAL journal falls in a locked accounting period, block the reversal.

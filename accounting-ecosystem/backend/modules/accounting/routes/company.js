@@ -11,6 +11,8 @@ const { authenticate, authorize } = require('../middleware/auth');
 const { buildDisplayConfig } = require('../../../shared/services/jurisdiction');
 const companyIdentitySync = require('../../../shared/services/companyIdentitySync');
 const vatCycleService = require('../services/vatCycleService');
+const { parseLogoDataUri } = require('../services/companyLogo');
+const AuditLogger = require('../services/auditLogger');
 
 // ── field mapping helpers ─────────────────────────────────────────────────────
 
@@ -78,6 +80,9 @@ function mapCompanyRow(row) {
     accountType:     row.bank_account_type    || row.account_type,
     accountHolder:   row.bank_account_holder  || row.account_holder,
     logoUrl:         row.logo_url,
+    // The logo itself (companies.logo_data, up to 500 KB) is NOT returned here —
+    // navigation.js fetches this route on every Leo page. GET /:id/logo serves it.
+    hasLogo:         !!row.logo_data,
     isActive:        row.is_active,
   };
 }
@@ -179,6 +184,28 @@ router.get('/:id', authenticate, async (req, res) => {
   }
 });
 
+// ── GET /api/accounting/company/:id/logo — the company logo as an image ────────
+router.get('/:id/logo', authenticate, async (req, res) => {
+  const companyId = req.params.id;
+  const isSuperAdmin = req.user.isGlobalAdmin || req.user.isSuperAdmin || req.user.is_super_admin;
+  if (!isSuperAdmin && String(req.companyId) !== String(companyId)) {
+    return res.status(403).json({ error: 'Access denied to this company' });
+  }
+  try {
+    const { data, error } = await supabase.from('companies').select('logo_data').eq('id', companyId).maybeSingle();
+    if (error) throw error;
+    if (!data || !data.logo_data) return res.status(404).json({ error: 'No logo' });
+    let logo;
+    try { logo = parseLogoDataUri(data.logo_data); } catch (e) { return res.status(404).json({ error: 'The stored logo is not a valid image' }); }
+    res.setHeader('Content-Type', logo.mime);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(logo.buffer);
+  } catch (err) {
+    console.error('[Accounting] Get company logo error:', err.message);
+    res.status(500).json({ error: 'Failed to load the logo' });
+  }
+});
+
 // ── POST /api/accounting/company — redirect to ECO dashboard ─────────────────
 router.post('/', authenticate, (req, res) => {
   res.status(400).json({
@@ -249,6 +276,20 @@ router.put('/:id', authenticate, authorize('admin', 'accountant'), async (req, r
     if (d.accountNumber)   updates.bank_account_number = d.accountNumber;
     if (d.accountType)     updates.bank_account_type   = d.accountType;
     if (d.accountHolder)   updates.bank_account_holder = d.accountHolder;
+    // Logo (2026-12-02): companies.logo_data, the same column Paytime uses — one
+    // logo per company. Validated (PNG/JPEG bytes, ≤ 500 KB) before it is stored.
+    let logoChange = null;
+    if (d.removeLogo === true) {
+      updates.logo_data = null;
+      logoChange = 'removed';
+    } else if (d.logoData) {
+      try {
+        updates.logo_data = parseLogoDataUri(d.logoData).dataUri;
+        logoChange = 'uploaded';
+      } catch (e) {
+        return res.status(e.statusCode || 400).json({ error: e.message });
+      }
+    }
     updates.updated_at = new Date().toISOString();
 
     // Previous values, so only fields that really changed are mirrored to ECO Hub
@@ -284,7 +325,12 @@ router.put('/:id', authenticate, authorize('admin', 'accountant'), async (req, r
       }
     }
 
-    res.json({ success: true });
+    if (logoChange) {
+      await AuditLogger.logUserAction(req, logoChange === 'removed' ? 'LOGO_REMOVED' : 'LOGO_UPLOADED', 'COMPANY',
+        parseInt(companyId, 10), null, { logo: logoChange }, `Company logo ${logoChange} (Ledger Leo)`);
+    }
+
+    res.json({ success: true, logo: logoChange });
   } catch (err) {
     console.error('[Accounting] Update company error:', err.message);
     res.status(500).json({ error: 'Failed to update company details', detail: err.message });

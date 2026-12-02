@@ -32,7 +32,8 @@ const express = require('express');
 const { supabase } = require('../../config/database');
 const admin = require('./services/groupAdminService');
 const access = require('./services/groupAccess');
-const { loadGroup, consolidate } = require('./services/consolidationService');
+const { loadGroup } = require('./services/consolidationService');
+const { consolidateInsights } = require('./services/groupInsightsService');
 const packs = require('./services/packService');
 const { renderGroupPackPdf } = require('./services/packPdf');
 const forecast = require('./services/forecastService');
@@ -125,7 +126,8 @@ router.post('/groups/:id/active', withGroup, needManage, async (req, res) => {
 router.get('/groups/:id/consolidation', withGroup, async (req, res) => {
   const p = period(req, res); if (!p) return;
   try {
-    res.json({ ...(await consolidate(req.group, p.from, p.to)), canManage: req.groupCanManage });
+    // Phase 7: + comparison, group targets, group budget (sum of members), commentary
+    res.json({ ...(await consolidateInsights(req.group, p.from, p.to, { enqueue: !!(req.user && req.user.userId) })), canManage: req.groupCanManage });
   } catch (err) { fail(res, err, 'consolidate the group'); }
 });
 
@@ -231,11 +233,15 @@ router.post('/groups/:id/packs/:pid/publish', withGroup, needManage, async (req,
     res.json(await packs.publishPack(parentOf(req), req, pid, {
       notify: notify === true, recipientUserIds, groupId: req.group.id,
       snapshotFn: async pack => {
-        const snap = await consolidate(req.group, pack.period_from, pack.period_to);
-        // Phase 5: group 13-week cash forecast as at publishing (base scenario)
+        const snap = await consolidateInsights(req.group, pack.period_from, pack.period_to, { enqueue: false });
+        // Phase 5/7: group 13-week cash + 12-month forecast as at publishing (base scenario)
         try {
           snap.forecast = { asOf: forecast.todaySA(), cash13: await forecast.groupCash13(req.group, { scenario: 'base' }) };
-          snap.forecast.available = !!snap.forecast.cash13.available;
+          try { snap.forecast.threeWay = await forecast.groupThreeWay(req.group, { scenario: 'base' }); } catch (e) {
+            console.error('[insights] group pack 3-way:', e.message);
+            snap.forecast.threeWay = { available: false, reason: 'error' };
+          }
+          snap.forecast.available = !!(snap.forecast.cash13.available || snap.forecast.threeWay.available);
         } catch (err) {
           console.error('[insights] group pack forecast:', err.message);
           snap.forecast = { available: false, reason: 'error' };

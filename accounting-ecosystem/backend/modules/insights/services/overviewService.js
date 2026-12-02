@@ -45,6 +45,7 @@ const db = require('../../accounting/config/database');
 const { peopleSection, fleetSection } = require('./peopleFleetSections');
 const { budgetForPeriod, compareWithActual } = require('./budgetService');
 const { buildKpiSection } = require('./kpiService');
+const { financeAggregates } = require('./financeData');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TREND_MONTHS = 12;
@@ -245,7 +246,53 @@ function balanceSeries(accounts, lines, monthKeys) {
   return out;
 }
 
+/**
+ * Pure (Phase 6): month-end group totals from an opening aggregation (all lines
+ * before the first month) + per-month aggregations — equal to balanceSeries()
+ * over every line, without fetching every line.
+ */
+function balanceSeriesFromMonths(accounts, beforeAgg, monthsAgg, monthKeys) {
+  const running = {};
+  for (const [acc, v] of Object.entries(beforeAgg || {})) running[acc] = { debit: v.debit, credit: v.credit };
+  const out = new Map();
+  for (const key of monthKeys) {
+    for (const [acc, v] of Object.entries((monthsAgg || {})[key] || {})) {
+      if (!running[acc]) running[acc] = { debit: 0, credit: 0 };
+      running[acc].debit += v.debit;
+      running[acc].credit += v.credit;
+    }
+    out.set(key, balanceGroups(accounts, running));
+  }
+  return out;
+}
+
+/**
+ * Pure (Phase 6): everything the finance section needs from financeAggregates()
+ * — through Leo's own classification (classifyAccountBalance / buildProfitLossTotals /
+ * balanceGroups), exactly as the old five fetchAccountBalances calls produced it.
+ */
+function financeFromAggregates(fa, monthKeys) {
+  const plAccounts = fa.accounts.filter(a => a.type === 'income' || a.type === 'expense');
+  const bsAccounts = fa.accounts.filter(a => a.type === 'asset' || a.type === 'liability');
+  const pl = agg => {
+    const entries = plAccounts.map(a => classifyAccountBalance(a, agg[a.id]));
+    return { totals: buildProfitLossTotals(entries).totals, entries };
+  };
+  const balNow = balanceGroups(bsAccounts, fa.balNow);
+  balNow.series = balanceSeriesFromMonths(bsAccounts, fa.before, fa.months, monthKeys);
+  return {
+    curD: pl(fa.cur), prevD: pl(fa.prev), balNow, balPrev: balanceGroups(bsAccounts, fa.balPrev),
+    plAccounts, linesByMonth: fa.months,
+  };
+}
+
 async function balancesAt(companyId, asOfDate, seriesMonths = null) {
+  if (!seriesMonths) {
+    // Phase 7 (speed): one summed query — same journal rules as fetchAccountBalances (financeData.js)
+    const { accountSums } = require('./financeData');
+    const r = await accountSums(companyId, { upto: { to: asOfDate } });
+    return balanceGroups(r.accounts.filter(x => x.type === 'asset' || x.type === 'liability'), r.sums.upto);
+  }
   const { accounts, lines } = await fetchAccountBalances(companyId, {
     asOfDate, types: ['asset', 'liability'],
   });
@@ -264,18 +311,14 @@ function monthlyTotals(accounts, linesByMonth, monthKeys) {
 
 async function financeSection(companyId, period, compare, trendFrom, sink = null) {
   const monthKeys = monthRangeLabels(trendFrom, period.to);
-  // Each task below runs 2 queries in parallel itself, so 2 at a time = 4 connections max.
-  const [curD, prevD, balNow, balPrev, trendData] = await runLimited([
-    () => profitAndLossDetailed(companyId, period.from, period.to),
-    () => profitAndLossDetailed(companyId, compare.from, compare.to),
-    () => balancesAt(companyId, period.to, monthKeys),
-    () => balancesAt(companyId, compare.to),
-    () => fetchAccountBalances(companyId, { fromDate: trendFrom, toDate: period.to, types: ['income', 'expense'] }),
-  ], 2);
+  // Phase 6 (speed): 3 requests in parallel (account list + 2 summed queries) instead of
+  // five fetchAccountBalances calls that each pulled every journal line.
+  const fa = await financeAggregates(companyId, { from: period.from, to: period.to, cfrom: compare.from, cto: compare.to, trendFrom });
+  const { curD, prevD, balNow, balPrev, plAccounts, linesByMonth } = financeFromAggregates(fa, monthKeys);
+  const trendData = { accounts: plAccounts };
 
   const cur = curD.totals, prev = prevD.totals;
   const margin = t => (t.operatingIncome ? Math.round((t.grossProfit / t.operatingIncome) * 1000) / 10 : null);
-  const linesByMonth = aggregateLinesByMonth(trendData.lines);
   const trend = buildMonthlySeries(trendData.accounts, linesByMonth, monthKeys);
 
   // Raw figures for the Phase 3b KPI section (never sent to the browser as such)
@@ -386,16 +429,19 @@ async function buildOverview({ companyId, user: rawUser, from, to, filters = {} 
   const financeAllowed = canSee(user, 'GL_REPORTS', 'VIEW');
   const financeRaw = {};
   const salesAllowed = canSee(user, 'REPORTS', 'VIEW_FINANCIAL');
-  const ledger = financeAllowed ? await hasLedgerData(companyId) : false;
-  const till = salesAllowed ? await sales.hasSalesData(companyId) : false;
+  const [ledger, till] = await Promise.all([
+    financeAllowed ? hasLedgerData(companyId) : false,
+    salesAllowed ? sales.hasSalesData(companyId) : false,
+  ]);
 
-  // Sections run one after the other (not in parallel) — see runLimited().
-  const finance = !financeAllowed ? { available: false, reason: 'no_permission' }
+  // Phase 6 (speed): the four sections run side by side. Connections stay bounded:
+  // finance 2 pg + 1 REST, sales ≤ MAX_PARALLEL pg, people/fleet REST — well inside the pool of 15.
+  const financeP = !financeAllowed ? { available: false, reason: 'no_permission' }
     : !ledger ? { available: false, reason: 'no_data' }
-    : await financeSection(companyId, period, compare, trendFrom, financeRaw);
-  const salesData = !salesAllowed ? { available: false, reason: 'no_permission' }
+    : financeSection(companyId, period, compare, trendFrom, financeRaw);
+  const salesP = !salesAllowed ? { available: false, reason: 'no_permission' }
     : !till ? { available: false, reason: 'no_data' }
-    : await salesSection(companyId, period, compare, trendFrom, filters);
+    : salesSection(companyId, period, compare, trendFrom, filters);
 
   // People (Paytime + HR) and Fleet (Assets) — each checks its own permission and data.
   // A failure in one of these must never take the finance/sales dashboard down.
@@ -405,8 +451,11 @@ async function buildOverview({ companyId, user: rawUser, from, to, filters = {} 
       return { available: false, reason: 'error' };
     }
   };
-  const people = await safe('people', () => peopleSection({ companyId, user, period, compare, trendFrom }));
-  const fleet = await safe('fleet', () => fleetSection({ companyId, user, period, compare, trendFrom }));
+  const [finance, salesData, people, fleet] = await Promise.all([
+    financeP, salesP,
+    safe('people', () => peopleSection({ companyId, user, period, compare, trendFrom })),
+    safe('fleet', () => fleetSection({ companyId, user, period, compare, trendFrom })),
+  ]);
   // Phase 3b: key ratios from the sections above (only those this user may see)
   const kpis = await safe('kpis', () => buildKpiSection({
     companyId, period, compare, finance, raw: financeRaw.pl ? financeRaw : null, people, fleet, sales: salesData,
@@ -454,5 +503,5 @@ module.exports = {
   hasLedgerData,
   canSee,
   // exported for unit tests
-  _internal: { runLimited, isValidDate, comparisonPeriod, priorYearPeriod, trendStart, pctChange, minusMonths, balanceGroups, balanceSeries, monthlyTotals },
+  _internal: { runLimited, isValidDate, comparisonPeriod, priorYearPeriod, trendStart, pctChange, minusMonths, balanceGroups, balanceSeries, monthlyTotals, balanceSeriesFromMonths, financeFromAggregates },
 };

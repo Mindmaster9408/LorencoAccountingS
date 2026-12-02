@@ -603,6 +603,7 @@ class DiagnosticsService {
       FROM year_end_close_records yec
       JOIN journals j ON j.id = yec.closing_journal_id AND j.company_id = yec.company_id
       WHERE yec.company_id = $1
+        AND yec.status = 'closed'   -- a re-opened year's closing journal is reversed on purpose (migration 204)
         AND j.status != 'posted'
     `, [companyId]);
 

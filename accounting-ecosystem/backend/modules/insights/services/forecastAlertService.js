@@ -123,6 +123,10 @@ async function runDueAlerts({ now = new Date() } = {}) {
       console.error(`[insights-cash-alerts] company ${row.company_id}:`, err.message);
     }
   }
+  // Phase 7: saved groups (opt-in per group) in the same hourly run
+  try { const g = await require('./groupAlertService').runDueCash({ now }); out.groups = g.groups || 0; out.sent += g.sent || 0; } catch (err) {
+    console.error('[insights-cash-alerts] groups:', err.message);
+  }
   return out;
 }
 

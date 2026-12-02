@@ -221,3 +221,33 @@ FOLLOW-UP NOTE
 - Risk if not checked: purchase analysis overstates spend after returns
 - Recommended next review point: next suppliers.js change
 ```
+
+---
+
+# Part 5 (2026-12-02): four Leo follow-ups
+
+Ruan: "doen eers die 4 goed". The 5th (split co 7's 6-year period) is a real-client data change: separate ja.
+
+| # | What | Files |
+|---|---|---|
+| 1 | **Apply unapplied supplier credit** to any open invoice of the supplier. Every application, incl. the one at posting, is a row in `supplier_credit_note_allocations`; `applied_amount` = their sum; void takes every allocation off (restored if the reversal fails) | migration 204, `supplierCreditNoteService.js` (`applyCredit`, post/void), `routes/supplier-credit-notes.js` (`POST /:id/apply`, ap.credit_note.post), `supplier-credit-notes.html` (Apply panel + "Applied to") |
+| 2 | **Purchase analysis net of credit notes**: one `computePurchaseAnalysis()` for JSON + PDF (were two copies), minus posted supplier credit notes per supplier / month / account | `routes/suppliers.js` |
+| 3 | **Re-open a closed year** (admin, reason ≥ 5 chars, newest year first): one transaction = counter-journal dated on the year-end (source `year_end_close`, lines swapped) + closing journal marked reversed + year's periods unlocked + record → `reopened` (history kept). The year can be closed again (unique now only for live closes). A closing journal can no longer be reversed loose; reversal placement + diagnostics read LIVE closes only | migration 204, `routes/yearEnd.js`, `services/journalService.js`, `services/diagnosticsService.js`, `year-end.html` (Re-open button + history) |
+| 4 | **Company logo**: saved to `companies.logo_data` (same logo as Paytime payslips), PNG/JPEG checked by bytes, ≤ 500 KB; `GET /company/:id/logo`; company response only has `hasLogo` (navigation.js loads it on every page). **Invoices, quotes and statements now print it**: the PDF header needed logo_url + a logoBuffer nobody supplied, so no PDF ever had a logo | NEW `services/companyLogo.js`, `invoicePdfService.js`, `customerInvoiceCore.js`, `quotes.js`, `customer-statements.js`, `routes/company.js`, `company.html` (also shows the server's save error now) |
+
+Migration `204_leo_reopen_year_and_credit_allocations.sql`: **RUN 2026-12-02** (Ruan ja).
+
+Also fixed (found by the E2E): **new suppliers could fail with a duplicate supplier code**. The code was (number of suppliers) + 1, which collides once codes have a gap (sandbox: 6 suppliers, SUP007 taken). Now the highest SUPnnn + 1, retried on a race, with a clear 409 for a hand-typed duplicate (`routes/suppliers.js`).
+Tests: `tests/leo-followups.test.js` (11); suite 1923 pass; lint 0 errors; inline scripts compile.
+E2E `scripts/e2e/leo_followups_e2e.js` **42/42** (A re-open in co 61, B+C in co 51, D logo in co 51; all cleaned up). Earlier E2Es re-run green: supplier credit notes 30/30, year-end 24/24, onboarding 24/24. Suite 1932 pass. Lint: 0 errors in accounting (the 1 error in the full lint is the other session's in-progress `modules/insights/services/financeData.js`).
+
+---
+
+# Part 6 (2026-12-02): co 7 (Turkstra) period split — DATA, RUN
+
+Ruan: "verdeel Turkstra se periode van 6 jaar". Period id 2 (2020-03-01 → 2026-04-30, open) split per financial
+year (FY end February): id 2 = FY2021, new ids 8–12 = FY2022–FY2026 (FY2024 ends 2024-02-29), id 13 = 2026-03-01 →
+2026-04-30. **All open, like the original** — no change to posting; a year-end close can now lock one year at a time.
+One transaction with a guard + coverage check; backup table `zz_backup_co7_period_split_20261202`; DATA_FIX row in
+accounting_audit_log. No code change. No FK references accounting_periods.
+Note: nothing covers 2026-05-01 onwards yet (same as before — that is open by default).

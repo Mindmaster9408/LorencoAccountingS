@@ -356,6 +356,11 @@ function renderGroupPackPdf({ pack, groupName }) {
     doc.moveDown(0.8);
 
     if (pack.summary) { heading('Summary'); paragraph(pack.summary); }
+    // Phase 7: what changed (group rules facts or the checked rewrite)
+    if (c.commentary && c.commentary.available) {
+      heading('What changed');
+      paragraph(c.commentary.rewrite ? c.commentary.rewrite.text : c.commentary.facts.map(x => x.text).join(' '));
+    }
     const fr = [0.46, 0.18, 0.18, 0.18];
     if (c.pl) {
       heading('Consolidated profit & loss');
@@ -376,6 +381,20 @@ function renderGroupPackPdf({ pack, groupName }) {
       rows.push(['  Equity: minority shareholders', '', '', money(c.bs.nciEquity)]);
       table(rows, ['', 'Companies', 'Eliminations', 'Group'], fr);
       if (!c.bs.balanced) paragraph('Note: the consolidated balance sheet does not balance — see the points below.');
+    }
+    // Phase 7: group budget (sum of the companies' budgets) and key ratios with the group's targets
+    if (c.budget) {
+      subheading('Budget vs actual (sum of the companies’ own budgets, before eliminations)');
+      const vrow = (label, v) => [label, money(v.budget), money(v.actual), money(v.variance) + (v.variancePct != null ? ` (${pct(v.variancePct)})` : '')];
+      table([vrow('Revenue', c.budget.revenue), vrow('Gross profit', c.budget.grossProfit), vrow('Operating expenses', c.budget.operatingExpenses), vrow('Net profit', c.budget.netProfit)],
+        ['', 'Budget', 'Actual', 'Actual vs budget'], [0.4, 0.2, 0.2, 0.2]);
+      if (c.budget.missing && c.budget.missing.length) paragraph(`No budget yet for: ${c.budget.missing.join(', ')} (left out of this comparison).`);
+    }
+    if (c.ratios && c.ratios.length) {
+      subheading(`Group key ratios${c.ratiosMeta ? ` (targets ${c.ratiosMeta.fyLabel})` : ''}`);
+      const STATUS = { green: 'On target', amber: 'Warning', red: 'Off target', none: 'No target', na: '—' };
+      table(c.ratios.map(r => [r.label, kpiValue(r.value, r.unit), r.target == null ? '—' : kpiValue(r.target, r.unit), STATUS[r.status] || '']),
+        ['Ratio', 'Value', 'Target', 'Status']);
     }
     if (c.intercompany && c.intercompany.pairs && c.intercompany.pairs.length) {
       subheading('Intercompany (eliminated)');

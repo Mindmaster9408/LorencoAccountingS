@@ -38,7 +38,7 @@ function scoped(q, groupId) {
   return groupId ? q.eq('group_id', groupId) : q.is('group_id', null);
 }
 
-const LIST_COLUMNS = 'id, company_id, group_id, title, period_from, period_to, status, published_at, published_by_name, withdrawn_at, withdraw_reason, created_at, updated_at';
+const LIST_COLUMNS = 'auto_drafted, id, company_id, group_id, title, period_from, period_to, status, published_at, published_by_name, withdrawn_at, withdraw_reason, created_at, updated_at';
 
 function userName(user) {
   return String(user?.fullName || user?.full_name || user?.username || user?.email || 'User').slice(0, 200);

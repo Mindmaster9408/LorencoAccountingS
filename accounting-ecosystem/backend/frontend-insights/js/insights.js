@@ -467,7 +467,7 @@
         $('salesSection').hidden = !sal.available;
         $('peopleSection').hidden = !people.available;
         $('fleetSection').hidden = !fleet.available;
-        if (fin.available) renderFinance(fin, label);
+        if (fin.available) { renderFinance(fin, label); markDrillable(!notes); }   // Phase 8: live dashboard only
         if (sal.available) renderSales(sal, label);
         if (people.available) renderPeople(people, label);
         if (fleet.available) renderFleet(fleet, label);
@@ -504,7 +504,7 @@
         Object.keys(state.filters).forEach(function (k) { if (state.filters[k]) q.set(k, state.filters[k]); });
         var ticket = ++state.loading;
         showStatus('Loading…');
-        var companySections = ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection', 'packForecastSection'];
+        var companySections = ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection', 'packForecastSection', 'gsPanel'];
         if (state.view === 'group') {
             $('groupBar').hidden = false;
             companySections.concat(['nothing']).forEach(function (id) { $(id).hidden = true; });
@@ -527,6 +527,7 @@
         $('groupSection').hidden = true;
         $('groupBar').hidden = true;
         $('cgSection').hidden = true;
+        loadGettingStarted();
         api('/api/insights/overview?' + q.toString()).then(function (data) {
             if (ticket !== state.loading) return; // a newer request superseded this one
             showStatus('');
@@ -548,7 +549,7 @@
     var STATUS_LABEL = { draft: 'Draft', published: 'Published', withdrawn: 'Withdrawn' };
 
     function hideOverviewSections() {
-        ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection', 'packForecastSection', 'groupSection', 'groupBar', 'cgSection', 'nothing', 'packCommentsSection'].forEach(function (id) { $(id).hidden = true; });
+        ['financeSection', 'salesSection', 'peopleSection', 'fleetSection', 'kpiSection', 'packForecastSection', 'groupSection', 'groupBar', 'cgSection', 'nothing', 'packCommentsSection', 'gsPanel'].forEach(function (id) { $(id).hidden = true; });
         $('periodNote').hidden = true;
     }
     function packPanels(which) {
@@ -577,13 +578,14 @@
             : 'Monthly reports published by your accountant. Open one to read it, download it or ask a question.';
         $('packRows').innerHTML = '<tr><td colspan="5" class="muted">Loading…</td></tr>';
         showStatus('');
+        loadPackAutomation();
         api('/api/insights/packs').then(function (r) {
             if (state.view !== 'packs') return;
             $('packRows').innerHTML = r.packs.length === 0
                 ? '<tr><td colspan="5" class="muted">' + (perms.managePacks ? 'No packs yet — click “New pack”.' : 'Your accountant has not published a report pack yet.') + '</td></tr>'
                 : r.packs.map(function (p) {
                     return '<tr class="pack-list-row" data-id="' + p.id + '"><td>' + esc(p.title) + '</td><td class="muted">' + esc(niceDate(p.period_from)) + ' – ' + esc(niceDate(p.period_to)) +
-                        '</td><td><span class="pill ' + esc(p.status) + '">' + esc(STATUS_LABEL[p.status] || p.status) + '</span></td><td class="muted">' +
+                        '</td><td><span class="pill ' + esc(p.status) + '">' + esc(STATUS_LABEL[p.status] || p.status) + '</span>' + (p.auto_drafted && p.status === 'draft' ? ' <span class="muted small">made automatically</span>' : '') + '</td><td class="muted">' +
                         esc(p.published_at ? niceDateTime(p.published_at) + (p.published_by_name ? ' · ' + p.published_by_name : '') : '—') +
                         '</td><td class="num">' + count.format(p.comment_count || 0) + '</td></tr>';
                 }).join('');
@@ -591,6 +593,44 @@
                 tr.addEventListener('click', function () { openPack(+tr.getAttribute('data-id')); });
             });
         }).catch(function (err) { $('packRows').innerHTML = ''; showStatus(errText(err, 'Could not load the report packs.'), true); });
+    }
+
+    // ── Pack automation (Phase 8) — settings live on the server ──
+    function loadPackAutomation() {
+        $('packAutoPanel').hidden = !perms.managePacks;
+        if (!perms.managePacks) return;
+        $('paError').hidden = true; $('paPreviewText').textContent = '';
+        api('/api/insights/packs/automation').then(function (r) {
+            var s = r.settings || {};
+            $('paDraftOn').checked = !!s.auto_draft_enabled; $('paDraftDay').value = s.auto_draft_day || 3;
+            $('paOwnerOn').checked = !!s.owner_summary_enabled; $('paOwnerDay').value = s.owner_summary_day || 7;
+            $('paRecipients').value = (s.owner_recipients || []).join(', ');
+            Array.prototype.forEach.call(document.querySelectorAll('#paSections input[data-sec]'), function (cb) {
+                cb.checked = !!(s.draft_sections || {})[cb.getAttribute('data-sec')];
+            });
+        }).catch(function () { $('packAutoPanel').hidden = true; });
+    }
+    function savePackAutomation() {
+        var secs = {};
+        Array.prototype.forEach.call(document.querySelectorAll('#paSections input[data-sec]'), function (cb) { secs[cb.getAttribute('data-sec')] = cb.checked; });
+        var body = { auto_draft_enabled: $('paDraftOn').checked, auto_draft_day: Number($('paDraftDay').value), draft_sections: secs,
+            owner_summary_enabled: $('paOwnerOn').checked, owner_summary_day: Number($('paOwnerDay').value), owner_recipients: $('paRecipients').value };
+        $('paSave').disabled = true; $('paError').hidden = true;
+        api('/api/insights/packs/automation', { method: 'PUT', body: body }).then(function () {
+            $('paSave').disabled = false; showStatus('Saved.');
+        }).catch(function (err) { $('paSave').disabled = false; $('paError').textContent = errText(err, 'Could not save.'); $('paError').hidden = false; });
+    }
+    function wirePackAutomation() {
+        $('paSave').addEventListener('click', savePackAutomation);
+        $('paPreview').addEventListener('click', function () {
+            $('paPreviewText').textContent = 'Checking…';
+            api('/api/insights/packs/automation/preview', { method: 'POST' }).then(function (r) {
+                var d = r.draft || {}, o = r.ownerSummary || {};
+                var dt = d.status === 'exists' ? 'a pack for ' + monthLabel(d.month) + ' already exists — no draft' : d.status === 'dry_run' ? 'a draft "' + d.title + '" would be made' : 'no draft';
+                var ot = o.wouldSend ? 'the owner e-mail would go to ' + o.recipients.join(', ') : 'no owner e-mail (' + (o.recipients && o.recipients.length ? 'no figures for the month' : 'no owner e-mail addresses') + ')';
+                $('paPreviewText').textContent = 'This month: ' + dt + '; ' + ot + '.';
+            }).catch(function (err) { $('paPreviewText').textContent = errText(err, 'Could not check.'); });
+        });
     }
 
     function openPack(id) {
@@ -1498,6 +1538,8 @@
         $('cgEditGroup').hidden = !(g && g.canManage);
         $('cgShowElims').hidden = !g;
         $('cgShowPacks').hidden = !g;
+        $('cgShowTargets').hidden = !g;
+        if (!g) $('cgTargetsPanel').hidden = true;
     }
 
     function loadConsolidation(ticket) {
@@ -1553,10 +1595,8 @@
                 '</td><td' + diffCls(p.bsDifference) + '>' + cgMoney(p.bsDifference) + '</td></tr>';
         }).join('');
         $('cgRatiosWrap').hidden = !(c.ratios && c.ratios.length);
-        $('cgRatios').innerHTML = (c.ratios || []).map(function (i) {
-            return '<div class="ratio s-none"><div class="r-top"><span class="r-label">' + esc(i.label) + '</span><span class="info" tabindex="0" data-tip="' + esc(i.how) + '">i</span></div>' +
-                '<div class="r-value">' + esc(fmtKpi(i.value, i.unit)) + '</div><div class="r-meta"><span>' + (i.direction === 'higher' ? 'Higher is better' : 'Lower is better') + '</span></div></div>';
-        }).join('');
+        $('cgRatios').innerHTML = (c.ratios || []).map(cgRatioHtml).join('');
+        renderCgPhase7(c);
         $('cgNotes').innerHTML = (c.notes || []).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
     }
 
@@ -1862,7 +1902,6 @@
         var v = $('fcScope').value;
         return v && v.indexOf('g:') === 0 ? '/api/insights/groups/' + v.slice(2) + '/forecast' : '/api/insights/forecast';
     }
-    function fcIsGroup() { return ($('fcScope').value || '').indexOf('g:') === 0; }
     function shortDate(s) {
         var p = s.split('-');
         return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
@@ -2091,11 +2130,12 @@
 
     var FS_KEYS = ['receiptsPct', 'paymentsPct', 'collectionPct', 'delayWeeks'];
     function renderForecastSettings(r) {
-        var can = !!r.canManage, s = r.settings || {}, group = fcIsGroup();
+        var can = !!r.canManage, s = r.settings || {};
         $('fcSettingsPanel').hidden = !can;
         if (!can) return;
-        $('fcCompanySettings').hidden = group;
-        $('fsPreview').hidden = group; $('fsPreviewText').textContent = '';
+        // Phase 7: a group has the minimum + Monday e-mail too (default recipients: the parent's people)
+        $('fcCompanySettings').hidden = false;
+        $('fsPreview').hidden = false; $('fsPreviewText').textContent = '';
         $('fsMinCash').value = s.min_cash == null ? '' : s.min_cash;
         $('fsAlertsOn').checked = !!s.alerts_enabled;
         $('fsRecipients').value = (s.alert_recipients || []).join(', ');
@@ -2120,12 +2160,10 @@
             body.scenarios[name] = {};
             Array.prototype.forEach.call(tr.querySelectorAll('input[data-k]'), function (inp) { body.scenarios[name][inp.getAttribute('data-k')] = Number(inp.value); });
         });
-        if (!fcIsGroup()) {
-            body.basis = $('fsBasis').value;
-            body.min_cash = $('fsMinCash').value === '' ? null : Number($('fsMinCash').value);
-            body.alerts_enabled = $('fsAlertsOn').checked;
-            body.alert_recipients = $('fsRecipients').value;
-        }
+        body.basis = $('fsBasis').value;
+        body.min_cash = $('fsMinCash').value === '' ? null : Number($('fsMinCash').value);
+        body.alerts_enabled = $('fsAlertsOn').checked;
+        body.alert_recipients = $('fsRecipients').value;
         $('fsSave').disabled = true;
         api(fcScopeUrl() + '/settings', { method: 'PUT', body: body }).then(function () {
             $('fsSave').disabled = false; showStatus('Forecast settings saved.'); loadForecast();
@@ -2162,7 +2200,7 @@
         $('fsSave').addEventListener('click', saveForecastSettings);
         $('fsPreview').addEventListener('click', function () {
             $('fsPreviewText').textContent = 'Checking…';
-            api('/api/insights/forecast/alerts/preview', { method: 'POST' }).then(function (r) {
+            api(fcScopeUrl() + '/alerts/preview', { method: 'POST' }).then(function (r) {
                 $('fsPreviewText').textContent = r.status === 'no_minimum' ? 'Set and save a minimum first.'
                     : r.status === 'no_data' ? 'No Ledger Leo figures to forecast from.'
                     : r.firstLowWeek ? 'Would e-mail ' + (r.recipients.length ? r.recipients.join(', ') : 'nobody (no recipients)') + ': below the minimum from the week of ' + niceDate(r.firstLowWeek) + '.'
@@ -2172,24 +2210,25 @@
     }
 
     /** Dashboard + frozen packs: the "What changed" panel. */
-    function renderCommentary(cm) {
+    function renderCommentary(cm, prefix) {
+        var p = prefix || 'commentary';
         var on = !!(cm && cm.available);
-        $('commentaryPanel').hidden = !on;
+        $(p + 'Panel').hidden = !on;
         if (!on) return;
         var facts = cm.facts || [];
-        $('commentaryFacts').innerHTML = facts.map(function (f) { return '<li>' + esc(f.text) + '</li>'; }).join('');
+        $(p + 'Facts').innerHTML = facts.map(function (f) { return '<li>' + esc(f.text) + '</li>'; }).join('');
         if (cm.rewrite && cm.rewrite.text) {
-            $('commentaryText').hidden = false;
-            $('commentaryText').textContent = cm.rewrite.text;
-            $('commentaryFacts').hidden = true;
-            $('commentaryToggle').hidden = false;
-            $('commentaryToggle').textContent = 'Show the facts';
-            $('commentarySource').textContent = cm.rewrite.by;
+            $(p + 'Text').hidden = false;
+            $(p + 'Text').textContent = cm.rewrite.text;
+            $(p + 'Facts').hidden = true;
+            $(p + 'Toggle').hidden = false;
+            $(p + 'Toggle').textContent = 'Show the facts';
+            $(p + 'Source').textContent = cm.rewrite.by;
         } else {
-            $('commentaryText').hidden = true;
-            $('commentaryFacts').hidden = false;
-            $('commentaryToggle').hidden = true;
-            $('commentarySource').textContent = cm.source + (cm.rewriteStatus === 'queued' ? ' · a smoother version is being written by Sean (local AI)' : '');
+            $(p + 'Text').hidden = true;
+            $(p + 'Facts').hidden = false;
+            $(p + 'Toggle').hidden = true;
+            $(p + 'Source').textContent = cm.source + (cm.rewriteStatus === 'queued' ? ' · a smoother version is being written by Sean (local AI)' : '');
         }
     }
 
@@ -2212,6 +2251,283 @@
         }
         el.innerHTML = html;
         return !!html;
+    }
+
+    // ── Getting started (Phase 6) ────────────────────────────────────────────
+    // Worked out on the server from what exists — nothing is ticked or stored here.
+    var gsOpen = true;
+    function loadGettingStarted() {
+        if (!perms.setup || state.view !== 'company') { $('gsPanel').hidden = true; return; }
+        api('/api/insights/getting-started').then(function (r) {
+            if (state.view !== 'company') return;
+            $('gsPanel').hidden = !!r.complete;
+            if (r.complete) return;
+            $('gsCount').textContent = r.done + ' of ' + r.total + ' done';
+            $('gsBarFill').style.width = Math.round(r.done / r.total * 100) + '%';
+            $('gsList').innerHTML = r.items.map(function (i) {
+                var btn = i.done ? '' : (i.action.kind === 'view'
+                    ? '<button class="btn btn-sm" data-view="' + esc(i.action.target) + '">' + esc(i.action.label) + '</button>'
+                    : '<a class="btn btn-sm" href="' + esc(i.action.target) + '" target="_blank" rel="noopener">' + esc(i.action.label) + '</a>');
+                return '<li class="' + (i.done ? 'done' : '') + '"><span class="gs-mark" aria-hidden="true">' + (i.done ? '\u2714' : '\u25CB') + '</span>' +
+                    '<div><div class="gs-item-title">' + esc(i.title) + (i.done ? ' <span class="sr-only">(done)</span>' : '') + '</div><div class="gs-item-detail">' + esc(i.detail) + '</div></div>' + btn + '</li>';
+            }).join('');
+            setGsOpen(gsOpen);
+        }).catch(function () { $('gsPanel').hidden = true; });
+    }
+    function setGsOpen(open) {
+        gsOpen = open;
+        $('gsList').hidden = !open;
+        $('gsToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+        $('gsToggleText').textContent = open ? 'Hide' : 'Show';
+    }
+    function wireGettingStarted() {
+        $('gsToggle').addEventListener('click', function () { setGsOpen(!gsOpen); });
+        $('gsList').addEventListener('click', function (e) {
+            var b = e.target.closest('button[data-view]');
+            if (b) setView(b.getAttribute('data-view'));
+        });
+    }
+
+    // ── Wolfie, the Insights help assistant (Phase 6) ───────────────────────
+    // Shared SEVCO help widget (/dashboard/js/app-help-chat.js, like Lenny in Leo).
+    // It stays hidden until a super user has approved at least one Insights article.
+    function loadWolfie() {
+        if (document.getElementById('app-help-chat-script')) return;
+        window.APP_HELP_CHAT = {
+            app: 'insights',
+            tokenKey: TOKEN_KEY,
+            emoji: '\uD83D\uDC3A',
+            accent: '#38bdf8',
+            accentSoft: 'rgba(56,189,248,.5)',
+            bottom: 20,
+            text: {
+                AF: { title: 'WOLFIE — Insights se assistent', aria: 'Wolfie, jou Insights-assistent',
+                      explaining: 'Wolfie dink hoe om dit eenvoudiger te verduidelik…', disclaimer: 'Hulp met hoe Insights werk — nie finansiële, belasting- of rekeningkundige advies nie.',
+                      thinking: 'Wolfie skryf ook \'n kort antwoord…', offline: 'Wolfie se AI-helper is tans af — hier is die hulpartikel wat die beste pas.',
+                      hint: 'Hallo! Ek is Wolfie, jou Insights-assistent — die leier van die pak.\nVra my hoe om iets in Insights te doen, bv. "Hoe publiseer ek \'n report pack?"',
+                      advice: 'Dit klink na \'n finansiële adviesvraag. Ek help met hoe Insights werk — waar om te klik en wat die syfers beteken.\nVir advies oor jou besigheid, vra jou rekenmeester.' },
+                EN: { title: "WOLFIE — Insights' assistant", aria: 'Wolfie, your Insights assistant',
+                      explaining: 'Wolfie is working out a simpler way to explain it…', disclaimer: 'Help with how Insights works — not financial, tax or accounting advice.',
+                      thinking: 'Wolfie is also writing a short answer…', offline: "Wolfie's AI helper is offline right now — here is the help article that fits best.",
+                      hint: 'Hi! I\'m Wolfie, your Insights assistant — leader of the pack.\nAsk me how to do something in Insights, e.g. "How do I publish a report pack?"\nJy kan ook in Afrikaans vra.',
+                      advice: 'That sounds like a financial advice question. I help with how Insights works — where to click and what the figures mean.\nFor advice about your business, ask your accountant.' }
+            }
+        };
+        var script = document.createElement('script');
+        script.id = 'app-help-chat-script';
+        script.src = '/dashboard/js/app-help-chat.js?v=20261117a';
+        document.head.appendChild(script);
+    }
+
+    // ── Groups, Phase 7: targets, budget, commentary ─────────────────────────
+    // All figures and settings live on the server; nothing is kept in the browser.
+    var cgt = { config: null };
+
+    function cgRatioHtml(i) {
+        var st = i.status || 'none';
+        var meta = i.target == null ? '<span>No target</span>'
+            : '<span>Target ' + esc(fmtKpi(i.target, i.unit)) + (i.warning != null ? ' · warn ' + esc(fmtKpi(i.warning, i.unit)) : '') + '</span>';
+        return '<div class="ratio s-' + esc(st) + '"><div class="r-top"><span class="r-label">' + esc(i.label) + '</span><span class="info" tabindex="0" data-tip="' + esc(i.how) + '">i</span></div>' +
+            '<div class="r-value">' + esc(fmtKpi(i.value, i.unit)) + '</div><div class="r-meta">' + meta +
+            (st === 'green' || st === 'amber' || st === 'red' ? '<span class="pill s-' + esc(st) + '">' + esc(KPI_STATUS[st] || '') + '</span>' : '') + '</div></div>';
+    }
+
+    function cgBudgetHtml(b) {
+        if (!b) return '';
+        var row = function (label, v) {
+            var cls = v.favourable == null ? '' : (v.favourable ? 'good' : 'bad');
+            return '<tr><td>' + label + '</td><td class="num">' + money.format(v.budget) + '</td><td class="num">' + money.format(v.actual) + '</td>' +
+                '<td class="num ' + cls + '">' + money.format(v.variance) + (v.variancePct != null ? ' (' + (v.variancePct > 0 ? '+' : '') + v.variancePct.toFixed(1) + '%)' : '') + '</td></tr>';
+        };
+        return '<thead><tr><th></th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Actual vs budget</th></tr></thead><tbody>' +
+            row('Revenue', b.revenue) + row('Gross profit', b.grossProfit) + row('Operating expenses', b.operatingExpenses) + row('Net profit', b.netProfit) + '</tbody>';
+    }
+
+    function renderCgPhase7(c) {
+        renderCommentary(c.commentary, 'cgCommentary');
+        $('cgBudgetPanel').hidden = !c.budget;
+        if (c.budget) {
+            $('cgBudget').innerHTML = cgBudgetHtml(c.budget);
+            $('cgBudgetNote').textContent = c.budget.basis + (c.budget.missing && c.budget.missing.length ? ' No budget yet for: ' + c.budget.missing.join(', ') + ' (left out).' : '') +
+                (c.budget.coverage < 1 ? ' A budget covers ' + Math.round(c.budget.coverage * 100) + '% of this period.' : '');
+        }
+        var meta = c.ratiosMeta;
+        var counts = { green: 0, amber: 0, red: 0 };
+        (c.ratios || []).forEach(function (r) { if (counts[r.status] != null) counts[r.status]++; });
+        $('cgRatiosSummary').textContent = meta && meta.targets
+            ? 'Group targets for ' + meta.fyLabel + ': ' + counts.green + ' on target · ' + counts.amber + ' warning · ' + counts.red + ' off target.'
+            : 'No group targets yet' + (meta ? ' for ' + meta.fyLabel : '') + (currentGroup() && currentGroup().canManage ? ' — set them with Targets.' : '.');
+    }
+
+    function showCgTargets(fyStart) {
+        var g = currentGroup();
+        if (!g) return;
+        $('cgTargetsPanel').hidden = false;
+        $('cgTgRows').innerHTML = '<tr><td colspan="5" class="muted">Loading…</td></tr>';
+        $('cgTgError').hidden = true; $('cgTgPreviewText').textContent = '';
+        api('/api/insights/groups/' + g.id + '/kpis/config' + (fyStart ? '?fyStart=' + encodeURIComponent(fyStart) : '')).then(function (r) {
+            cgt.config = r;
+            var cur = Number(r.fyStart.slice(0, 4)), sm = r.fyStartMonth, opts = [], nowY = new Date().getFullYear();
+            for (var y = Math.min(cur, nowY) - 2; y <= Math.max(cur, nowY) + 1; y++) {
+                var v = y + '-' + String(sm).padStart(2, '0') + '-01';
+                opts.push('<option value="' + v + '"' + (v === r.fyStart ? ' selected' : '') + '>' + fyLabelFor(y, sm) + '</option>');
+            }
+            $('cgTgYear').innerHTML = opts.join('');
+            var ro = r.canManage ? '' : ' disabled';
+            $('cgTgRows').innerHTML = r.kpis.map(function (k) {
+                return '<tr data-key="' + esc(k.key) + '"' + (k.enabled ? '' : ' class="off"') + '><td><input type="checkbox" data-f="on"' + (k.enabled ? ' checked' : '') + ro + '></td>' +
+                    '<td>' + esc(k.label) + ' <span class="info" tabindex="0" data-tip="' + esc(k.how) + '">i</span></td><td>' + (k.direction === 'higher' ? 'Higher' : 'Lower') + '</td>' +
+                    '<td class="num"><input type="number" step="any" data-f="target" value="' + (k.target == null ? '' : esc(k.target)) + '"' + ro + '></td>' +
+                    '<td class="num"><input type="number" step="any" data-f="warning" value="' + (k.warning == null ? '' : esc(k.warning)) + '"' + ro + '></td></tr>';
+            }).join('');
+            $('cgTgAlertsOn').checked = !!r.settings.alertsEnabled; $('cgTgAlertsOn').disabled = !r.canManage;
+            $('cgTgDay').value = r.settings.alertDay; $('cgTgDay').disabled = !r.canManage;
+            $('cgTgRecipients').value = (r.settings.alertRecipients || []).join(', '); $('cgTgRecipients').disabled = !r.canManage;
+            $('cgTgSave').hidden = !r.canManage; $('cgTgPreview').hidden = !r.canManage;
+        }).catch(function (err) { $('cgTgRows').innerHTML = ''; $('cgTgError').textContent = errText(err, 'Could not load the group targets.'); $('cgTgError').hidden = false; });
+    }
+
+    function saveCgTargets() {
+        var g = currentGroup();
+        if (!g || !cgt.config) return;
+        var targets = [], enabled = {};
+        Array.prototype.forEach.call(document.querySelectorAll('#cgTgRows tr[data-key]'), function (tr) {
+            var key = tr.getAttribute('data-key');
+            enabled[key] = tr.querySelector('input[data-f="on"]').checked;
+            targets.push({ key: key, target: tr.querySelector('input[data-f="target"]').value.trim(), warning: tr.querySelector('input[data-f="warning"]').value.trim() });
+        });
+        var body = { fyStart: $('cgTgYear').value, targets: targets, enabled: enabled,
+            alerts: { enabled: $('cgTgAlertsOn').checked, day: Number($('cgTgDay').value), recipients: $('cgTgRecipients').value.split(/[,;\s]+/).filter(Boolean) } };
+        $('cgTgSave').disabled = true; $('cgTgError').hidden = true;
+        api('/api/insights/groups/' + g.id + '/kpis/config', { method: 'PUT', body: body }).then(function () {
+            $('cgTgSave').disabled = false; showStatus('Group targets saved.');
+            $('cgTargetsPanel').hidden = true; load();
+        }).catch(function (err) { $('cgTgSave').disabled = false; $('cgTgError').textContent = errText(err, 'Could not save the group targets.'); $('cgTgError').hidden = false; });
+    }
+
+    function wireCgPhase7() {
+        $('cgShowTargets').addEventListener('click', function () { showCgTargets(); });
+        $('cgTgClose').addEventListener('click', function () { $('cgTargetsPanel').hidden = true; });
+        $('cgTgYear').addEventListener('change', function (e) { showCgTargets(e.target.value); });
+        $('cgTgSave').addEventListener('click', saveCgTargets);
+        $('cgTgPreview').addEventListener('click', function () {
+            var g = currentGroup(); if (!g) return;
+            $('cgTgPreviewText').textContent = 'Checking…';
+            api('/api/insights/groups/' + g.id + '/kpis/alerts/preview', { method: 'POST' }).then(function (r) {
+                $('cgTgPreviewText').textContent = r.red && r.red.length
+                    ? 'Would e-mail ' + (r.recipients.length ? r.recipients.join(', ') : 'nobody (no recipients)') + ': off target in ' + monthLabel(r.month) + ': ' + r.red.join(', ') + '.'
+                    : 'Nothing to send for ' + monthLabel(r.month) + ': no group ratio was off target.';
+            }).catch(function (err) { $('cgTgPreviewText').textContent = errText(err, 'Could not check.'); });
+        });
+        $('cgCommentaryToggle').addEventListener('click', function () {
+            var show = $('cgCommentaryFacts').hidden;
+            $('cgCommentaryFacts').hidden = !show;
+            $('cgCommentaryToggle').textContent = show ? 'Hide the facts' : 'Show the facts';
+        });
+    }
+
+    // ── Drill-down (Phase 8): figure → accounts → Leo journal lines ──────────
+    // Live dashboard only (a frozen pack's figures may have changed since).
+    // Everything is read from the server; nothing is kept in the browser.
+    var DRILL_LINES = { 'Revenue': 'revenue', 'Gross profit': 'grossProfit', 'Net profit': 'netProfit',
+        'Cash in bank': 'cash', 'Debtors (owed to you)': 'debtors', 'Creditors (you owe)': 'creditors' };
+    var dr = { line: null, label: null, from: null, to: null, account: null, offset: 0, total: 0 };
+
+    function markDrillable(live) {
+        Array.prototype.forEach.call(document.querySelectorAll('#financeKpis .kpi'), function (el) {
+            var labelEl = el.querySelector('.kpi-label');
+            var line = live && labelEl ? DRILL_LINES[labelEl.textContent.trim()] : null;
+            el.classList.toggle('drillable', !!line);
+            if (line) {
+                el.setAttribute('data-drill', line);
+                el.setAttribute('role', 'button');
+                el.setAttribute('tabindex', '0');
+                el.setAttribute('aria-label', labelEl.textContent.trim() + ' — show what makes up this figure');
+            } else {
+                el.removeAttribute('data-drill'); el.removeAttribute('role'); el.removeAttribute('tabindex'); el.removeAttribute('aria-label');
+            }
+        });
+    }
+
+    function drillCrumbs() {
+        var parts = ['<button class="linkish" data-crumb="accounts">' + esc(dr.label) + '</button>'];
+        if (dr.account) parts.push('<span>' + esc((dr.account.code ? dr.account.code + ' ' : '') + dr.account.name) + '</span>');
+        $('drillCrumbs').innerHTML = parts.join(' <span class="muted">›</span> ');
+    }
+
+    function openDrill(line) {
+        dr.line = line; dr.account = null; dr.from = state.from; dr.to = state.to;
+        dr.label = Object.keys(DRILL_LINES).find(function (k) { return DRILL_LINES[k] === line; }) || line;
+        if (!$('drillDialog').open) $('drillDialog').showModal();
+        loadDrillAccounts();
+    }
+
+    function loadDrillAccounts() {
+        dr.account = null; drillCrumbs();
+        $('drillMore').hidden = true;
+        $('drillMeta').textContent = 'Loading…';
+        $('drillTable').innerHTML = '';
+        api('/api/insights/drill/accounts?' + new URLSearchParams({ line: dr.line, from: dr.from, to: dr.to }).toString()).then(function (r) {
+            $('drillMeta').textContent = (r.balance ? 'Balance at ' + niceDate(r.period.to) : niceDate(r.period.from) + ' – ' + niceDate(r.period.to)) +
+                ' · live from Ledger Leo · tap an account to see its transactions';
+            $('drillTable').innerHTML = '<thead><tr><th>Account</th><th class="num">Amount</th></tr></thead><tbody>' +
+                (r.accounts.length ? r.accounts.map(function (a) {
+                    return '<tr class="drill-row" tabindex="0" data-acc="' + a.id + '" data-code="' + esc(a.code || '') + '" data-name="' + esc(a.name) + '"><td>' +
+                        esc((a.code ? a.code + ' ' : '') + a.name) + '</td><td class="num">' + money2.format(a.amount) + '</td></tr>';
+                }).join('') : '<tr><td colspan="2" class="muted">Nothing posted for this figure in the period.</td></tr>') +
+                '</tbody><tfoot><tr class="total"><td>Total</td><td class="num">' + money2.format(r.total) + '</td></tr></tfoot>';
+        }).catch(function (err) { $('drillMeta').textContent = errText(err, 'Could not load the accounts.'); });
+    }
+
+    function loadDrillLines(more) {
+        if (!more) { dr.offset = 0; $('drillTable').innerHTML = ''; }
+        $('drillMore').hidden = true;
+        drillCrumbs();
+        $('drillMeta').textContent = more ? $('drillMeta').textContent : 'Loading…';
+        api('/api/insights/drill/lines?' + new URLSearchParams({ accountId: dr.account.id, from: dr.from, to: dr.to, offset: dr.offset }).toString()).then(function (r) {
+            dr.total = r.total;
+            var rows = r.lines.map(function (l) {
+                var tags = (l.reversal ? ' <span class="pill">reversal</span>' : '') + (l.reversed ? ' <span class="pill">reversed</span>' : '');
+                return '<tr><td>' + esc(niceDate(l.date)) + '</td><td>' + esc(l.reference || '') + '</td><td>' + esc(l.description) + tags + '</td>' +
+                    '<td class="num">' + (l.debit ? money2.format(l.debit) : '') + '</td><td class="num">' + (l.credit ? money2.format(l.credit) : '') + '</td></tr>';
+            }).join('');
+            if (!more) {
+                var open = r.opening != null ? '<tr class="total"><td colspan="3">Opening balance ' + esc(niceDate(r.period.from)) + '</td><td class="num" colspan="2">' + money2.format(r.opening) + '</td></tr>' : '';
+                $('drillTable').innerHTML = '<thead><tr><th>Date</th><th>Ref</th><th>Description</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody id="drillBody">' + open + rows + '</tbody>' +
+                    '<tfoot><tr class="total"><td colspan="3">' + (r.closing != null ? 'Closing balance ' + esc(niceDate(r.period.to)) : 'Total for the period') + '</td><td class="num" colspan="2">' +
+                    money2.format(r.closing != null ? r.closing : r.movement) + '</td></tr></tfoot>';
+            } else {
+                $('drillBody').insertAdjacentHTML('beforeend', rows);
+            }
+            dr.offset = r.offset + r.lines.length;
+            $('drillMeta').textContent = r.total + ' transaction' + (r.total === 1 ? '' : 's') + ' · ' + niceDate(r.period.from) + ' – ' + niceDate(r.period.to) + ' · live from Ledger Leo';
+            $('drillMore').hidden = dr.offset >= r.total;
+            $('drillMore').textContent = 'Show more (' + (r.total - dr.offset) + ' left)';
+        }).catch(function (err) { $('drillMeta').textContent = errText(err, 'Could not load the transactions.'); });
+    }
+
+    function wireDrill() {
+        var openFrom = function (e) {
+            var card = e.target.closest('#financeKpis .kpi.drillable');
+            if (!card || e.target.closest('.info')) return;
+            if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+            if (e.type === 'keydown') e.preventDefault();
+            openDrill(card.getAttribute('data-drill'));
+        };
+        $('financeKpis').addEventListener('click', openFrom);
+        $('financeKpis').addEventListener('keydown', openFrom);
+        var pickAccount = function (e) {
+            var row = e.target.closest('tr.drill-row');
+            if (!row) return;
+            if (e.type === 'keydown' && e.key !== 'Enter') return;
+            dr.account = { id: Number(row.getAttribute('data-acc')), code: row.getAttribute('data-code'), name: row.getAttribute('data-name') };
+            loadDrillLines(false);
+        };
+        $('drillTable').addEventListener('click', pickAccount);
+        $('drillTable').addEventListener('keydown', pickAccount);
+        $('drillCrumbs').addEventListener('click', function (e) { if (e.target.closest('[data-crumb="accounts"]')) loadDrillAccounts(); });
+        $('drillMore').addEventListener('click', function () { loadDrillLines(true); });
+        $('drillClose').addEventListener('click', function () { $('drillDialog').close(); });
     }
 
     function applyPreset() {
@@ -2241,11 +2557,17 @@
             $('viewBudgets').hidden = !perms.viewBudgets;
             $('viewTargets').hidden = !perms.viewBudgets;
             $('viewForecast').hidden = !perms.viewBudgets;
+            if (state.view === 'company') loadGettingStarted();
         }).catch(function () { /* overview call reports the error */ });
         wirePacks();
         wireBudgets();
         wireTargets();
         wireForecast();
+        wireCgPhase7();
+        wireDrill();
+        wirePackAutomation();
+        wireGettingStarted();
+        loadWolfie();
         $('commentaryToggle').addEventListener('click', function () {
             var show = $('commentaryFacts').hidden;
             $('commentaryFacts').hidden = !show;

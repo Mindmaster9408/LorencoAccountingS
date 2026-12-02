@@ -28,6 +28,14 @@
  * Phase 5 (2026-12-01): 13-week cash + 12-month 3-way forecasts with own lines and
  * scenarios, low-cash e-mail, group cash forecast (forecastRoutes.js, migration 201)
  * and plain-language commentary (commentaryService.js; rules + local-AI rewrite).
+ * Phase 6 (2026-12-02): sellable blockers — faster dashboard (financeData.js: SQL sums,
+ * sections in parallel), a getting-started checklist and Wolfie, the Insights help bot.
+ * Phase 7 (2026-12-02): finish groups — group budget (sum of members), group targets +
+ * monthly e-mail, group low-cash e-mail, group 3-way forecast, group commentary,
+ * faster consolidation (groupInsightsService.js, groupKpiRoutes.js, migration 205).
+ * Phase 8 (2026-12-02): owner experience — drill-down to Leo lines (drillRoutes.js),
+ * automatic monthly pack draft + figure-free owner e-mail (packAutomationService.js,
+ * migration 206), mobile-friendly page.
  * ============================================================================
  */
 
@@ -42,7 +50,7 @@ const router = express.Router();
 const MAX_RANGE_DAYS = 3 * 366; // keeps one request bounded
 
 router.get('/status', (req, res) => {
-  res.json({ module: 'insights', status: 'active', version: '0.6.0' });
+  res.json({ module: 'insights', status: 'active', version: '0.9.0' });
 });
 
 router.use(requireCompany);
@@ -73,6 +81,7 @@ router.get('/context', async (req, res) => {
         manageBudgets: canManageBudgets(req),
         manageTargets: canManageTargets(req),
         manageForecast: canManageForecast(req),
+        setup: canManagePacks(req) || canManageBudgets(req),
         readOnly: req.user?.role === 'owner_viewer',
       },
     });
@@ -151,6 +160,47 @@ router.get('/group', async (req, res) => {
   }
 });
 
+/**
+ * GET /api/insights/getting-started — the 7-step checklist (Phase 6). Only for the
+ * people who set Insights up; a read-only owner never sees it.
+ */
+router.get('/getting-started', async (req, res) => {
+  if (!canManagePacks(req) && !canManageBudgets(req)) return res.status(403).json({ error: 'Only the accountant, the practice or the business owner sets up Insights.' });
+  try {
+    res.json(await require('./services/gettingStartedService').gettingStarted(req.companyId));
+  } catch (err) {
+    console.error('[insights] getting started:', err.message);
+    res.status(500).json({ error: 'Could not load the checklist' });
+  }
+});
+
+// ── Phase 8: pack automation (before packRoutes, whose /packs/:id would catch /packs/automation) ──
+// GET/PUT /packs/automation — automatic monthly draft + owner e-mail settings   [pack builders]
+// POST    /packs/automation/preview — what this month's draft / owner e-mail would be (nothing made or sent)
+{
+  const auto = require('./services/packAutomationService');
+  const needBuilder = (req, res, next) => (canManagePacks(req) ? next() : res.status(403).json({ error: 'Only the accountant or practice that builds packs can change this.' }));
+  const failAuto = (res, err, what) => {
+    if (err instanceof auto.AutomationError) return res.status(err.status).json({ error: err.message });
+    console.error(`[insights] automation ${what}:`, err && err.message);
+    return res.status(500).json({ error: `Could not ${what}` });
+  };
+  router.get('/packs/automation', needBuilder, async (req, res) => {
+    try { res.json({ settings: await auto.loadAutomation(req.companyId) }); } catch (err) { failAuto(res, err, 'load the automation settings'); }
+  });
+  router.put('/packs/automation', needBuilder, async (req, res) => {
+    try { res.json({ settings: await auto.saveAutomation(req.companyId, req.user, req.body || {}) }); } catch (err) { failAuto(res, err, 'save the automation settings'); }
+  });
+  router.post('/packs/automation/preview', needBuilder, async (req, res) => {
+    try {
+      res.json({ draft: await auto.runDraft(req.companyId, { dryRun: true }), ownerSummary: await auto.runOwnerSummary(req.companyId, { dryRun: true }) });
+    } catch (err) { failAuto(res, err, 'build the preview'); }
+  });
+}
+
+// Drill-down: figure → accounts → Leo journal lines (Phase 8, read-only)
+router.use(require('./drillRoutes'));
+
 // Report packs (Phase 2)
 router.use(require('./packRoutes'));
 // Budgets + budget vs actual (Phase 3)
@@ -161,5 +211,7 @@ router.use(require('./kpiRoutes'));
 router.use(require('./groupRoutes'));
 // Forecasts (Phase 5) — company + group
 router.use(require('./forecastRoutes'));
+// Group key-ratio targets + monthly group e-mail (Phase 7)
+router.use(require('./groupKpiRoutes'));
 
 module.exports = router;

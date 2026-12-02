@@ -450,7 +450,7 @@ router.get('/:id/pdf', authenticate, hasPermission('ar.invoice.view'), async (re
       supabase.from('customer_quotes').select('*').eq('id', quoteId).eq('company_id', companyId).maybeSingle(),
       supabase.from('customer_quote_lines').select('*').eq('quote_id', quoteId).order('sort_order'),
       supabase.from('companies')
-        .select('company_name, trading_name, registration_number, vat_number, address_street, address_suburb, address_city, contact_email, contact_phone, logo_url, bank_name, bank_account_holder, bank_account_number, bank_branch_code')
+        .select('company_name, trading_name, registration_number, vat_number, address_street, address_suburb, address_city, contact_email, contact_phone, logo_url, logo_data, bank_name, bank_account_holder, bank_account_number, bank_branch_code')
         .eq('id', companyId).maybeSingle(),
     ]);
     if (qErr || lErr || cErr) throw new Error((qErr || lErr || cErr).message);

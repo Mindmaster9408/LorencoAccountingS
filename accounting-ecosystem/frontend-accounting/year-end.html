@@ -126,12 +126,16 @@
           const net = Number(y.record.net_amount) || 0;
           meta = `Closed ${esc(fmtDate(y.record.closed_at))}${y.record.closed_by ? ' by ' + esc(y.record.closed_by) : ''} · ` +
                  `${net >= 0 ? 'profit' : 'loss'} ${money(Math.abs(net))} to Retained Earnings · journal YEC-${esc(y.record.financial_year_label)}`;
+          action = `<button class="ye-btn ye-btn-ghost" data-reopen="${y.record.id}" data-label="${esc(y.label)}" title="Admin only — reverses the closing journal and unlocks the year">Re-open</button>`;
         } else if (!y.ended) {
           pill = '<span class="ye-pill pill-running">Current year</span>';
           meta = `Can be closed after ${esc(y.toDate)}.`;
         } else {
           pill = '<span class="ye-pill pill-open">Not closed</span>';
           action = `<button class="ye-btn ye-btn-primary" data-review="${i}">Review &amp; close</button>`;
+        }
+        for (const ro of (y.reopened || [])) {
+          meta += `${meta ? '<br>' : ''}Re-opened ${esc(String(ro.reopened_at || '').slice(0, 10))}${ro.reopened_by ? ' by ' + esc(ro.reopened_by) : ''}: ${esc(ro.reopen_reason || '')}`;
         }
         const isSel = selected && selected.fromDate === y.fromDate && selected.toDate === y.toDate;
         return `<div class="ye-year ${isSel ? 'is-selected' : ''}">
@@ -265,7 +269,24 @@
       } finally { busy = false; }
     }
 
-    document.getElementById('yeYears').addEventListener('click', e => {
+    document.getElementById('yeYears').addEventListener('click', async e => {
+      const ro = e.target.closest('[data-reopen]');
+      if (ro) {
+        if (busy) return;
+        const reason = prompt(`Re-open ${ro.dataset.label}?\n\nThe closing journal is reversed and every period in the year is unlocked, so entries can be changed again. ` +
+                              'You can close the year again afterwards. This is recorded in the audit log.\n\nReason (required):');
+        if (reason === null) return;
+        if (reason.trim().length < 5) { alertBox('A reason of at least 5 characters is required.'); return; }
+        busy = true; ro.disabled = true;
+        try {
+          const r = await api(`/records/${encodeURIComponent(ro.dataset.reopen)}/reopen`, { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
+          alertBox(`✓ ${esc(r.financialYearLabel)} re-opened. ${r.unlockedPeriods.length} period(s) unlocked.`, 'ok');
+          document.getElementById('yePreview').innerHTML = ''; selected = null;
+          await loadYears();
+        } catch (err) { alertBox('The year was NOT re-opened: ' + esc(err.message)); ro.disabled = false; }
+        finally { busy = false; }
+        return;
+      }
       const b = e.target.closest('[data-review]');
       if (!b) return;
       const y = years[Number(b.dataset.review)];

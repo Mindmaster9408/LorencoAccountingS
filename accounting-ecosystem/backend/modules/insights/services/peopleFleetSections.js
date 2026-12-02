@@ -104,17 +104,31 @@ function sumMonths(months, keys) {
   return tot;
 }
 
+// Phase 6 (speed): only the six figures summarisePayroll() reads, not the whole
+// calculation_output JSON of every payslip (PostgREST JSON paths keep the values as stored).
+const SNAPSHOT_FIELDS = 'employee_id, period_key, created_at, ' +
+  'gross:calculation_output->gross, net:calculation_output->net, paye:calculation_output->paye, ' +
+  'uif:calculation_output->uif, uif_employer:calculation_output->uif_employer, sdl:calculation_output->sdl';
+
+/** Pure: slim rows back into the { calculation_output } shape summarisePayroll() expects. */
+function fromSlim(rows) {
+  return (rows || []).map(r => ({
+    employee_id: r.employee_id, period_key: r.period_key, created_at: r.created_at,
+    calculation_output: { gross: r.gross, net: r.net, paye: r.paye, uif: r.uif, uif_employer: r.uif_employer, sdl: r.sdl },
+  }));
+}
+
 /** Locked snapshots whose period_key month is between fromMonth and toMonth. */
 async function lockedSnapshots(companyId, fromMonth, toMonth) {
   const { data, error } = await fetchAllRows(() => supabase
     .from('payroll_snapshots')
-    .select('employee_id, period_key, calculation_output, created_at')
+    .select(SNAPSHOT_FIELDS)
     .eq('company_id', companyId)
     .eq('is_locked', true)
     .gte('period_key', fromMonth)
     .lt('period_key', nextMonth(toMonth)));
   if (error) throw new Error(error.message);
-  return data || [];
+  return fromSlim(data);
 }
 
 async function payrollTotals(companyId, from, to) {
@@ -138,6 +152,10 @@ async function peopleSection({ companyId, user, period, compare, trendFrom }) {
   const hrAllowed = hr.canSeeHr(user);
   if (!payrollAllowed && !hrAllowed) return { available: false, reason: 'no_permission' };
 
+  // Phase 6 (speed): employees and the payslip read start together (both are paged REST reads).
+  const earliest = [period.from, compare.from, trendFrom].sort()[0];
+  const snapsP = payrollAllowed ? lockedSnapshots(companyId, earliest.slice(0, 7), period.to.slice(0, 7)) : null;
+  if (snapsP) snapsP.catch(() => {});   // handled below; never an unhandled rejection when there are no employees
   const emps = await employeesOf(companyId);
   if (!emps.length) return { available: false, reason: 'no_data' };
 
@@ -154,8 +172,7 @@ async function peopleSection({ companyId, user, period, compare, trendFrom }) {
 
   if (payrollAllowed) {
     // Current + comparison + 12-month trend in ONE snapshot read.
-    const earliest = [period.from, compare.from, trendFrom].sort()[0];
-    const months = summarisePayroll(await lockedSnapshots(companyId, earliest.slice(0, 7), period.to.slice(0, 7)));
+    const months = summarisePayroll(await snapsP);
     const curKeys = monthKeys(period.from, period.to);
     const cmpKeys = monthKeys(compare.from, compare.to);
     const cur = sumMonths(months, curKeys);
@@ -206,5 +223,5 @@ async function fleetSection({ companyId, user, period, compare, trendFrom }) {
 
 module.exports = {
   peopleSection, fleetSection, payrollTotals, canSeePayroll,
-  _internal: { summarisePayroll, sumMonths, monthKeys, nextMonth },
+  _internal: { summarisePayroll, sumMonths, monthKeys, nextMonth, fromSlim, SNAPSHOT_FIELDS },
 };

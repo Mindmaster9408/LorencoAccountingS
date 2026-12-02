@@ -272,16 +272,27 @@ router.post('/', authenticate, hasPermission('ap.invoice.create'), async (req, r
 
   try {
     // Auto-generate code if not provided
-    let supplierCode = code && code.trim() ? code.trim() : null;
-    if (!supplierCode) {
-      const { count, error: countErr } = await supabase
+    // 2026-12-02: the next code is the highest existing SUPnnn + 1. It used to be
+    // (number of suppliers) + 1, which collides as soon as codes have a gap (a
+    // supplier removed, or codes typed in by hand): found live in the sandbox —
+    // 6 suppliers, SUP007 already taken, so no new supplier could be added.
+    const autoCode = !(code && code.trim());
+    let supplierCode = autoCode ? null : code.trim();
+    const nextSupplierCode = async () => {
+      const { data: codes, error: codeErr } = await supabase
         .from('suppliers')
-        .select('id', { count: 'exact', head: true })
-        .eq('company_id', companyId);
-      if (countErr) throw new Error(countErr.message);
-      const n = (count || 0) + 1;
-      supplierCode = `SUP${String(n).padStart(3, '0')}`;
-    }
+        .select('supplier_code')
+        .eq('company_id', companyId)
+        .like('supplier_code', 'SUP%');
+      if (codeErr) throw new Error(codeErr.message);
+      let max = 0;
+      for (const r of codes || []) {
+        const m = /^SUP(\d+)$/.exec(String(r.supplier_code || ''));
+        if (m) max = Math.max(max, parseInt(m[1], 10));
+      }
+      return `SUP${String(max + 1).padStart(3, '0')}`;
+    };
+    if (autoCode) supplierCode = await nextSupplierCode();
 
     // NOTE: default_account_id is accepted from the request body but not
     // persisted — no frontend page sends it (confirmed via repo-wide search,
@@ -292,7 +303,7 @@ router.post('/', authenticate, hasPermission('ap.invoice.create'), async (req, r
     // but Postgres still rejects the insert without it — mirror name into it
     // rather than dropping the constraint, since that's a schema decision
     // beyond the scope of this audit.
-    const { data: supplier, error: insErr } = await supabase
+    const insertSupplier = () => supabase
       .from('suppliers')
       .insert({
         company_id:           companyId,
@@ -316,7 +327,18 @@ router.post('/', authenticate, hasPermission('ap.invoice.create'), async (req, r
       })
       .select()
       .single();
-    if (insErr) throw new Error(insErr.message);
+    let { data: supplier, error: insErr } = await insertSupplier();
+    // Two suppliers added at the same moment can pick the same code — take the next one.
+    for (let attempt = 0; autoCode && insErr && insErr.code === '23505' && /supplier_code/.test(insErr.message || '') && attempt < 5; attempt++) {
+      supplierCode = await nextSupplierCode();
+      ({ data: supplier, error: insErr } = await insertSupplier());
+    }
+    if (insErr) {
+      if (insErr.code === '23505' && /supplier_code/.test(insErr.message || '')) {
+        return res.status(409).json({ error: `Supplier code ${supplierCode} is already in use — choose another code.` });
+      }
+      throw new Error(insErr.message);
+    }
 
     await AuditLogger.log({
       companyId,
@@ -2287,66 +2309,99 @@ router.post('/payments', authenticate, hasPermission('ap.payment.record'), async
 // reading this file's own (also-wrong) raw-SQL insert further up; and
 // supplier_invoice_lines only has line_total, not line_subtotal_ex_vat.
 // Spend is ex-VAT (subtotal/line_total), matching how expense is recognized.
+/**
+ * Purchase analysis — ONE computation for the JSON report and the PDF (2026-12-02;
+ * the two routes used to carry separate copies). Spend is ex VAT: posted supplier
+ * invoices minus POSTED supplier credit notes (migration 203) in the date range,
+ * netted per supplier, per month and per account (credit note lines carry the
+ * account the cost was reversed from).
+ */
+async function computePurchaseAnalysis(companyId, fromDate, toDate) {
+  const r2 = n => Math.round(n * 100) / 100;
+  let q = supabase
+    .from('supplier_invoices')
+    .select('id, supplier_id, date, subtotal, suppliers!supplier_id(name)')
+    .eq('company_id', companyId)
+    .not('status', 'in', '("draft","void","cancelled")');
+  if (fromDate) q = q.gte('date', fromDate);
+  if (toDate)   q = q.lte('date', toDate);
+  let cq = supabase
+    .from('supplier_credit_notes')
+    .select('id, supplier_id, credit_note_date, subtotal_ex_vat, suppliers!supplier_id(name)')
+    .eq('company_id', companyId)
+    .eq('status', 'posted');
+  if (fromDate) cq = cq.gte('credit_note_date', fromDate);
+  if (toDate)   cq = cq.lte('credit_note_date', toDate);
+  const [{ data: invoices, error }, { data: credits, error: cErr }] = await Promise.all([q, cq]);
+  if (error) throw new Error(error.message);
+  if (cErr) throw new Error(cErr.message);
+
+  const bySupplierMap = {};
+  const byMonthMap = {};
+  const supplierEntry = (id, name) => {
+    const key = id ? `id:${id}` : 'unknown';
+    if (!bySupplierMap[key]) bySupplierMap[key] = { supplierId: id || null, supplierName: name || 'Unknown', invoiceCount: 0, creditNoteCount: 0, spend: 0 };
+    return bySupplierMap[key];
+  };
+  const addMonth = (date, amount) => {
+    const monthKey = String(date || '').slice(0, 7);
+    if (monthKey) byMonthMap[monthKey] = r2((byMonthMap[monthKey] || 0) + amount);
+  };
+  for (const inv of invoices || []) {
+    const spend = parseFloat(inv.subtotal) || 0;
+    const e = supplierEntry(inv.supplier_id, inv.suppliers?.name);
+    e.invoiceCount++;
+    e.spend = r2(e.spend + spend);
+    addMonth(inv.date, spend);
+  }
+  for (const cn of credits || []) {
+    const credit = parseFloat(cn.subtotal_ex_vat) || 0;
+    const e = supplierEntry(cn.supplier_id, cn.suppliers?.name);
+    e.creditNoteCount++;
+    e.spend = r2(e.spend - credit);
+    addMonth(cn.credit_note_date, -credit);
+  }
+
+  // Spend by account, via the documents' own lines.
+  const byAccountMap = {};
+  const addAccount = (l, amount) => {
+    const key = l.account_id || 'unassigned';
+    if (!byAccountMap[key]) byAccountMap[key] = { accountId: l.account_id || null, accountCode: l.accounts?.code || null, accountName: l.accounts?.name || 'Unassigned', spend: 0 };
+    byAccountMap[key].spend = r2(byAccountMap[key].spend + amount);
+  };
+  if ((invoices || []).length) {
+    const { data: lines, error: lErr } = await supabase
+      .from('supplier_invoice_lines')
+      .select('line_total, account_id, accounts!account_id(code, name)')
+      .in('invoice_id', invoices.map(i => i.id));
+    if (lErr) throw new Error(lErr.message);
+    (lines || []).forEach(l => addAccount(l, parseFloat(l.line_total) || 0));
+  }
+  if ((credits || []).length) {
+    const { data: cLines, error: clErr } = await supabase
+      .from('supplier_credit_note_lines')
+      .select('subtotal_ex_vat, account_id, accounts!account_id(code, name)')
+      .in('credit_note_id', credits.map(c => c.id));
+    if (clErr) throw new Error(clErr.message);
+    (cLines || []).forEach(l => addAccount(l, -(parseFloat(l.subtotal_ex_vat) || 0)));
+  }
+
+  const bySupplier = Object.values(bySupplierMap).sort((a, b) => b.spend - a.spend);
+  const byAccount = Object.values(byAccountMap).sort((a, b) => b.spend - a.spend);
+  const monthlyTrend = Object.entries(byMonthMap).sort(([a], [b]) => a.localeCompare(b)).map(([monthKey, spend]) => ({ monthKey, spend }));
+  const totals = {
+    invoiceCount: (invoices || []).length,
+    creditNoteCount: (credits || []).length,
+    spend: r2(bySupplier.reduce((s, c) => s + c.spend, 0)),
+  };
+  return { bySupplier, byAccount, monthlyTrend, totals };
+}
+
 router.get('/purchase-analysis', authenticate, hasPermission('ap.invoice.view'), async (req, res) => {
   if (!supabase) return res.status(503).json({ error: 'Database not available' });
-  const companyId = req.companyId;
-  const { fromDate, toDate } = req.query;
-
   try {
-    let q = supabase
-      .from('supplier_invoices')
-      .select('id, supplier_id, date, subtotal, suppliers!supplier_id(name)')
-      .eq('company_id', companyId)
-      .not('status', 'in', '("draft","void","cancelled")');
-
-    if (fromDate) q = q.gte('date', fromDate);
-    if (toDate)   q = q.lte('date', toDate);
-
-    const { data: invoices, error } = await q;
-    if (error) throw new Error(error.message);
-
-    const bySupplierMap = {};
-    const byMonthMap = {};
-    for (const inv of invoices || []) {
-      const spend = parseFloat(inv.subtotal) || 0;
-      const supKey = inv.supplier_id ? `id:${inv.supplier_id}` : 'unknown';
-      if (!bySupplierMap[supKey]) {
-        bySupplierMap[supKey] = { supplierId: inv.supplier_id || null, supplierName: inv.suppliers?.name || 'Unknown', invoiceCount: 0, spend: 0 };
-      }
-      bySupplierMap[supKey].invoiceCount++;
-      bySupplierMap[supKey].spend = Math.round((bySupplierMap[supKey].spend + spend) * 100) / 100;
-
-      const monthKey = (inv.date || '').slice(0, 7);
-      if (monthKey) byMonthMap[monthKey] = Math.round(((byMonthMap[monthKey] || 0) + spend) * 100) / 100;
-    }
-
-    // Spend by expense account, via the invoices' own lines.
-    let byAccount = [];
-    if ((invoices || []).length) {
-      const invoiceIds = invoices.map(i => i.id);
-      const { data: lines } = await supabase
-        .from('supplier_invoice_lines')
-        .select('line_total, account_id, accounts!account_id(code, name)')
-        .in('invoice_id', invoiceIds);
-      const byAccountMap = {};
-      (lines || []).forEach(l => {
-        const key = l.account_id || 'unassigned';
-        if (!byAccountMap[key]) {
-          byAccountMap[key] = { accountId: l.account_id || null, accountCode: l.accounts?.code || null, accountName: l.accounts?.name || 'Unassigned', spend: 0 };
-        }
-        byAccountMap[key].spend = Math.round((byAccountMap[key].spend + (parseFloat(l.line_total) || 0)) * 100) / 100;
-      });
-      byAccount = Object.values(byAccountMap).sort((a, b) => b.spend - a.spend);
-    }
-
-    const bySupplier = Object.values(bySupplierMap).sort((a, b) => b.spend - a.spend);
-    const monthlyTrend = Object.entries(byMonthMap).sort(([a], [b]) => a.localeCompare(b)).map(([monthKey, spend]) => ({ monthKey, spend }));
-    const totals = {
-      invoiceCount: (invoices || []).length,
-      spend: Math.round(bySupplier.reduce((s, c) => s + c.spend, 0) * 100) / 100,
-    };
-
-    res.json({ bySupplier, byAccount, monthlyTrend, totals });
+    const { fromDate, toDate } = req.query;
+    res.json(await computePurchaseAnalysis(req.companyId, fromDate, toDate));
   } catch (err) {
     console.error('GET /suppliers/purchase-analysis error:', err);
     res.status(500).json({ error: err.message });
@@ -2354,64 +2409,22 @@ router.get('/purchase-analysis', authenticate, hasPermission('ap.invoice.view'),
 });
 
 /**
- * GET /purchase-analysis/pdf
- * Re-fetches via the same query shape as /purchase-analysis above (kept as
- * a second, independent query rather than refactoring that route into a
- * shared helper — this report's aggregation is short enough that the
- * duplication risk is low and it avoids a larger diff on a route with real
- * production traffic).
+ * GET /purchase-analysis/pdf — the same computePurchaseAnalysis() as above, as a PDF.
  */
 router.get('/purchase-analysis/pdf', authenticate, hasPermission('ap.invoice.view'), async (req, res) => {
   if (!supabase) return res.status(503).json({ error: 'Database not available' });
   const companyId = req.companyId;
   const { fromDate, toDate } = req.query;
-
   try {
-    let q = supabase
-      .from('supplier_invoices')
-      .select('id, supplier_id, date, subtotal, suppliers!supplier_id(name)')
-      .eq('company_id', companyId)
-      .not('status', 'in', '("draft","void","cancelled")');
-    if (fromDate) q = q.gte('date', fromDate);
-    if (toDate)   q = q.lte('date', toDate);
-    const { data: invoices, error } = await q;
-    if (error) throw new Error(error.message);
-
-    const bySupplierMap = {};
-    const byMonthMap = {};
-    for (const inv of invoices || []) {
-      const spend = parseFloat(inv.subtotal) || 0;
-      const supKey = inv.supplier_id ? `id:${inv.supplier_id}` : 'unknown';
-      if (!bySupplierMap[supKey]) bySupplierMap[supKey] = { name: inv.suppliers?.name || 'Unknown', invoiceCount: 0, amount: 0 };
-      bySupplierMap[supKey].invoiceCount++;
-      bySupplierMap[supKey].amount = Math.round((bySupplierMap[supKey].amount + spend) * 100) / 100;
-      const monthKey = (inv.date || '').slice(0, 7);
-      if (monthKey) byMonthMap[monthKey] = Math.round(((byMonthMap[monthKey] || 0) + spend) * 100) / 100;
-    }
-
-    let byAccount = [];
-    if ((invoices || []).length) {
-      const invoiceIds = invoices.map(i => i.id);
-      const { data: lines } = await supabase
-        .from('supplier_invoice_lines')
-        .select('line_total, account_id, accounts!account_id(code, name)')
-        .in('invoice_id', invoiceIds);
-      const byAccountMap = {};
-      (lines || []).forEach(l => {
-        const key = l.account_id || 'unassigned';
-        if (!byAccountMap[key]) byAccountMap[key] = { accountCode: l.accounts?.code || null, accountName: l.accounts?.name || 'Unassigned', amount: 0 };
-        byAccountMap[key].amount = Math.round((byAccountMap[key].amount + (parseFloat(l.line_total) || 0)) * 100) / 100;
-      });
-      byAccount = Object.values(byAccountMap).sort((a, b) => b.amount - a.amount);
-    }
-
-    const byEntity = Object.values(bySupplierMap).sort((a, b) => b.amount - a.amount);
-    const monthlyTrend = Object.entries(byMonthMap).sort(([a], [b]) => a.localeCompare(b)).map(([monthKey, amount]) => ({ monthKey, amount }));
-    const totals = { invoiceCount: (invoices || []).length, amount: Math.round(byEntity.reduce((s, c) => s + c.amount, 0) * 100) / 100 };
+    const a = await computePurchaseAnalysis(companyId, fromDate, toDate);
+    const byEntity = a.bySupplier.map(s => ({ name: s.supplierName, invoiceCount: s.invoiceCount, amount: s.spend }));
+    const byAccount = a.byAccount.map(x => ({ accountCode: x.accountCode, accountName: x.accountName, amount: x.spend }));
+    const monthlyTrend = a.monthlyTrend.map(m => ({ monthKey: m.monthKey, amount: m.spend }));
+    const totals = { invoiceCount: a.totals.invoiceCount, amount: a.totals.spend };
 
     const { data: company } = await supabase.from('companies').select('company_name, trading_name, registration_number, vat_number').eq('id', companyId).maybeSingle();
     const pdfBuffer = await generateAnalysisPdf({
-      company: company || {}, title: 'PURCHASE ANALYSIS', entityLabel: 'SUPPLIER', amountLabel: 'SPEND',
+      company: company || {}, title: 'PURCHASE ANALYSIS', entityLabel: 'SUPPLIER', amountLabel: 'SPEND (net of credit notes)',
       fromDate: fromDate || '—', toDate: toDate || '—', byEntity, byAccount, monthlyTrend, totals,
     });
     res.setHeader('Content-Type', 'application/pdf');

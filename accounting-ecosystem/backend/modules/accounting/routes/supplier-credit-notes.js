@@ -11,6 +11,7 @@
  *   PUT  /:id                       update draft
  *   POST /:id/post                  post (GL + apply to the linked invoice)
  *   POST /:id/void                  void (draft: just void; posted: un-apply + reverse journal)
+ *   POST /:id/apply                 { invoiceId, amount? } apply unapplied credit to an open invoice (migration 204)
  *
  * Rules and GL: services/supplierCreditNoteService.js.
  */
@@ -102,6 +103,18 @@ router.post('/:id/void', authenticate, hasPermission('ap.credit_note.void'), asy
       (req.body && req.body.reason) || 'Supplier credit note voided');
     res.json({ message: 'Credit note voided', creditNote: r.note, journalReversed: r.reversed });
   } catch (err) { sendError(res, err, 'Could not void the credit note'); }
+});
+
+router.post('/:id/apply', authenticate, hasPermission('ap.credit_note.post'), async (req, res) => {
+  const companyId = companyOf(req, res); if (!companyId) return;
+  try {
+    const { invoiceId, amount } = req.body || {};
+    const r = await svc.applyCredit(companyId, userIdOf(req), req.params.id, invoiceId, amount);
+    await audit(req, 'SUPPLIER_CREDIT_NOTE_APPLIED', r.note.id, null,
+      { invoiceId: parseInt(invoiceId, 10), applied: r.applied, unappliedLeft: r.unappliedLeft, invoiceOwing: r.invoiceOwing },
+      'Supplier credit applied to an invoice');
+    res.json({ message: 'Credit applied', creditNote: r.note, applied: r.applied, unappliedLeft: r.unappliedLeft, invoiceOwing: r.invoiceOwing });
+  } catch (err) { sendError(res, err, 'Could not apply the credit'); }
 });
 
 module.exports = router;

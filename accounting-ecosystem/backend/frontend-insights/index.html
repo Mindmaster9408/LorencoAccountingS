@@ -64,6 +64,26 @@
                         <tbody id="packRows"></tbody>
                     </table>
                 </div>
+                <div class="pack-auto" id="packAutoPanel" hidden>
+                    <h4>Every month, automatically</h4>
+                    <label class="inline"><input type="checkbox" id="paDraftOn"> Make a <b>draft</b> pack for last month from day <input type="number" id="paDraftDay" min="1" max="28" step="1" class="day-input"> — with "What changed" as a first summary. You still check and publish it.</label>
+                    <div class="section-checks" id="paSections">
+                        <label><input type="checkbox" data-sec="finance"> Financial performance</label>
+                        <label><input type="checkbox" data-sec="sales"> Till sales</label>
+                        <label><input type="checkbox" data-sec="people"> People &amp; payroll</label>
+                        <label><input type="checkbox" data-sec="fleet"> Fleet &amp; equipment</label>
+                        <label><input type="checkbox" data-sec="forecast"> Cash &amp; 12-month forecast</label>
+                    </div>
+                    <label class="inline"><input type="checkbox" id="paOwnerOn"> E-mail the owners "your figures are ready" from day <input type="number" id="paOwnerDay" min="1" max="28" step="1" class="day-input"> — headlines without amounts and a link.</label>
+                    <label class="pa-recipients">Owner e-mail addresses (comma-separated; empty = the company's owners)<input type="text" id="paRecipients" maxlength="2000" placeholder="owner@example.com"></label>
+                    <p class="muted small">No e-mail from Insights ever holds figures. The people who build packs get a short note when a draft is ready.</p>
+                    <div class="status error" id="paError" hidden></div>
+                    <div class="pack-actions">
+                        <button class="btn btn-sm" id="paPreview">What would happen this month?</button>
+                        <span class="muted small" id="paPreviewText"></span>
+                        <button class="btn btn-sm btn-primary" id="paSave">Save</button>
+                    </div>
+                </div>
             </div>
 
             <div class="panel" id="packEditor" hidden>
@@ -355,6 +375,16 @@
             </div>
         </section>
 
+        <!-- ── Getting started (Phase 6) ───────────────────────────────── -->
+        <section id="gsPanel" class="panel gs-panel" hidden>
+            <button class="gs-head" id="gsToggle" aria-expanded="true">
+                <span class="gs-title">Getting started</span>
+                <span class="gs-progress"><span class="gs-bar"><span id="gsBarFill"></span></span><span id="gsCount"></span></span>
+                <span class="muted small" id="gsToggleText">Hide</span>
+            </button>
+            <ol class="gs-list" id="gsList"></ol>
+        </section>
+
         <!-- ── Key ratios (Phase 3b) ──────────────────────────────────── -->
         <section id="kpiSection" hidden>
             <div class="section-head">
@@ -530,6 +560,7 @@
             <button class="btn btn-sm" id="cgEditGroup" hidden>Edit group</button>
             <button class="btn btn-sm" id="cgShowElims" hidden>Eliminations</button>
             <button class="btn btn-sm" id="cgShowPacks" hidden>Group packs</button>
+            <button class="btn btn-sm" id="cgShowTargets" hidden>Targets</button>
         </section>
 
         <!-- ── Consolidated group (Phase 4) ─────────────────────────────── -->
@@ -541,6 +572,38 @@
             </div>
             <div class="muted small" id="cgMembers"></div>
             <ul class="cg-warnings" id="cgWarnings"></ul>
+            <div class="panel commentary" id="cgCommentaryPanel" hidden>
+                <div class="panel-head"><h3>What changed</h3><span class="muted small" id="cgCommentarySource"></span></div>
+                <p class="commentary-text" id="cgCommentaryText" hidden></p>
+                <ul class="commentary-facts" id="cgCommentaryFacts"></ul>
+                <button class="btn btn-sm" id="cgCommentaryToggle" hidden>Show the facts</button>
+            </div>
+            <div class="panel" id="cgTargetsPanel" hidden>
+                <div class="panel-head">
+                    <h3>Group key ratio targets</h3>
+                    <label class="inline">Financial year <select id="cgTgYear"></select></label>
+                    <button class="btn btn-sm" id="cgTgClose">Close</button>
+                </div>
+                <p class="muted small">The group's own targets (the parent company's financial year). Green = on target, amber = in the warning band, red = off target.</p>
+                <div class="table-wrap">
+                    <table class="data tg-table">
+                        <thead><tr><th>Show</th><th>Ratio</th><th>Better when</th><th class="num">Target</th><th class="num">Warning level</th></tr></thead>
+                        <tbody id="cgTgRows"></tbody>
+                    </table>
+                </div>
+                <label class="inline"><input type="checkbox" id="cgTgAlertsOn"> E-mail when group ratios are off target (red) for the previous month</label>
+                <div class="tg-alert-row">
+                    <label>Send from day<input type="number" id="cgTgDay" min="1" max="28" step="1"></label>
+                    <label class="grow">Recipients (comma-separated; empty = the parent company's accountants, administrators and owners)<input type="text" id="cgTgRecipients" maxlength="2000" placeholder="name@example.com"></label>
+                </div>
+                <p class="muted small">The e-mail names the ratios only — no figures.</p>
+                <div class="status error" id="cgTgError" hidden></div>
+                <div class="pack-actions">
+                    <button class="btn btn-sm" id="cgTgPreview">Preview last month's group e-mail</button>
+                    <span class="muted small" id="cgTgPreviewText"></span>
+                    <button class="btn btn-sm btn-primary" id="cgTgSave">Save targets</button>
+                </div>
+            </div>
             <div class="kpi-grid" id="cgKpis"></div>
             <div class="panel">
                 <div class="panel-head"><h3>Group revenue &amp; net profit (after eliminations)</h3><span class="muted small">Last 12 months</span></div>
@@ -560,7 +623,13 @@
             </div>
             <div id="cgRatiosWrap">
                 <div class="kpi-pack-title">Group key ratios (after eliminations)</div>
+                <div class="kpi-summary muted small" id="cgRatiosSummary"></div>
                 <div class="ratio-grid" id="cgRatios"></div>
+            </div>
+            <div class="panel" id="cgBudgetPanel" hidden>
+                <div class="panel-head"><h3>Budget vs actual</h3><span class="info" tabindex="0" data-tip="The group budget is the sum of the companies' own budgets (set per company on Budgets). It is compared with the companies' own figures before eliminations, because the budgets include intercompany sales too.">i</span></div>
+                <div class="table-wrap"><table class="data" id="cgBudget"></table></div>
+                <p class="muted small" id="cgBudgetNote"></p>
             </div>
             <ul class="muted small" id="cgNotes"></ul>
             <div id="cgForecast"></div>
@@ -662,6 +731,7 @@
                         <option value="sales">Till sales</option>
                         <option value="people">People &amp; payroll</option>
                         <option value="fleet">Fleet &amp; equipment</option>
+                        <option value="forecast">Forecast</option>
                     </select>
                     <button class="btn btn-sm btn-primary" id="commentPost">Post</button>
                     <button class="btn btn-sm" id="commentCancelReply" hidden>Cancel reply</button>
@@ -675,6 +745,16 @@
             <p class="muted" id="nothingText"></p>
         </section>
     </main>
+
+    <dialog class="pack-dialog drill-dialog" id="drillDialog" aria-label="What makes up this figure">
+        <div class="drill-head">
+            <nav class="drill-crumbs" id="drillCrumbs"></nav>
+            <button class="btn btn-sm" id="drillClose">Close</button>
+        </div>
+        <div class="muted small" id="drillMeta"></div>
+        <div class="table-wrap"><table class="data" id="drillTable"></table></div>
+        <div class="pack-actions"><button class="btn btn-sm" id="drillMore" hidden>Show more</button></div>
+    </dialog>
 
     <dialog class="pack-dialog" id="publishDialog">
         <h3 id="pdTitle">Publish report pack</h3>
