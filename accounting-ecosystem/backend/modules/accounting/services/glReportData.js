@@ -35,7 +35,16 @@ async function fetchFyStartMonth(companyId) {
 // ─── Helper: fetch posted journal lines for a company within a date range ────
 // Uses a SQL JOIN instead of two-step Supabase fetch + .in(journalIds) to avoid
 // PostgREST URL-length limits that silently truncate results for large companies.
-async function fetchAccountBalances(companyId, { fromDate, toDate, asOfDate, types, segmentValueId, journalSourceMode } = {}) {
+// Year-end closing journals (source_type 'year_end_close', routes/yearEnd.js) move
+// each income/expense balance of a closed year into Retained Earnings. 2026-12-01:
+//   - DEFAULT = pre-closing view: closing journals are left out, so a P&L, trial
+//     balance, analysis or Insights card for a closed year shows the year's real
+//     figures instead of R0. Leaving out a whole balanced journal keeps every
+//     report in balance (Retained Earnings then excludes the transfer, and any
+//     "profit to date" taken from the P&L accounts still contains it).
+//   - includeYearEndClose: true = post-closing view, for the balance sheet, which
+//     shows Retained Earnings (closed years) + current year earnings separately.
+async function fetchAccountBalances(companyId, { fromDate, toDate, asOfDate, types, segmentValueId, journalSourceMode, includeYearEndClose = false } = {}) {
   // Accounts — small table, no .in() risk
   let acctQ = supabase.from('accounts').select('id, code, name, type, sub_type, reporting_group, parent_id, sort_order')
     .eq('company_id', companyId).eq('is_active', true);
@@ -67,6 +76,7 @@ async function fetchAccountBalances(companyId, { fromDate, toDate, asOfDate, typ
   } else if (journalSourceMode === 'system') {
     sourceClause = ` AND j.source_type IS NOT NULL AND j.source_type != 'manual'`;
   }
+  if (!includeYearEndClose) sourceClause += ` AND j.source_type IS DISTINCT FROM 'year_end_close'`;
 
   // Lines via JOIN + journal count — run in parallel, no .in() batching
   // j.date is selected too (2026-09-17, P&L trend chart) so a caller that

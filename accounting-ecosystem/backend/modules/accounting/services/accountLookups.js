@@ -19,6 +19,9 @@ class AccountLookups {
    * surface this as an actionable error, not assume/create one silently.
    */
   static async getRetainedEarningsAccount(companyId) {
+    // 2026-12-01: the account role decides (explicit choice, else standard code
+    // 3100 as an active equity account — services/accountRoles.js). An account
+    // tagged sub_type 'retained_earnings' still wins, for any company that set one.
     const { data, error } = await supabase
       .from('accounts')
       .select('id, code, name')
@@ -29,7 +32,11 @@ class AccountLookups {
       .maybeSingle();
 
     if (error) throw new Error(error.message);
-    return data || null;
+    if (data) return data;
+
+    const { getAccountRoles } = require('./accountRoles');
+    const role = (await getAccountRoles(companyId)).roles.retained_earnings;
+    return role ? { id: role.id, code: role.code, name: role.name } : null;
   }
 
   /**

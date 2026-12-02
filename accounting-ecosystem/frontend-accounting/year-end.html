@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ledger Leo — Year-end close</title>
+  <script src="js/navigation.js"></script>
+  <script src="js/theme-guard.js"></script>
+  <link rel="stylesheet" href="css/dark-theme.css">
+  <link rel="stylesheet" href="css/cosmic-bg.css">
+  <style>
+    /* Dark-native from the first line (no light colours anywhere). */
+    .ye-wrap { max-width: 1000px; margin: 28px auto 60px; padding: 0 24px; color: #e5e7eb; }
+    .ye-head h1 { font-size: 26px; font-weight: 700; color: #f8fafc; }
+    .ye-head p { color: #9ca3af; font-size: 14px; margin-top: 6px; line-height: 1.6; max-width: 760px; }
+    .ye-card { background: rgba(17, 24, 39, .72); border: 1px solid rgba(255,255,255,.08); border-radius: 14px; padding: 18px 20px; margin-top: 18px; }
+    .ye-card h2 { font-size: 16px; font-weight: 600; color: #f1f5f9; margin-bottom: 12px; }
+    .ye-years { display: grid; gap: 10px; }
+    .ye-year { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+               padding: 12px 14px; border-radius: 10px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); }
+    .ye-year.is-selected { border-color: rgba(245,179,53,.6); }
+    .ye-year-label { font-weight: 600; color: #f8fafc; }
+    .ye-year-dates { color: #9ca3af; font-size: 13px; margin-left: 10px; }
+    .ye-year-meta { color: #9ca3af; font-size: 12px; margin-top: 3px; }
+    .ye-pill { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 99px; margin-left: 8px; }
+    .pill-closed { background: rgba(34,197,94,.15); color: #4ade80; }
+    .pill-open { background: rgba(245,179,53,.15); color: #fbbf24; }
+    .pill-running { background: rgba(148,163,184,.15); color: #cbd5e1; }
+    .ye-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px; font-size: 13px; font-weight: 600;
+              cursor: pointer; border: 1px solid transparent; font-family: inherit; text-decoration: none; }
+    .ye-btn-primary { background: #f5b335; color: #111827; }
+    .ye-btn-primary:hover:not([disabled]) { background: #fbbf24; }
+    .ye-btn-ghost { background: rgba(255,255,255,.06); color: #e5e7eb; border-color: rgba(255,255,255,.12); }
+    .ye-btn[disabled] { opacity: .45; cursor: not-allowed; }
+    .ye-check { display: flex; gap: 10px; padding: 10px 12px; border-radius: 9px; font-size: 13px; line-height: 1.5; margin-bottom: 8px; }
+    .ye-check.block { background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; }
+    .ye-check.warn { background: rgba(245,179,53,.1); border: 1px solid rgba(245,179,53,.35); color: #fcd34d; }
+    .ye-check.ok { background: rgba(34,197,94,.08); border: 1px solid rgba(34,197,94,.3); color: #86efac; }
+    .ye-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 6px; }
+    .ye-stat { background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); border-radius: 10px; padding: 12px 14px; }
+    .ye-stat-label { color: #9ca3af; font-size: 12px; }
+    .ye-stat-value { color: #f8fafc; font-size: 18px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .ye-stat-value.pos { color: #4ade80; } .ye-stat-value.neg { color: #f87171; }
+    .ye-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .ye-table th { text-align: left; color: #9ca3af; font-weight: 600; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.1); }
+    .ye-table td { padding: 7px 10px; border-bottom: 1px solid rgba(255,255,255,.05); color: #e5e7eb; }
+    .ye-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .ye-table tfoot td { font-weight: 700; border-top: 1px solid rgba(255,255,255,.15); }
+    .ye-muted { color: #9ca3af; font-size: 13px; line-height: 1.6; }
+    .ye-list { margin: 6px 0 0 18px; font-size: 13px; color: #cbd5e1; line-height: 1.7; }
+    .ye-confirm { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: #e5e7eb; margin: 14px 0; line-height: 1.5; }
+    .ye-confirm input { margin-top: 3px; }
+    .ye-alert { padding: 12px 16px; border-radius: 10px; font-size: 13px; margin-top: 16px; line-height: 1.5; }
+    .ye-alert-error { background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; }
+    .ye-alert-info { background: rgba(59,130,246,.1); border: 1px solid rgba(59,130,246,.3); color: #bfdbfe; }
+    .ye-alert-ok { background: rgba(34,197,94,.08); border: 1px solid rgba(34,197,94,.3); color: #86efac; }
+    .ye-alert a { color: #93c5fd; }
+  </style>
+</head>
+<body>
+  <div id="pt-cosmic-bg" aria-hidden="true">
+    <div class="pt-bg-glow g1"></div>
+    <div class="pt-bg-glow g2"></div>
+    <div class="pt-bg-glow g3"></div>
+    <canvas id="pt-bgCanvas"></canvas>
+  </div>
+
+  <div class="ye-wrap">
+    <div class="ye-head">
+      <h1>Year-end close</h1>
+      <p>Closing a financial year moves its profit or loss into Retained Earnings and locks the year, so nothing can be posted into it
+         by accident. Your reports for that year keep showing the real income and expenses. Review everything first — Leo shows you
+         exactly what will be posted before anything is written.</p>
+    </div>
+
+    <div id="yeAlert"></div>
+
+    <div class="ye-card">
+      <h2>Financial years</h2>
+      <div id="yeYears" class="ye-years"><div class="ye-muted">Loading…</div></div>
+    </div>
+
+    <div id="yePreview"></div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    const API = '/api/accounting/year-end';
+    const token = localStorage.getItem('token'); // auth token only (CLAUDE.md Part D)
+    if (!token) { window.location.href = '/'; return; }
+
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const money = n => (Number(n) || 0).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtDate = d => d ? String(d).slice(0, 10) : '';
+    let years = [];
+    let selected = null;   // { fromDate, toDate, label }
+    let lockPeriod = true;
+    let busy = false;
+
+    async function api(path, opts = {}) {
+      const res = await fetch(API + path, { ...opts, headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' } });
+      if (res.status === 401) { window.location.href = '/'; throw new Error('Signed out'); }
+      let body = {};
+      try { body = await res.json(); } catch (e) { /* empty */ }
+      if (!res.ok) { const err = new Error(body.error || ('Request failed (' + res.status + ')')); err.body = body; throw err; }
+      return body;
+    }
+
+    function alertBox(html, kind) {
+      document.getElementById('yeAlert').innerHTML = html ? `<div class="ye-alert ye-alert-${kind || 'error'}">${html}</div>` : '';
+    }
+
+    function renderYears(data) {
+      const el = document.getElementById('yeYears');
+      if (!data.yearEndSet) {
+        el.innerHTML = '';
+        alertBox('Your financial year end is not set yet. Set it under <a href="/accounting/company.html">Company details</a> first — Leo uses it to work out your financial years.', 'info');
+        return;
+      }
+      years = data.years || [];
+      el.innerHTML = years.map((y, i) => {
+        let pill, meta = '', action = '';
+        if (y.record) {
+          pill = '<span class="ye-pill pill-closed">Closed</span>';
+          const net = Number(y.record.net_amount) || 0;
+          meta = `Closed ${esc(fmtDate(y.record.closed_at))}${y.record.closed_by ? ' by ' + esc(y.record.closed_by) : ''} · ` +
+                 `${net >= 0 ? 'profit' : 'loss'} ${money(Math.abs(net))} to Retained Earnings · journal YEC-${esc(y.record.financial_year_label)}`;
+        } else if (!y.ended) {
+          pill = '<span class="ye-pill pill-running">Current year</span>';
+          meta = `Can be closed after ${esc(y.toDate)}.`;
+        } else {
+          pill = '<span class="ye-pill pill-open">Not closed</span>';
+          action = `<button class="ye-btn ye-btn-primary" data-review="${i}">Review &amp; close</button>`;
+        }
+        const isSel = selected && selected.fromDate === y.fromDate && selected.toDate === y.toDate;
+        return `<div class="ye-year ${isSel ? 'is-selected' : ''}">
+                  <div><span class="ye-year-label">${esc(y.label)}</span><span class="ye-year-dates">${esc(y.fromDate)} – ${esc(y.toDate)}</span>${pill}
+                    ${meta ? `<div class="ye-year-meta">${meta}</div>` : ''}</div>
+                  <div>${action}</div>
+                </div>`;
+      }).join('') || '<div class="ye-muted">No financial years found.</div>';
+    }
+
+    async function loadYears() {
+      try { renderYears(await api('/years')); }
+      catch (err) { document.getElementById('yeYears').innerHTML = ''; alertBox('Could not load your financial years: ' + esc(err.message)); }
+    }
+
+    function renderPreview(p) {
+      const blocks = p.checks.filter(c => c.severity === 'block');
+      const warns = p.checks.filter(c => c.severity === 'warn');
+      const checks = [
+        ...blocks.map(c => `<div class="ye-check block">✖ <div>${esc(c.message)}</div></div>`),
+        ...warns.map(c => `<div class="ye-check warn">⚠ <div>${esc(c.message)}</div></div>`),
+      ];
+      if (!checks.length) checks.push('<div class="ye-check ok">✓ <div>All checks passed.</div></div>');
+
+      const net = p.netIncome;
+      const re = p.reAccount ? `${esc(p.reAccount.code)} ${esc(p.reAccount.name)}` : '—';
+      const lp = p.lockPlan;
+      const lockHtml = !p.lockPeriod
+        ? '<div class="ye-muted">The year will NOT be locked.</div>'
+        : lp && !lp.straddling.length
+          ? `<ul class="ye-list">
+               ${lp.lock.length ? `<li>Lock ${lp.lock.length} open period(s): ${lp.lock.map(x => esc(x.from_date) + ' – ' + esc(x.to_date)).join(', ')}</li>` : ''}
+               ${lp.create.length ? `<li>Create ${lp.create.length} locked period(s) for days no period covered: ${lp.create.map(x => esc(x.from) + ' – ' + esc(x.to)).join(', ')}</li>` : ''}
+               ${lp.alreadyLocked.length ? `<li>${lp.alreadyLocked.length} period(s) already locked</li>` : ''}
+             </ul>
+             <div class="ye-muted" style="margin-top:6px">Every day from ${esc(p.fromDate)} to ${esc(p.toDate)} will be locked. Only an admin can unlock it on Period Management (audited).</div>`
+          : '<div class="ye-muted">See the checks above.</div>';
+
+      const lines = p.closingLines || [];
+      const table = lines.length ? `
+        <table class="ye-table">
+          <thead><tr><th>Account</th><th>Description</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+          <tbody>${lines.map(l => `<tr><td>${esc(l.code)} ${esc(l.name)}</td><td>${esc(l.description)}</td>
+              <td class="num">${l.debit ? money(l.debit) : ''}</td><td class="num">${l.credit ? money(l.credit) : ''}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td colspan="2">Total</td><td class="num">${money(p.totals.debit)}</td><td class="num">${money(p.totals.credit)}</td></tr></tfoot>
+        </table>` : '<div class="ye-muted">No closing journal (nothing to close).</div>';
+
+      document.getElementById('yePreview').innerHTML = `
+        <div class="ye-card">
+          <h2>${esc(selected.label)} · ${esc(p.fromDate)} – ${esc(p.toDate)}</h2>
+          <h2 style="font-size:14px;margin-top:4px">1. Checks</h2>
+          ${checks.join('')}
+        </div>
+        <div class="ye-card">
+          <h2>2. Result for the year</h2>
+          <div class="ye-summary">
+            <div class="ye-stat"><div class="ye-stat-label">Income</div><div class="ye-stat-value">${money(p.totals.income)}</div></div>
+            <div class="ye-stat"><div class="ye-stat-label">Expenses</div><div class="ye-stat-value">${money(p.totals.expense)}</div></div>
+            <div class="ye-stat"><div class="ye-stat-label">Net ${net >= 0 ? 'profit' : 'loss'}</div><div class="ye-stat-value ${net >= 0 ? 'pos' : 'neg'}">${money(Math.abs(net))}</div></div>
+            <div class="ye-stat"><div class="ye-stat-label">Goes to</div><div class="ye-stat-value" style="font-size:14px">${re}</div></div>
+          </div>
+        </div>
+        <div class="ye-card">
+          <h2>3. Lock the year</h2>
+          <label class="ye-confirm"><input type="checkbox" id="yeLock" ${p.lockPeriod ? 'checked' : ''}>
+            <span>Lock the whole financial year (recommended)</span></label>
+          ${lockHtml}
+        </div>
+        <div class="ye-card">
+          <h2>4. Closing journal (YEC-${esc(selected.label)}, dated ${esc(p.toDate)})</h2>
+          ${table}
+        </div>
+        <div class="ye-card">
+          <h2>5. Close the year</h2>
+          ${p.canClose ? `
+            <label class="ye-confirm"><input type="checkbox" id="yeConfirm">
+              <span>I have checked the figures above. Post the closing journal${p.lockPeriod ? ' and lock ' + esc(selected.label) : ''}.</span></label>
+            <button class="ye-btn ye-btn-primary" id="yeCloseBtn" disabled>Close ${esc(selected.label)}</button>
+            <button class="ye-btn ye-btn-ghost" id="yeRefresh">Re-check</button>`
+          : `<div class="ye-muted">Fix the items marked ✖ above, then <button class="ye-btn ye-btn-ghost" id="yeRefresh">Re-check</button></div>`}
+        </div>`;
+
+      const lockBox = document.getElementById('yeLock');
+      lockBox.addEventListener('change', () => {
+        if (!lockBox.checked && !confirm('Close the year WITHOUT locking it? Entries could then still be posted into a closed year. This is recorded in the audit log.')) {
+          lockBox.checked = true; return;
+        }
+        lockPeriod = lockBox.checked;
+        loadPreview();
+      });
+      document.getElementById('yeRefresh').addEventListener('click', loadPreview);
+      const confirmBox = document.getElementById('yeConfirm');
+      if (confirmBox) {
+        const btn = document.getElementById('yeCloseBtn');
+        confirmBox.addEventListener('change', () => { btn.disabled = !confirmBox.checked; });
+        btn.addEventListener('click', () => closeYear(btn));
+      }
+    }
+
+    async function loadPreview() {
+      if (!selected) return;
+      document.getElementById('yePreview').innerHTML = '<div class="ye-card"><div class="ye-muted">Preparing the preview…</div></div>';
+      try {
+        const q = `?fromDate=${encodeURIComponent(selected.fromDate)}&toDate=${encodeURIComponent(selected.toDate)}&lockPeriod=${lockPeriod}`;
+        renderPreview(await api('/preview' + q));
+      } catch (err) {
+        document.getElementById('yePreview').innerHTML = `<div class="ye-alert ye-alert-error">${esc(err.message)}</div>`;
+      }
+    }
+
+    async function closeYear(btn) {
+      if (busy) return;
+      if (!confirm(`Close ${selected.label} now?`)) return;
+      busy = true; btn.disabled = true; btn.textContent = 'Closing…';
+      try {
+        const r = await api('/close', { method: 'POST', body: JSON.stringify({
+          fromDate: selected.fromDate, toDate: selected.toDate, financialYearLabel: selected.label, lockPeriod,
+        }) });
+        const net = Number(r.netIncome) || 0;
+        alertBox(`✓ ${esc(r.financialYearLabel)} is closed. ${net >= 0 ? 'Profit' : 'Loss'} of ${money(Math.abs(net))} moved to ` +
+                 `${esc(r.retainedEarningsAccount.code)} ${esc(r.retainedEarningsAccount.name)}` +
+                 `${r.periodLock ? ' and the year is locked' : ''}.`, 'ok');
+        document.getElementById('yePreview').innerHTML = '';
+        selected = null;
+        await loadYears();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (err) {
+        alertBox('The year was NOT closed: ' + esc(err.message));
+        btn.disabled = false; btn.textContent = `Close ${selected.label}`;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } finally { busy = false; }
+    }
+
+    document.getElementById('yeYears').addEventListener('click', e => {
+      const b = e.target.closest('[data-review]');
+      if (!b) return;
+      const y = years[Number(b.dataset.review)];
+      selected = { fromDate: y.fromDate, toDate: y.toDate, label: y.label };
+      lockPeriod = true;
+      alertBox('');
+      document.querySelectorAll('.ye-year').forEach(el => el.classList.remove('is-selected'));
+      b.closest('.ye-year').classList.add('is-selected');
+      loadPreview();
+    });
+
+    loadYears();
+  })();
+  </script>
+  <script src="js/cosmic-bg.js"></script>
+</body>
+</html>

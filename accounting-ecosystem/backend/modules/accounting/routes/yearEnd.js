@@ -6,12 +6,15 @@
  *
  * Routes:
  *   GET  /records            — list all year-end close records for the company
+ *   GET  /years              — financial years (from the company's year end) + closed/open status
+ *   GET  /preview            — read-only: checks + closing journal + lock plan (Year-End screen)
  *   POST /close              — execute year-end close (creates closing journal)
  *   POST /opening-balances   — create and post an opening balance journal
  *
  * Year-End Close logic:
  *   1. Guard: no duplicate close for same (company, fromDate, toDate) — 409
- *   2. Find retained earnings account (equity, sub_type='retained_earnings') — 422 if missing
+ *   2. Retained earnings account = account role 'retained_earnings' (accountRoles.js; standard 3100) — 422 if missing
+ *   (the checks and the closing journal live in buildClosePlan(), shared with GET /preview)
  *   3. Fetch all posted P&L (income/expense) journal lines in the year range
  *   4. Build closing journal:
  *        income accounts  → DEBIT  each by its net credit balance (zeros income)
@@ -45,6 +48,7 @@ const { authenticate, hasPermission } = require('../middleware/auth');
 const JournalService = require('../services/journalService');
 const AuditLogger = require('../services/auditLogger');
 const AccountLookups = require('../services/accountLookups');
+const { fyStartMonthFromYearEnd } = require('../services/profitLossService');
 
 const router = express.Router();
 
@@ -105,6 +109,188 @@ function straddleError(straddling, fromDate, toDate) {
          'or close the year with lockPeriod=false to leave it open on purpose.';
 }
 
+// ─── Close plan — shared by GET /preview and POST /close (2026-12-01) ─────────
+// One function computes the checks and the closing journal, so what the Year-End
+// screen previews is exactly what the close writes. Read-only.
+
+const r2 = n => Math.round(n * 100) / 100;
+const todayYmd = () => new Date().toISOString().slice(0, 10);
+
+function lastDayOfMonth(y, m) { // m = 1..12
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}
+
+/** Pure: the financial year that ENDS in endYear for a start month (SA naming: FY2026 = Mar 2025 – Feb 2026). */
+function financialYearRange(endYear, fyStartMonth) {
+  if (fyStartMonth === 1) return { fromDate: `${endYear}-01-01`, toDate: `${endYear}-12-31`, label: `FY${endYear}` };
+  const startYear = endYear - 1;
+  return {
+    fromDate: `${startYear}-${String(fyStartMonth).padStart(2, '0')}-01`,
+    toDate: lastDayOfMonth(endYear, fyStartMonth - 1),
+    label: `FY${endYear}`,
+  };
+}
+
+/**
+ * Pure: closing journal lines from P&L balances (income → debit, expense → credit,
+ * net to retained earnings). Same rules the close always used.
+ */
+function buildClosingLines(plRows, reAccount) {
+  const lines = [];
+  let totalIncome = 0;
+  let totalExpense = 0;
+  for (const r of plRows) {
+    const debit = parseFloat(r.debit);
+    const credit = parseFloat(r.credit);
+    const base = { accountId: r.id, code: r.code, name: r.name, type: r.type, description: `Year-end close: ${r.name}` };
+    if (r.type === 'income') {
+      const netCredit = credit - debit;
+      if (Math.abs(netCredit) <= 0.004) continue;
+      lines.push({ ...base, debit: netCredit > 0 ? r2(netCredit) : 0, credit: netCredit < 0 ? r2(-netCredit) : 0 });
+      totalIncome += netCredit;
+    } else if (r.type === 'expense') {
+      const netDebit = debit - credit;
+      if (Math.abs(netDebit) <= 0.004) continue;
+      lines.push({ ...base, debit: netDebit < 0 ? r2(-netDebit) : 0, credit: netDebit > 0 ? r2(netDebit) : 0 });
+      totalExpense += netDebit;
+    }
+  }
+  const netIncome = r2(totalIncome - totalExpense);
+  if (lines.length && reAccount && Math.abs(netIncome) > 0.004) {
+    lines.push({
+      accountId: reAccount.id, code: reAccount.code, name: reAccount.name, type: 'equity',
+      description: netIncome > 0
+        ? 'Year-end close: net profit transferred to retained earnings'
+        : 'Year-end close: net loss deducted from retained earnings',
+      debit: netIncome < 0 ? r2(-netIncome) : 0,
+      credit: netIncome > 0 ? r2(netIncome) : 0,
+    });
+  }
+  const totalDebit = r2(lines.reduce((s, l) => s + (l.debit || 0), 0));
+  const totalCredit = r2(lines.reduce((s, l) => s + (l.credit || 0), 0));
+  return { lines, totalIncome: r2(totalIncome), totalExpense: r2(totalExpense), netIncome, totalDebit, totalCredit };
+}
+
+async function buildClosePlan(companyId, fromDate, toDate, { lockPeriod = true, today = todayYmd() } = {}) {
+  const checks = [];
+  const block = (code, message, httpStatus = 422, extra) => checks.push({ code, severity: 'block', message, httpStatus, extra });
+  const warn = (code, message, count) => checks.push({ code, severity: 'warn', message, count });
+
+  if (toDate > today) {
+    block('year_not_ended', `This financial year ends on ${toDate} — it has not ended yet. Close it after its last day.`);
+  }
+
+  const { rows: closed } = await db.query(
+    `SELECT id, financial_year_label, to_char(from_date, 'YYYY-MM-DD') AS from_date, to_char(to_date, 'YYYY-MM-DD') AS to_date
+       FROM year_end_close_records
+      WHERE company_id = $1 AND from_date <= $3 AND to_date >= $2`,
+    [companyId, fromDate, toDate]
+  );
+  const exact = closed.find(r => r.from_date === fromDate && r.to_date === toDate);
+  if (exact) block('already_closed', `${exact.financial_year_label} (${fromDate} to ${toDate}) is already closed.`, 409, { existingRecord: exact });
+  const overlapping = closed.filter(r => r !== exact);
+  if (overlapping.length) {
+    block('overlaps_closed_year', 'These dates overlap a year that is already closed: ' +
+      overlapping.map(r => `${r.financial_year_label} (${r.from_date} to ${r.to_date})`).join(', ') + '.');
+  }
+
+  const reAccount = await AccountLookups.getRetainedEarningsAccount(companyId);
+  if (!reAccount) {
+    block('retained_earnings_missing', 'No Retained Earnings account is set. Choose it under Chart of Accounts → Account roles ' +
+      '(standard code 3100, an active equity account).');
+  }
+
+  if (await JournalService.isPeriodLocked(companyId, toDate)) {
+    block('closing_date_locked', `The closing date ${toDate} falls within a locked accounting period. ` +
+      'Unlock the period before running year-end close.');
+  }
+
+  let lockPlan = null;
+  if (lockPeriod) {
+    lockPlan = await planYearLock((t, p) => db.query(t, p), companyId, fromDate, toDate);
+    if (lockPlan.straddling.length) {
+      block('period_straddles_year', straddleError(lockPlan.straddling, fromDate, toDate), 422, { straddlingPeriods: lockPlan.straddling });
+    }
+  } else {
+    warn('left_open', 'The year will be closed but NOT locked — entries can still be posted into it afterwards.');
+  }
+
+  // P&L balances for the year, summed in SQL (audit R1: posted + reversed net to
+  // zero; no row cap; inactive accounts included so they close too).
+  const { rows: plRows } = await db.query(
+    `SELECT a.id, a.code, a.name, a.type,
+            COALESCE(SUM(jl.debit), 0)::numeric  AS debit,
+            COALESCE(SUM(jl.credit), 0)::numeric AS credit
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE j.company_id = $1
+        AND a.company_id = $1
+        AND j.status IN ('posted', 'reversed')
+        AND j.date >= $2 AND j.date <= $3
+        AND a.type IN ('income', 'expense')
+      GROUP BY a.id, a.code, a.name, a.type
+      ORDER BY a.code`,
+    [companyId, fromDate, toDate]
+  );
+  const journal = buildClosingLines(plRows, reAccount);
+  if (plRows.length === 0) {
+    block('no_activity', 'No posted income or expense entries found in the specified date range. Nothing to close.');
+  } else if (journal.lines.length === 0) {
+    block('nothing_to_close', 'All income and expense accounts have zero balance — nothing to close.');
+  } else if (Math.abs(journal.totalDebit - journal.totalCredit) > 0.01) {
+    block('out_of_balance', 'Internal error: computed closing journal is out of balance. Please contact support.', 500,
+      { debug: { totalDebit: journal.totalDebit, totalCredit: journal.totalCredit } });
+  }
+
+  // Warnings: things an accountant wants to know before closing (they do not block).
+  const [drafts, bank, earlier] = await Promise.all([
+    db.query(`SELECT COUNT(*)::int AS n FROM journals WHERE company_id = $1 AND status = 'draft' AND date >= $2 AND date <= $3`,
+      [companyId, fromDate, toDate]),
+    db.query(`SELECT COUNT(*)::int AS n FROM bank_transactions WHERE company_id = $1 AND status = 'unmatched' AND date >= $2 AND date <= $3`,
+      [companyId, fromDate, toDate]),
+    db.query(
+      `SELECT COUNT(*)::int AS n, to_char(MIN(j.date), 'YYYY-MM-DD') AS first_date
+         FROM journal_lines jl
+         JOIN journals j ON j.id = jl.journal_id
+         JOIN accounts a ON a.id = jl.account_id
+        WHERE j.company_id = $1 AND a.company_id = $1
+          AND j.status IN ('posted', 'reversed')
+          AND j.date < $2
+          AND a.type IN ('income', 'expense')
+          AND j.source_type IS DISTINCT FROM 'year_end_close'
+          AND NOT EXISTS (SELECT 1 FROM year_end_close_records r
+                           WHERE r.company_id = $1 AND j.date BETWEEN r.from_date AND r.to_date)`,
+      [companyId, fromDate]),
+  ]);
+  const nDrafts = drafts.rows[0].n;
+  if (nDrafts) warn('draft_journals', `${nDrafts} draft journal(s) are dated in this year. Drafts are not included in the close — post or delete them first.`, nDrafts);
+  const nBank = bank.rows[0].n;
+  if (nBank) warn('unallocated_bank', `${nBank} bank transaction(s) in this year are not allocated yet, so the profit may still change.`, nBank);
+  const nEarlier = earlier.rows[0].n;
+  if (nEarlier) {
+    warn('earlier_year_open', `There are income/expense entries before ${fromDate} (from ${earlier.rows[0].first_date}) in a year that was never closed. ` +
+      'Close earlier years first, oldest first.', nEarlier);
+  }
+
+  return {
+    fromDate, toDate,
+    canClose: !checks.some(c => c.severity === 'block'),
+    checks,
+    reAccount,
+    closingLines: journal.lines,
+    totals: { income: journal.totalIncome, expense: journal.totalExpense, debit: journal.totalDebit, credit: journal.totalCredit },
+    netIncome: journal.netIncome,
+    lockPeriod,
+    lockPlan: lockPlan && {
+      lock: lockPlan.inside.filter(p => !p.is_locked),
+      alreadyLocked: lockPlan.inside.filter(p => p.is_locked),
+      create: lockPlan.gaps,
+      straddling: lockPlan.straddling,
+    },
+  };
+}
+
 // ─── Routes ──────────────────────────────────────────────────────────────────
 
 /**
@@ -125,6 +311,71 @@ router.get('/records', authenticate, hasPermission('report.view'), async (req, r
   } catch (err) {
     console.error('[year-end] GET /records error:', err.message);
     res.status(500).json({ error: 'Failed to fetch year-end close records' });
+  }
+});
+
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * GET /api/accounting/year-end/years
+ * Financial years from the company's year end (companies.financial_year_end):
+ * the current one + up to 5 earlier ones, back to the year of the first journal.
+ * Each with its close record (if any). Read-only.
+ */
+router.get('/years', authenticate, hasPermission('report.view'), async (req, res) => {
+  try {
+    const companyId = req.user.companyId;
+    const [{ data: company, error: cErr }, { rows: first }, { rows: records }] = await Promise.all([
+      supabase.from('companies').select('financial_year_end').eq('id', companyId).maybeSingle(),
+      db.query(`SELECT to_char(MIN(date), 'YYYY-MM-DD') AS d FROM journals
+                 WHERE company_id = $1 AND status IN ('posted', 'reversed') AND source_type IS DISTINCT FROM 'year_end_close'`, [companyId]),
+      db.query(`SELECT r.id, r.financial_year_label, to_char(r.from_date, 'YYYY-MM-DD') AS from_date, to_char(r.to_date, 'YYYY-MM-DD') AS to_date,
+                       r.closing_journal_id, r.closed_at, r.net_amount, r.status, u.full_name AS closed_by
+                  FROM year_end_close_records r LEFT JOIN users u ON u.id = r.closed_by_user_id
+                 WHERE r.company_id = $1 ORDER BY r.from_date DESC`, [companyId]),
+    ]);
+    if (cErr) throw new Error(cErr.message);
+
+    const yearEndSet = !!(company && company.financial_year_end && String(company.financial_year_end).trim());
+    const startMonth = fyStartMonthFromYearEnd(company && company.financial_year_end);
+    const today = todayYmd();
+    let endYear = parseInt(today.slice(0, 4), 10) + 1;
+    while (financialYearRange(endYear, startMonth).fromDate > today) endYear--; // the FY containing today
+    const firstDate = first[0] && first[0].d;
+
+    const years = [];
+    for (let y = endYear; y > endYear - 6; y--) {
+      const fy = financialYearRange(y, startMonth);
+      if (firstDate && fy.toDate < firstDate && years.length >= 1) break;
+      const record = records.find(r => r.from_date === fy.fromDate && r.to_date === fy.toDate) || null;
+      years.push({ ...fy, ended: fy.toDate < today, record });
+    }
+    res.json({ yearEndSet, financialYearEnd: (company && company.financial_year_end) || null, firstJournalDate: firstDate || null, years, records });
+  } catch (err) {
+    console.error('[year-end] GET /years error:', err.message);
+    res.status(500).json({ error: 'Failed to load financial years' });
+  }
+});
+
+/**
+ * GET /api/accounting/year-end/preview?fromDate=&toDate=&lockPeriod=
+ * Everything POST /close would do, without writing: blocking checks, warnings,
+ * the closing journal lines, net profit/loss and which periods get locked/created.
+ */
+router.get('/preview', authenticate, hasPermission('report.view'), async (req, res) => {
+  try {
+    const { fromDate, toDate } = req.query;
+    if (!YMD.test(String(fromDate || '')) || !YMD.test(String(toDate || ''))) {
+      return res.status(400).json({ error: 'fromDate and toDate (YYYY-MM-DD) are required' });
+    }
+    if (fromDate > toDate) return res.status(400).json({ error: 'fromDate must be before or equal to toDate' });
+    const lockPeriod = req.query.lockPeriod !== 'false';
+    const plan = await buildClosePlan(req.user.companyId, fromDate, toDate, { lockPeriod });
+    // eslint-disable-next-line no-unused-vars
+    res.json({ ...plan, checks: plan.checks.map(({ httpStatus, extra, ...c }) => c) });
+  } catch (err) {
+    console.error('[year-end] GET /preview error:', err.message);
+    res.status(500).json({ error: 'Could not prepare the year-end preview: ' + err.message });
   }
 });
 
@@ -193,150 +444,17 @@ router.post('/close', authenticate, requireAccountant, async (req, res) => {
       });
     }
 
-    // ── 3. Retained earnings account — required ──────────────────────────────
-    const reAccount = await AccountLookups.getRetainedEarningsAccount(companyId);
-    if (!reAccount) {
-      return res.status(422).json({
-        error: 'No retained earnings account found. ' +
-               'Create an equity account with sub_type "retained_earnings" before running year-end close.'
-      });
+    // ── 3–7. Shared plan (same code as GET /preview): checks + closing journal ─
+    // Blocks keep the original order and status codes: retained earnings missing,
+    // closing date locked, period running past the year, nothing to close, imbalance.
+    const plan = await buildClosePlan(companyId, fromDate, toDate, { lockPeriod });
+    const blocking = plan.checks.find(c => c.severity === 'block');
+    if (blocking) {
+      if (blocking.httpStatus === 500) console.error('[year-end] plan blocked:', blocking.message, blocking.extra);
+      return res.status(blocking.httpStatus).json({ error: blocking.message, code: blocking.code, ...(blocking.extra || {}) });
     }
-
-    // ── 4. Period lock guard on closing date ─────────────────────────────────
-    const isLocked = await JournalService.isPeriodLocked(companyId, toDate);
-    if (isLocked) {
-      return res.status(422).json({
-        error: `The closing date ${toDate} falls within a locked accounting period. ` +
-               'Unlock the period before running year-end close.'
-      });
-    }
-
-    // ── 4b. Year lock must be possible BEFORE anything is written (audit R7) ──
-    if (lockPeriod) {
-      const plan = await planYearLock((t, p) => db.query(t, p), companyId, fromDate, toDate);
-      if (plan.straddling.length) {
-        return res.status(422).json({
-          error: straddleError(plan.straddling, fromDate, toDate),
-          straddlingPeriods: plan.straddling,
-        });
-      }
-    }
-
-    // ── 5 + 6. P&L balances for the year, summed in SQL ──────────────────────
-    // 2026-11-27 (audit R1): one aggregate query instead of two Supabase reads.
-    //   - status IN ('posted','reversed'): a reversed original and its reversal
-    //     net to zero. Reading only 'posted' counted the reversal but not the
-    //     original, closing −X to retained earnings instead of 0 (same rule as
-    //     reports.js since 2026-09-02).
-    //   - no row cap: the Supabase reads silently stopped at 1000 journals /
-    //     1000 lines, so any normal company got a wrong closing journal.
-    //   - inactive accounts included: an account switched off with a balance
-    //     still has to close, or retained earnings stays out of balance.
-    const { rows: plRows } = await db.query(
-      `SELECT a.id, a.code, a.name, a.type,
-              COALESCE(SUM(jl.debit), 0)::numeric  AS debit,
-              COALESCE(SUM(jl.credit), 0)::numeric AS credit
-         FROM journal_lines jl
-         JOIN journals j ON j.id = jl.journal_id
-         JOIN accounts a ON a.id = jl.account_id
-        WHERE j.company_id = $1
-          AND a.company_id = $1
-          AND j.status IN ('posted', 'reversed')
-          AND j.date >= $2 AND j.date <= $3
-          AND a.type IN ('income', 'expense')
-        GROUP BY a.id, a.code, a.name, a.type`,
-      [companyId, fromDate, toDate]
-    );
-
-    if (plRows.length === 0) {
-      return res.status(422).json({
-        error: 'No posted income or expense entries found in the specified date range. Nothing to close.'
-      });
-    }
-
-    const plAccounts = plRows.map(r => ({ id: r.id, code: r.code, name: r.name, type: r.type }));
-    const balMap = {};
-    for (const r of plRows) {
-      balMap[r.id] = { debit: parseFloat(r.debit), credit: parseFloat(r.credit) };
-    }
-
-    // Build closing journal lines:
-    //   Income accounts  (normal credit balance): close by DEBITING
-    //   Expense accounts (normal debit  balance): close by CREDITING
-    const plAccountMap = {};
-    for (const a of plAccounts) plAccountMap[a.id] = a;
-
-    const closingLines = [];
-    let totalIncomeNet  = 0; // sum of income net credit balances
-    let totalExpenseNet = 0; // sum of expense net debit balances
-
-    for (const [idStr, bal] of Object.entries(balMap)) {
-      const id      = parseInt(idStr, 10);
-      const account = plAccountMap[id];
-      if (!account) continue;
-
-      const netCredit = bal.credit - bal.debit; // positive = net credit (normal for income)
-      const netDebit  = bal.debit  - bal.credit; // positive = net debit  (normal for expense)
-
-      if (account.type === 'income') {
-        // Skip zero-balance accounts
-        if (Math.abs(netCredit) <= 0.004) continue;
-        // Close income: debit the income account (or credit if unusual negative income)
-        closingLines.push({
-          accountId:   id,
-          description: `Year-end close: ${account.name}`,
-          debit:  netCredit > 0 ? parseFloat(netCredit.toFixed(2))   : 0,
-          credit: netCredit < 0 ? parseFloat((-netCredit).toFixed(2)) : 0,
-        });
-        totalIncomeNet += netCredit;
-
-      } else if (account.type === 'expense') {
-        // Skip zero-balance accounts
-        if (Math.abs(netDebit) <= 0.004) continue;
-        // Close expense: credit the expense account (or debit if unusual negative expense)
-        closingLines.push({
-          accountId:   id,
-          description: `Year-end close: ${account.name}`,
-          debit:  netDebit < 0 ? parseFloat((-netDebit).toFixed(2)) : 0,
-          credit: netDebit > 0 ? parseFloat(netDebit.toFixed(2))    : 0,
-        });
-        totalExpenseNet += netDebit;
-      }
-    }
-
-    if (closingLines.length === 0) {
-      return res.status(422).json({
-        error: 'All income and expense accounts have zero balance — nothing to close.'
-      });
-    }
-
-    // ── 7. Net to retained earnings ──────────────────────────────────────────
-    // netIncome > 0 = profit  → CREDIT retained earnings (equity increases)
-    // netIncome < 0 = loss    → DEBIT  retained earnings (equity decreases)
-    // netIncome = 0           → no RE line needed (journal already balances)
-    const netIncome = parseFloat((totalIncomeNet - totalExpenseNet).toFixed(2));
-
-    if (Math.abs(netIncome) > 0.004) {
-      closingLines.push({
-        accountId:   reAccount.id,
-        description: netIncome > 0
-          ? 'Year-end close: net profit transferred to retained earnings'
-          : 'Year-end close: net loss deducted from retained earnings',
-        debit:  netIncome < 0 ? parseFloat((-netIncome).toFixed(2)) : 0,
-        credit: netIncome > 0 ? parseFloat(netIncome.toFixed(2))    : 0,
-      });
-    }
-
-    // ── Safety check: journal must balance before we attempt any DB write ────
-    const totalD = closingLines.reduce((s, l) => s + (l.debit  || 0), 0);
-    const totalC = closingLines.reduce((s, l) => s + (l.credit || 0), 0);
-    if (Math.abs(totalD - totalC) > 0.01) {
-      console.error('[year-end] Balance check failed — totalD:', totalD, 'totalC:', totalC);
-      return res.status(500).json({
-        error: 'Internal error: computed closing journal is out of balance. Please contact support.',
-        debug: { totalDebit: totalD, totalCredit: totalC, difference: Math.abs(totalD - totalC) }
-      });
-    }
+    const { reAccount, netIncome } = plan;
+    const closingLines = plan.closingLines;
 
     // ── 8. Atomic write ───────────────────────────────────────────────────────
     // Journal header (posted directly) + all lines + close record — one transaction.
@@ -579,3 +697,6 @@ router.post('/opening-balances', authenticate, requireAccountant, async (req, re
 
 module.exports = router;
 module.exports.planYearLock = planYearLock; // exported for unit tests
+module.exports.buildClosingLines = buildClosingLines;
+module.exports.financialYearRange = financialYearRange;
+module.exports.buildClosePlan = buildClosePlan;

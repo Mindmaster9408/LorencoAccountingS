@@ -296,9 +296,11 @@ class VATReportService {
         continue;
       }
 
-      if (sourceType === 'customer_invoice') {
+      // Credit notes belong with their invoices (2026-12-01): customer credit notes
+      // were reported as 'unclassified'; supplier credit notes are new (migration 203).
+      if (sourceType === 'customer_invoice' || sourceType === 'customer_credit_note') {
         addToBucket('customerInvoices', inputVat, outputVat);
-      } else if (sourceType === 'supplier_invoice') {
+      } else if (sourceType === 'supplier_invoice' || sourceType === 'supplier_credit_note') {
         addToBucket('supplierInvoices', inputVat, outputVat);
       } else if (sourceType === 'bank') {
         addToBucket('bankAllocations', inputVat, outputVat);

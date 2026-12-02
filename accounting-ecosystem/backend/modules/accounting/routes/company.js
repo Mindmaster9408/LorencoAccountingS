@@ -66,11 +66,17 @@ function mapCompanyRow(row) {
     phone:           row.contact_phone || row.phone,
     email:           row.contact_email || row.email,
     website:         row.website,
+    // Banking (2026-12-01): the canonical bank_* columns — the ones invoices,
+    // quotes, statements (customerInvoiceCore / invoicePdfService), Paytime and
+    // the ECO Hub (shared/routes/companies.js) read. This page used to write
+    // account_number / branch_code / account_holder / account_type instead, so
+    // banking details entered in Leo never printed on an invoice. The old
+    // columns are only a read fallback (all empty in the DB on 2026-12-01).
     bankName:        row.bank_name,
-    branchCode:      row.branch_code,
-    accountNumber:   row.account_number,
-    accountType:     row.account_type,
-    accountHolder:   row.account_holder,
+    branchCode:      row.bank_branch_code     || row.branch_code,
+    accountNumber:   row.bank_account_number  || row.account_number,
+    accountType:     row.bank_account_type    || row.account_type,
+    accountHolder:   row.bank_account_holder  || row.account_holder,
     logoUrl:         row.logo_url,
     isActive:        row.is_active,
   };
@@ -239,10 +245,10 @@ router.put('/:id', authenticate, authorize('admin', 'accountant'), async (req, r
     if (d.email)           updates.contact_email       = d.email;
     if (d.website)         updates.website             = d.website;
     if (d.bankName)        updates.bank_name           = d.bankName;
-    if (d.branchCode)      updates.branch_code         = d.branchCode;
-    if (d.accountNumber)   updates.account_number      = d.accountNumber;
-    if (d.accountType)     updates.account_type        = d.accountType;
-    if (d.accountHolder)   updates.account_holder      = d.accountHolder;
+    if (d.branchCode)      updates.bank_branch_code    = d.branchCode;
+    if (d.accountNumber)   updates.bank_account_number = d.accountNumber;
+    if (d.accountType)     updates.bank_account_type   = d.accountType;
+    if (d.accountHolder)   updates.bank_account_holder = d.accountHolder;
     updates.updated_at = new Date().toISOString();
 
     // Previous values, so only fields that really changed are mirrored to ECO Hub

@@ -68,3 +68,156 @@ FOLLOW-UP NOTE
 - Risk if not checked: badge shows 0 until opened (cosmetic)
 - Recommended next review point: next bank.html change
 ```
+
+---
+
+# Part 2: Leo guided setup ("Getting started"), sellable blocker 7
+
+Ruan: "begin met punt 2, die begeleide begin". Price is **not** an in-app blocker: it lives on the website and in the
+Eco invoice system.
+
+## What changed
+
+| File | Purpose |
+|---|---|
+| `backend/config/migrations/200_leo_setup_decisions.sql` | **NEW, RUN 2026-12-01 (Ruan ja).** One row per company per step for a conscious "does not apply" answer (vat: not_registered; opening_balances: new_business / entered_by_journal; invoicing: not_used). CHECK constraints, UNIQUE(company_id, step), RLS on |
+| `backend/modules/accounting/services/onboardingService.js` | NEW. 6 steps (company, vat, chart, bank, opening_balances, invoicing), each **computed from real data**. Pure `decideSteps()`. A read error fails the call; a step is never shown "done" on a guess. Works before migration 200 (answers just unavailable) |
+| `backend/modules/accounting/routes/onboarding.js` | NEW. `GET /api/accounting/onboarding/status` (company.view), `POST /decisions` + `DELETE /decisions/:step` (admin/accountant, audit-logged) |
+| `backend/modules/accounting/index.js` | Mounts `/onboarding` |
+| `backend/modules/accounting/routes/company.js` | **Bug fix:** banking now saved to `bank_account_number / bank_branch_code / bank_account_holder / bank_account_type`, the columns invoices, quotes and statements read. Before, banking entered in Leo never printed on an invoice. The old columns are only a read fallback (all empty) |
+| `frontend-accounting/getting-started.html` | NEW, dark-native. Progress bar, 6 step cards, one-click "Use the standard chart", "Set up VAT rates", the answers + undo, re-checks when you come back to the tab |
+| `frontend-accounting/dashboard.html` | Gold "Finish setting up Ledger Leo — X of 6, next: …" banner until setup is complete |
+| `frontend-accounting/js/navigation.js` | Home → "Getting started" |
+| `frontend-accounting/bank.html` | `?setup=add-bank-account` opens the Add Bank Account modal |
+| `backend/tests/leo-onboarding.test.js` | NEW, 16 tests |
+
+## Verified
+- Full suite: 1852 passed, 0 failed. Lint: 0 errors. Inline scripts compile.
+- Live, read-only: status for co 51 (2/6), co 61 (1/6), co 40 (0/6; it has **no chart of accounts** and is the Eco billing company). Without migration 200 it does not crash.
+- No real company has ever used the opening-balance module (all brought balances in by journal), hence the "Already entered with a journal" answer, so existing clients are not stuck.
+
+## Still to do
+1. DONE: migration 200 run; E2E `backend/scripts/e2e/leo_onboarding_e2e.js` 24/24 in co 51 (roles, refused answers, upsert, no leak to co 61, DB CHECK, undo, audit log; co 51 left with no answers).
+2. Ruan: open Leo in co 61 → banner → Getting started → walk through it.
+
+```
+FOLLOW-UP NOTE
+- Area: Leo company.html logo upload
+- Dependency: previewLogo() only shows a preview; nothing is uploaded or saved
+- What was done now: not changed; the setup checklist does not ask for a logo
+- What still needs to be checked: wire the logo to private storage + companies.logo_url (invoices already print it)
+- Risk if not checked: a client "uploads" a logo and thinks it is saved
+- Recommended next review point: next company.html change
+
+FOLLOW-UP NOTE
+- Area: co 40 (Lorenco Ecosystum, Eco billing invoices from Leo)
+- Dependency: has no chart of accounts, no FY end, no bank details
+- What was done now: the checklist shows 0/6 for it
+- What still needs to be checked: Ruan sets co 40 up via Getting started before real Eco invoices are posted
+- Risk if not checked: Eco billing invoices cannot post / print no banking details
+- Recommended next review point: before the first real Eco billing run
+```
+
+---
+
+# Part 3: Leo Year-End screen (sellable blocker)
+
+Ruan: "begin met die jaareinde-skerm".
+
+## Two root-cause bugs found first (would have hit the first client who closed a year)
+1. **Year-end close was refused for every company.** It looked for an equity account with `sub_type = 'retained_earnings'`;
+   every chart template sets "3100 Retained Earnings" with `sub_type = 'equity'`. Fix: Retained Earnings is now an
+   **account role** (`accountRoles.js`, standard code 3100, active equity), like the control and VAT accounts.
+   `getRetainedEarningsAccount` keeps a sub_type-tagged account first, then the role.
+2. **After a close, every report for that year would show R0.** The closing journal zeroes each income/expense account,
+   and no report left it out. Fix in the ONE shared fetcher `glReportData.fetchAccountBalances`: closing journals are
+   excluded by default (pre-closing view: P&L, trial balance, cash flow, analyses, Insights, budgets, KPIs, consolidation
+   all show the real year). The **balance sheet** (JSON + PDF) opts in (`includeYearEndClose: true`), so closed years
+   sit in Retained Earnings and "current year earnings" only covers what is still open. No Insights file was changed:
+   all Insights consumers are consistent with the default. No live figures change today (0 closing journals exist).
+
+## What changed
+| File | Purpose |
+|---|---|
+| `backend/config/migrations/202_account_role_retained_earnings.sql` | **NEW, NOT RUN.** Allows role `retained_earnings` in `account_roles` (only needed to CHOOSE a non-3100 account; 3100 works without it). Renumbered from 201: another session's `201_insights_forecast.sql` exists |
+| `backend/modules/accounting/services/accountRoles.js` | + role `retained_earnings` (3100, equity) |
+| `backend/modules/accounting/services/accountLookups.js` | Retained earnings: sub_type account, else the role |
+| `backend/modules/accounting/services/glReportData.js` | `includeYearEndClose` option; default leaves closing journals out |
+| `backend/modules/accounting/routes/reports.js` | Balance sheet + PDF: post-closing view |
+| `backend/modules/accounting/routes/yearEnd.js` | NEW shared `buildClosePlan()` (checks + closing lines + lock plan) used by POST /close and NEW `GET /preview`; NEW `GET /years` (FYs from the company year end, SA naming FY = end year, with close records). New blocks: year not ended, overlaps a closed year. Warnings: draft journals, unallocated bank lines, earlier unclosed years, "not locked". Same error order/codes as before for the old blocks |
+| `frontend-accounting/year-end.html` | NEW, dark-native: years list (closed / not closed / current), preview in 5 steps (checks, result, lock, closing journal, confirm + close) |
+| `frontend-accounting/js/navigation.js` | Accounting → "Year-End Close" |
+| `backend/tests/leo-year-end.test.js` (NEW, 16), `tests/account-roles-and-statements.test.js` (5th role) | |
+| `backend/scripts/e2e/leo_year_end_e2e.js` | NEW: 24/24 in co 61, fully cleaned up |
+
+## Verified
+- Suite: all mine pass; 1 failure is the other session's in-progress Insights forecast work (`insights-packs` expects no `forecast` section). Lint 0 errors.
+- Live read-only previews co 51 + 61. E2E co 61: preview = what close writes, P&L unchanged after close (not R0), balance sheet balances with the result in 3100, year locked, 409 on repeat, overlap blocked; record/journal/periods removed afterwards (audit-log rows stay).
+
+```
+FOLLOW-UP NOTE
+- Area: Leo year-end — re-open a closed year
+- Dependency: none exists (only admin period unlock; the closing journal + record stay)
+- What was done now: close is previewed in full and needs an explicit confirm
+- What still needs to be checked: an audited "re-open year" (reverse closing journal, unlock, mark record reopened)
+- Risk if not checked: a wrong close needs support/SQL to undo
+- Recommended next review point: after the first real client close
+```
+
+Migration 202 RUN 2026-12-01 (Ruan ja); role set/clear verified via the API in co 51 (left on standard).
+
+---
+
+# Part 4: Supplier credit notes (last sellable blocker)
+
+Ruan: "begin dan met kredietnotas".
+
+## Design
+- draft → posted → void, the supplier mirror of customer credit notes.
+- GL on post: DR creditors control (total) / CR each line's account (ex VAT) / CR VAT input.
+- **Applied like a payment allocation:** a note linked to an invoice adds `applied_amount` = min(total, still owing) to
+  `supplier_invoices.amount_paid` (= "settled"), so the invoice's outstanding drops everywhere it is already computed
+  (payment screen + allocation guard, aged creditors, status, list). The rest is **unapplied credit**, which now reduces
+  the supplier balance (list/detail/stats), aged creditors (negative in current), the supplier statement (all posted
+  notes) and the AP reconciliation sub-ledger.
+- Posted notes on one invoice may never exceed its total. The invoice row is locked while applying/removing.
+- Post: the journal goes first, then note + invoice in one transaction; on failure the journal is reversed. Void: note + invoice in one
+  transaction, then the reversal; if that fails, the changes are put back. VAT-locked periods block a void.
+
+## What changed
+| File | Purpose |
+|---|---|
+| `backend/config/migrations/203_supplier_credit_notes.sql` | **NEW, RUN 2026-12-01 (Ruan ja).** 2 tables, CHECKs (status, applied ≤ total, posted ⇒ journal), unique live number per supplier, tenant triggers (supplier/invoice/line accounts same company) |
+| `backend/modules/accounting/services/supplierCreditNoteService.js` | NEW: rules, GL, apply/un-apply, `unappliedCreditBySupplier` |
+| `backend/modules/accounting/routes/supplier-credit-notes.js` | NEW: `/api/accounting/suppliers/credit-notes` (list, from-invoice prefill, detail, create, update, post, void), audit-logged |
+| `backend/modules/accounting/index.js` | mount before `/suppliers` |
+| `backend/modules/accounting/middleware/auth.js` | `ap.credit_note.view/create/post/void` (same roles as customer credit notes) |
+| `backend/modules/accounting/routes/suppliers.js` | unapplied credit in stats, list, detail balance and aged creditors; invoice-void message mentions credit notes |
+| `backend/modules/accounting/routes/reports.js` | AP reconciliation sub-ledger + detail minus unapplied credit |
+| `backend/modules/accounting/services/partyStatement.js` | supplier statements include posted supplier credit notes |
+| `backend/modules/accounting/services/vatReportService.js` | VAT source breakdown: customer and supplier credit notes sit with their invoices (customer CNs were "unclassified") — totals unchanged |
+| `frontend-accounting/supplier-credit-notes.html` | NEW, dark-native: list + filters, editor (lines, VAT incl/excl, link to invoice), detail, post, void |
+| `frontend-accounting/suppliers.html` | "Credit note" button on supplier invoices (opens prefilled from the invoice) |
+| `frontend-accounting/js/navigation.js` | Suppliers → "Supplier Credit Notes" |
+| `backend/tests/supplier-credit-notes.test.js` | NEW, 12 |
+| `backend/scripts/e2e/supplier_credit_notes_e2e.js` | NEW — **30/30 in co 51** (voided test documents tagged E2E-SCN-… left there) |
+
+Suite 1902 pass, 0 fail; lint 0 errors; inline scripts compile.
+
+```
+FOLLOW-UP NOTE
+- Area: supplier credit notes — unapplied credit
+- Dependency: no way yet to apply unapplied credit to a later invoice (or use it in a payment)
+- What was done now: it reduces the supplier balance / aging / statement / AP recon
+- What still needs to be checked: "apply credit to invoice" action
+- Risk if not checked: invoices stay "owing" in the payment screen while the supplier balance is right
+- Recommended next review point: after first client use
+
+FOLLOW-UP NOTE
+- Area: purchase analysis (JSON + PDF, duplicated code in suppliers.js) and Insights consolidation
+- Dependency: supplier credit notes not yet netted there (GL/P&L is right)
+- What was done now: nothing (kept the change small)
+- What still needs to be checked: subtract posted supplier credit notes; consolidation intercompany map (other session's area)
+- Risk if not checked: purchase analysis overstates spend after returns
+- Recommended next review point: next suppliers.js change
+```

@@ -1192,6 +1192,9 @@ async function loadInvoices() {
             ${inv.status !== 'paid' && inv.status !== 'void' && inv.status !== 'cancelled' && parseFloat(inv.amount_paid||0) < 0.005
               ? `<button class="btn btn-danger btn-sm" onclick="openSupInvVoid(${inv.id})">Void</button>`
               : ''}
+            ${['unpaid', 'part_paid', 'paid'].includes(inv.status)
+              ? `<a class="btn btn-secondary btn-sm" href="/accounting/supplier-credit-notes.html?invoiceId=${inv.id}" title="Record a credit note from the supplier against this invoice">Credit note</a>`
+              : ''}
           </div>
         </td>
       </tr>`;

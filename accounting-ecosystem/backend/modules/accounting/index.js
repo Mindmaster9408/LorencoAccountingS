@@ -72,6 +72,7 @@ router.use('/reports', require('./routes/reports'));
 // OCR drafts mounted BEFORE the generic /suppliers router so the more-specific
 // path /suppliers/invoice-ocr-drafts/* is resolved first without ambiguity.
 router.use('/suppliers/invoice-ocr-drafts', require('./routes/supplierOcrDrafts'));
+router.use('/suppliers/credit-notes', require('./routes/supplier-credit-notes')); // migration 203 — before /suppliers (its GET /:id)
 router.use('/suppliers', require('./routes/suppliers'));
 router.use('/customer-invoices', require('./routes/customer-invoice-billing')); // annual/monthly + plans (migration 178)
 router.use('/customer-invoices', require('./routes/customer-invoices'));
@@ -126,6 +127,9 @@ router.use('/pilot', require('./routes/pilotControls'));
 
 // Dashboard — Pilot Action Queue
 router.use('/dashboard', require('./routes/dashboard'));
+
+// Guided setup ("Getting started") — sellable blocker, migration 200
+router.use('/onboarding', require('./routes/onboarding'));
 
 // Sean AI Chat widget — proxies to sean-webapp, super-admins only for now
 router.use('/sean-chat', require('./routes/sean-chat'));

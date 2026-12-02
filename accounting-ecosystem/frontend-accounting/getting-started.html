@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ledger Leo — Getting started</title>
+  <script src="js/navigation.js"></script>
+  <script src="js/theme-guard.js"></script>
+  <link rel="stylesheet" href="css/dark-theme.css">
+  <link rel="stylesheet" href="css/cosmic-bg.css">
+  <style>
+    /* Dark-native from the first line (no light colours anywhere). */
+    .gs-wrap { max-width: 920px; margin: 28px auto 60px; padding: 0 24px; color: #e5e7eb; }
+    .gs-head h1 { font-size: 26px; font-weight: 700; color: #f8fafc; }
+    .gs-head p { color: #9ca3af; font-size: 14px; margin-top: 6px; line-height: 1.6; }
+
+    .gs-progress { margin: 22px 0 26px; }
+    .gs-progress-row { display: flex; justify-content: space-between; font-size: 13px; color: #9ca3af; margin-bottom: 8px; }
+    .gs-progress-row strong { color: #f5b335; }
+    .gs-bar { height: 8px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
+    .gs-bar > div { height: 100%; width: 0; background: linear-gradient(90deg, #f5b335, #fbbf24); transition: width .4s ease; }
+
+    .gs-step { display: flex; gap: 16px; background: rgba(17, 24, 39, .72); border: 1px solid rgba(255,255,255,.08);
+               border-radius: 14px; padding: 18px 20px; margin-bottom: 14px; }
+    .gs-step.is-next { border-color: rgba(245,179,53,.55); box-shadow: 0 0 0 1px rgba(245,179,53,.18); }
+    .gs-step.is-blocked { opacity: .55; }
+    .gs-num { flex: 0 0 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+              font-weight: 700; font-size: 14px; background: rgba(255,255,255,.08); color: #cbd5e1; }
+    .gs-step.st-done .gs-num, .gs-step.st-skipped .gs-num { background: rgba(34,197,94,.18); color: #4ade80; }
+    .gs-body { flex: 1; min-width: 0; }
+    .gs-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .gs-title h2 { font-size: 16px; font-weight: 600; color: #f1f5f9; }
+    .gs-pill { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 99px; letter-spacing: .02em; }
+    .pill-done { background: rgba(34,197,94,.15); color: #4ade80; }
+    .pill-skipped { background: rgba(148,163,184,.15); color: #cbd5e1; }
+    .pill-todo { background: rgba(245,179,53,.15); color: #fbbf24; }
+    .pill-in_progress { background: rgba(59,130,246,.18); color: #93c5fd; }
+    .gs-why { color: #9ca3af; font-size: 13px; margin-top: 6px; line-height: 1.55; }
+    .gs-detail { color: #a7f3d0; font-size: 13px; margin-top: 8px; }
+    .gs-missing { margin: 10px 0 0 18px; font-size: 13px; color: #fcd34d; line-height: 1.7; }
+    .gs-reco { margin: 6px 0 0 18px; font-size: 12px; color: #9ca3af; line-height: 1.6; }
+    .gs-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; align-items: center; }
+    .gs-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px; font-size: 13px;
+              font-weight: 600; text-decoration: none; cursor: pointer; border: 1px solid transparent; font-family: inherit; }
+    .gs-btn-primary { background: #f5b335; color: #111827; }
+    .gs-btn-primary:hover { background: #fbbf24; }
+    .gs-btn-ghost { background: rgba(255,255,255,.06); color: #e5e7eb; border-color: rgba(255,255,255,.12); }
+    .gs-btn-ghost:hover { background: rgba(255,255,255,.1); }
+    .gs-btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .gs-link { color: #93c5fd; font-size: 13px; background: none; border: none; cursor: pointer; text-decoration: underline; font-family: inherit; }
+    .gs-blocked-note { font-size: 12px; color: #9ca3af; margin-top: 10px; }
+
+    .gs-alert { padding: 12px 16px; border-radius: 10px; font-size: 13px; margin-bottom: 16px; line-height: 1.5; }
+    .gs-alert-error { background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; }
+    .gs-alert-info { background: rgba(59,130,246,.1); border: 1px solid rgba(59,130,246,.3); color: #bfdbfe; }
+
+    .gs-done-panel { background: rgba(34,197,94,.08); border: 1px solid rgba(34,197,94,.3); border-radius: 14px;
+                     padding: 20px 22px; margin-bottom: 20px; }
+    .gs-done-panel h2 { color: #4ade80; font-size: 18px; }
+    .gs-done-panel p { color: #cbd5e1; font-size: 14px; margin-top: 6px; line-height: 1.6; }
+    .gs-loading { color: #9ca3af; font-size: 14px; padding: 30px 0; }
+  </style>
+</head>
+<body>
+  <div id="pt-cosmic-bg" aria-hidden="true">
+    <div class="pt-bg-glow g1"></div>
+    <div class="pt-bg-glow g2"></div>
+    <div class="pt-bg-glow g3"></div>
+    <canvas id="pt-bgCanvas"></canvas>
+  </div>
+
+  <div class="gs-wrap">
+    <div class="gs-head">
+      <h1>Getting started with Ledger Leo</h1>
+      <p>Six steps to get your books ready. Leo checks each one against your real data, so a step only turns green when it is truly done.
+         You can come back here any time from <strong>Home → Getting started</strong>.</p>
+    </div>
+
+    <div class="gs-progress">
+      <div class="gs-progress-row"><span id="gsProgressText">Checking…</span><strong id="gsProgressPct"></strong></div>
+      <div class="gs-bar"><div id="gsBar"></div></div>
+    </div>
+
+    <div id="gsAlert"></div>
+    <div id="gsDone"></div>
+    <div id="gsSteps"><div class="gs-loading">Loading your setup checklist…</div></div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    const API = '/api/accounting';
+    const token = localStorage.getItem('token'); // auth token only (CLAUDE.md Part D)
+    if (!token) { window.location.href = '/'; return; }
+
+    const headers = () => ({ 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' });
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const PILL = { done: 'Done', skipped: 'Not applicable', todo: 'To do', in_progress: 'In progress' };
+    let busy = false;
+
+    async function api(path, opts = {}) {
+      const res = await fetch(API + path, { ...opts, headers: headers() });
+      if (res.status === 401) { window.location.href = '/'; throw new Error('Signed out'); }
+      let body = {};
+      try { body = await res.json(); } catch (e) { /* empty body */ }
+      if (!res.ok) throw new Error(body.error || ('Request failed (' + res.status + ')'));
+      return body;
+    }
+
+    function showAlert(msg, kind) {
+      document.getElementById('gsAlert').innerHTML = msg ? `<div class="gs-alert gs-alert-${kind || 'error'}">${esc(msg)}</div>` : '';
+    }
+
+    function render(data) {
+      const { steps, summary } = data;
+      const pct = Math.round((summary.done / summary.total) * 100);
+      document.getElementById('gsProgressText').textContent = `${summary.done} of ${summary.total} steps done`;
+      document.getElementById('gsProgressPct').textContent = pct + '%';
+      document.getElementById('gsBar').style.width = pct + '%';
+
+      document.getElementById('gsDone').innerHTML = summary.complete ? `
+        <div class="gs-done-panel">
+          <h2>✓ Leo is ready</h2>
+          <p>Your books are set up. Good next steps: import a bank statement on the
+             <a class="gs-link" href="/accounting/bank.html">Bank</a> page, or send your first
+             <a class="gs-link" href="/accounting/invoices.html">invoice</a>.</p>
+        </div>` : '';
+
+      if (data.decisionsAvailable === false) {
+        showAlert('Some "not applicable" answers cannot be saved yet (database update pending). Everything else works.', 'info');
+      }
+
+      document.getElementById('gsSteps').innerHTML = steps.map((s, i) => {
+        const isNext = s.key === summary.nextStep;
+        const blocked = !!s.blockedBy && s.status !== 'done' && s.status !== 'skipped';
+        const missing = (s.missing || []).length ? `<ul class="gs-missing">${s.missing.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : '';
+        const reco = (s.recommended || []).length && s.status !== 'skipped'
+          ? `<ul class="gs-reco">${s.recommended.map(m => `<li>Recommended: ${esc(m)}</li>`).join('')}</ul>` : '';
+
+        const actions = [];
+        if (!blocked) {
+          if (s.canProvisionDefault) {
+            actions.push(`<button class="gs-btn gs-btn-primary" data-act="provision-coa">Use the standard chart (recommended)</button>`);
+            actions.push(`<a class="gs-btn gs-btn-ghost" href="${esc(s.link)}">Choose another chart</a>`);
+          } else if (s.status !== 'done' && s.status !== 'skipped') {
+            actions.push(`<a class="gs-btn gs-btn-primary" href="${esc(s.link)}">${esc(s.action)} →</a>`);
+          } else {
+            actions.push(`<a class="gs-btn gs-btn-ghost" href="${esc(s.link)}">${esc(s.action)}</a>`);
+          }
+          if (s.canSeedVatRates) actions.push(`<button class="gs-btn gs-btn-ghost" data-act="seed-vat">Set up VAT rates</button>`);
+          const opts = s.decisions || [];
+          const chosen = opts.find(o => o.chosen);
+          if (chosen) {
+            actions.push(`<button class="gs-link" data-act="undo" data-step="${esc(s.key)}">Undo “${esc(chosen.label)}”</button>`);
+          } else {
+            for (const o of opts) {
+              actions.push(`<button class="gs-btn gs-btn-ghost" data-act="decide" data-step="${esc(s.key)}" data-decision="${esc(o.value)}" data-label="${esc(o.label)}">${esc(o.label)}</button>`);
+            }
+          }
+        }
+
+        return `
+          <div class="gs-step st-${esc(s.status)} ${isNext ? 'is-next' : ''} ${blocked ? 'is-blocked' : ''}">
+            <div class="gs-num">${s.status === 'done' || s.status === 'skipped' ? '✓' : i + 1}</div>
+            <div class="gs-body">
+              <div class="gs-title"><h2>${esc(s.title)}</h2><span class="gs-pill pill-${esc(s.status)}">${esc(PILL[s.status] || s.status)}</span></div>
+              <div class="gs-why">${esc(s.why)}</div>
+              ${s.detail ? `<div class="gs-detail">${esc(s.detail)}</div>` : ''}
+              ${missing}${reco}
+              ${blocked ? `<div class="gs-blocked-note">Do the chart of accounts first.</div>` : ''}
+              ${actions.length ? `<div class="gs-actions">${actions.join('')}</div>` : ''}
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    async function load() {
+      try {
+        render(await api('/onboarding/status'));
+      } catch (err) {
+        showAlert('Could not load the setup checklist: ' + err.message);
+        document.getElementById('gsSteps').innerHTML = '';
+      }
+    }
+
+    async function run(btn, fn) {
+      if (busy) return;
+      busy = true;
+      if (btn) btn.disabled = true;
+      showAlert('');
+      try { await fn(); } catch (err) { showAlert(err.message); } finally { busy = false; if (btn) btn.disabled = false; }
+    }
+
+    document.getElementById('gsSteps').addEventListener('click', e => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const act = btn.dataset.act;
+      if (act === 'provision-coa') {
+        if (!confirm('Set up the standard chart of accounts for this company? You can add, rename or deactivate accounts afterwards.')) return;
+        run(btn, async () => { await api('/accounts/provision-defaults', { method: 'POST' }); await load(); });
+      } else if (act === 'seed-vat') {
+        run(btn, async () => { await api('/vat-settings/seed-defaults', { method: 'POST' }); await load(); });
+      } else if (act === 'decide') {
+        if (!confirm(`Confirm: “${btn.dataset.label}”?\n\nYou can undo this here later.`)) return;
+        run(btn, async () => {
+          render(await api('/onboarding/decisions', { method: 'POST', body: JSON.stringify({ step: btn.dataset.step, decision: btn.dataset.decision }) }));
+        });
+      } else if (act === 'undo') {
+        run(btn, async () => { render(await api('/onboarding/decisions/' + encodeURIComponent(btn.dataset.step), { method: 'DELETE' })); });
+      }
+    });
+
+    // Re-check when the user comes back from another page or tab
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
+    window.addEventListener('pageshow', e => { if (e.persisted) load(); });
+
+    load();
+  })();
+  </script>
+  <script src="js/cosmic-bg.js"></script>
+</body>
+</html>

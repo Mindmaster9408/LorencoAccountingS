@@ -26,6 +26,10 @@ const ROLES = Object.freeze({
   ap_control: { code: '2000', type: 'liability', label: 'Accounts Payable (creditors control)' },
   vat_input:  { code: '1400', type: 'asset',     label: 'VAT Input' },
   vat_output: { code: '2300', type: 'liability', label: 'VAT Output' },
+  // 2026-12-01 (migration 202): the account year-end close transfers the year's
+  // profit or loss to. Was looked up by sub_type 'retained_earnings', which no
+  // chart template sets — so every year-end close was refused.
+  retained_earnings: { code: '3100', type: 'equity', label: 'Retained Earnings (year-end close)' },
 });
 const ROLE_KEYS = Object.keys(ROLES);
 

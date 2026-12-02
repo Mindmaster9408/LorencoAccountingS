@@ -5,6 +5,7 @@ const { authenticate, hasPermission } = require('../middleware/auth');
 const { getBadge } = require('../services/reportTruthBadge');
 const { getRoleAccount } = require('../services/accountRoles'); // audit R9
 const { fetchAllRows } = require('../../payroll/services/fetchAllRows'); // shared paging helper (Supabase 1000-row cap), read-only use
+const { unappliedCreditBySupplier } = require('../services/supplierCreditNoteService'); // migration 203
 const {
   classifyAccountBalance,
   buildProfitLossTotals,
@@ -513,14 +514,16 @@ router.get('/balance-sheet', authenticate, hasPermission('report.view'), async (
     const companyId = req.user.companyId;
 
     // Balance sheet accounts
+    // Post-closing view (includeYearEndClose): closed years' profit sits in Retained
+    // Earnings, current year earnings only covers what is not closed yet.
     const { accounts: bsAccounts, lines: bsLines } = await fetchAccountBalances(companyId, {
-      asOfDate, types: ['asset', 'liability', 'equity']
+      asOfDate, types: ['asset', 'liability', 'equity'], includeYearEndClose: true
     });
     const bsAgg = aggregateLines(bsLines);
 
     // P&L accounts for current year earnings
     const { accounts: plAccounts, lines: plLines } = await fetchAccountBalances(companyId, {
-      asOfDate, fromDate, types: ['income', 'expense']
+      asOfDate, fromDate, types: ['income', 'expense'], includeYearEndClose: true
     });
     const plAgg = aggregateLines(plLines);
 
@@ -575,9 +578,9 @@ router.get('/balance-sheet/pdf', authenticate, hasPermission('report.view'), asy
     if (!asOfDate) return res.status(400).json({ error: 'asOfDate is required' });
     const companyId = req.user.companyId;
 
-    const { accounts: bsAccounts, lines: bsLines } = await fetchAccountBalances(companyId, { asOfDate, types: ['asset', 'liability', 'equity'] });
+    const { accounts: bsAccounts, lines: bsLines } = await fetchAccountBalances(companyId, { asOfDate, types: ['asset', 'liability', 'equity'], includeYearEndClose: true });
     const bsAgg = aggregateLines(bsLines);
-    const { accounts: plAccounts, lines: plLines } = await fetchAccountBalances(companyId, { asOfDate, fromDate, types: ['income', 'expense'] });
+    const { accounts: plAccounts, lines: plLines } = await fetchAccountBalances(companyId, { asOfDate, fromDate, types: ['income', 'expense'], includeYearEndClose: true });
     const plAgg = aggregateLines(plLines);
 
     let totalIncome = 0, totalExpense = 0;
@@ -1521,7 +1524,11 @@ async function buildAPReconciliation(companyId, asAt) {
        AND (total_amount - amount_paid) > 0.005`,
     [companyId, asAt]
   );
-  const subledgerBalance = Math.round(parseFloat(slRes.rows[0].subledger_balance || 0) * 100) / 100;
+  // Supplier credit notes (migration 203): credit applied to an invoice is already in
+  // its amount_paid; unapplied credit (posted, dated on/before asAt) reduces the sub-ledger.
+  const unappliedCredit = await unappliedCreditBySupplier(companyId, { asAt });
+  const unappliedTotal = [...unappliedCredit.values()].reduce((s, v) => s + v, 0);
+  const subledgerBalance = Math.round((parseFloat(slRes.rows[0].subledger_balance || 0) - unappliedTotal) * 100) / 100;
   const invoiceCount     = parseInt(slRes.rows[0].invoice_count || 0);
 
   // 4. Warning: invoices posted (unpaid/part_paid) but journal_id missing
@@ -1574,6 +1581,16 @@ async function buildAPReconciliation(companyId, asAt) {
     invoiceCount: parseInt(r.invoice_count),
     outstanding:  Math.round(parseFloat(r.outstanding || 0) * 100) / 100,
   }));
+  for (const [sid, credit] of unappliedCredit) {
+    let d = details.find(x => x.supplierId === sid);
+    if (!d) {
+      const { rows } = await db.query('SELECT name FROM suppliers WHERE id = $1 AND company_id = $2', [sid, companyId]);
+      d = { supplierName: (rows[0] && rows[0].name) || 'Unknown Supplier', supplierId: sid, invoiceCount: 0, outstanding: 0 };
+      details.push(d);
+    }
+    d.unappliedCredit = credit;
+    d.outstanding = Math.round((d.outstanding - credit) * 100) / 100;
+  }
 
   const difference   = Math.round((glBalance - subledgerBalance) * 100) / 100;
   const isReconciled = Math.abs(difference) < 0.01;

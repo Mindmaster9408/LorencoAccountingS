@@ -9,12 +9,11 @@
  *
  * Movements:
  *   invoice      +  (customer: not draft/void/cancelled; supplier: same)
- *   credit_note  −  (customer only: status 'posted' — a voided credit note's
- *                    GL is reversed, a draft never posted)
+ *   credit_note  −  (status 'posted' — a voided credit note's GL is reversed, a
+ *                    draft never posted; supplier credit notes since migration 203)
  *   payment      −  (not reversed — a reversed payment never happened)
  *
  * Not included (tracked follow-ups, see SESSION_HANDOFF_2026-11-30-r8-r9.md):
- *   - supplier credit notes: no such document exists in Leo yet;
  *   - manual journals on the AR/AP control account (write-offs etc.): journal
  *     lines carry no customer/supplier, so they cannot be itemized per party.
  *     The control-account reconciliation (reports.js) shows that difference.
@@ -34,7 +33,7 @@ const PARTY = {
   supplier: {
     partyTable: 'suppliers', partyColumn: 'supplier_id',
     invoiceTable: 'supplier_invoices', paymentTable: 'supplier_payments',
-    creditNoteTable: null,
+    creditNoteTable: 'supplier_credit_notes', // migration 203
   },
 };
 

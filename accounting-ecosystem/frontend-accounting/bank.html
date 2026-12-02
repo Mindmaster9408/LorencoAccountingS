@@ -4647,6 +4647,8 @@
             }
             // Load chart of accounts, bank accounts, VAT settings, then transactions in parallel
             await Promise.all([loadChartOfAccounts(), loadBankAccounts(), loadVatSettings()]);
+            // Guided setup (getting-started.html) links here to add the first bank account
+            if (new URLSearchParams(location.search).get('setup') === 'add-bank-account') showAddBankModal();
             await loadTransactions();
             loadSeanSettings(); // non-blocking
         });

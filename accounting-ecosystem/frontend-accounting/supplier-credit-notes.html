@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ledger Leo — Supplier credit notes</title>
+  <script src="js/navigation.js"></script>
+  <script src="js/theme-guard.js"></script>
+  <link rel="stylesheet" href="css/dark-theme.css">
+  <link rel="stylesheet" href="css/cosmic-bg.css">
+  <style>
+    /* Dark-native from the first line (no light colours anywhere). */
+    .sc-wrap { max-width: 1150px; margin: 28px auto 60px; padding: 0 24px; color: #e5e7eb; }
+    .sc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+    .sc-head h1 { font-size: 26px; font-weight: 700; color: #f8fafc; }
+    .sc-head p { color: #9ca3af; font-size: 14px; margin-top: 6px; line-height: 1.6; max-width: 720px; }
+    .sc-card { background: rgba(17, 24, 39, .72); border: 1px solid rgba(255,255,255,.08); border-radius: 14px; padding: 18px 20px; margin-top: 18px; }
+    .sc-card h2 { font-size: 16px; font-weight: 600; color: #f1f5f9; margin-bottom: 12px; }
+    .sc-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px; font-size: 13px; font-weight: 600;
+              cursor: pointer; border: 1px solid transparent; font-family: inherit; text-decoration: none; }
+    .sc-btn-primary { background: #f5b335; color: #111827; }
+    .sc-btn-primary:hover:not([disabled]) { background: #fbbf24; }
+    .sc-btn-ghost { background: rgba(255,255,255,.06); color: #e5e7eb; border-color: rgba(255,255,255,.12); }
+    .sc-btn-danger { background: rgba(239,68,68,.15); color: #fca5a5; border-color: rgba(239,68,68,.4); }
+    .sc-btn[disabled] { opacity: .45; cursor: not-allowed; }
+    .sc-filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .sc-input, .sc-select, .sc-textarea { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.14); color: #f1f5f9;
+              border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit; }
+    .sc-select option { background: #111827; color: #f1f5f9; }
+    .sc-input:focus, .sc-select:focus, .sc-textarea:focus { outline: none; border-color: rgba(245,179,53,.6); }
+    .sc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .sc-field label { display: block; font-size: 12px; color: #9ca3af; margin-bottom: 5px; }
+    .sc-field .sc-input, .sc-field .sc-select, .sc-field .sc-textarea { width: 100%; }
+    .sc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .sc-table th { text-align: left; color: #9ca3af; font-weight: 600; padding: 8px 8px; border-bottom: 1px solid rgba(255,255,255,.1); white-space: nowrap; }
+    .sc-table td { padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.05); color: #e5e7eb; vertical-align: middle; }
+    .sc-table tbody tr.clickable { cursor: pointer; }
+    .sc-table tbody tr.clickable:hover { background: rgba(255,255,255,.03); }
+    .sc-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .sc-table tfoot td { font-weight: 700; border-top: 1px solid rgba(255,255,255,.15); }
+    .sc-lines .sc-input, .sc-lines .sc-select { width: 100%; }
+    .sc-pill { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 99px; }
+    .pill-draft { background: rgba(148,163,184,.15); color: #cbd5e1; }
+    .pill-posted { background: rgba(34,197,94,.15); color: #4ade80; }
+    .pill-void { background: rgba(239,68,68,.15); color: #fca5a5; }
+    .sc-muted { color: #9ca3af; font-size: 13px; line-height: 1.6; }
+    .sc-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; align-items: center; }
+    .sc-alert { padding: 12px 16px; border-radius: 10px; font-size: 13px; margin-top: 16px; line-height: 1.5; }
+    .sc-alert-error { background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; }
+    .sc-alert-ok { background: rgba(34,197,94,.08); border: 1px solid rgba(34,197,94,.3); color: #86efac; }
+    .sc-alert-info { background: rgba(59,130,246,.1); border: 1px solid rgba(59,130,246,.3); color: #bfdbfe; }
+    .sc-x { background: none; border: none; color: #f87171; cursor: pointer; font-size: 16px; }
+    .sc-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #e5e7eb; margin-top: 22px; }
+  </style>
+</head>
+<body>
+  <div id="pt-cosmic-bg" aria-hidden="true">
+    <div class="pt-bg-glow g1"></div>
+    <div class="pt-bg-glow g2"></div>
+    <div class="pt-bg-glow g3"></div>
+    <canvas id="pt-bgCanvas"></canvas>
+  </div>
+
+  <div class="sc-wrap">
+    <div class="sc-head">
+      <div>
+        <h1>Supplier credit notes</h1>
+        <p>Record a credit note you received from a supplier — goods returned, an overcharge or a discount. Posting it reduces what you
+           owe that supplier and reverses the cost and the VAT you claimed. Linked to an invoice, it reduces that invoice's balance.</p>
+      </div>
+      <button class="sc-btn sc-btn-primary" id="scNew">+ New credit note</button>
+    </div>
+
+    <div id="scAlert"></div>
+    <div id="scEditor"></div>
+
+    <div class="sc-card" id="scListCard">
+      <div class="sc-filters">
+        <select class="sc-select" id="scFilterSupplier"><option value="">All suppliers</option></select>
+        <select class="sc-select" id="scFilterStatus">
+          <option value="">All statuses</option><option value="draft">Draft</option><option value="posted">Posted</option><option value="void">Void</option>
+        </select>
+      </div>
+      <div id="scList"><div class="sc-muted">Loading…</div></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    const API = '/api/accounting';
+    const token = localStorage.getItem('token'); // auth token only (CLAUDE.md Part D)
+    if (!token) { window.location.href = '/'; return; }
+
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const money = n => (Number(n) || 0).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+    const today = () => new Date().toISOString().slice(0, 10);
+    let suppliers = [], accounts = [], vatRates = [15, 0], busy = false;
+
+    async function api(path, opts = {}) {
+      const res = await fetch(API + path, { ...opts, headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' } });
+      if (res.status === 401) { window.location.href = '/'; throw new Error('Signed out'); }
+      let body = {};
+      try { body = await res.json(); } catch (e) { /* empty */ }
+      if (!res.ok) throw new Error(body.error || ('Request failed (' + res.status + ')'));
+      return body;
+    }
+    function alertBox(msg, kind) {
+      document.getElementById('scAlert').innerHTML = msg ? `<div class="sc-alert sc-alert-${kind || 'error'}">${esc(msg)}</div>` : '';
+      if (msg) window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // ── Reference data ────────────────────────────────────────────────────────
+    async function loadRefs() {
+      const [s, a, v] = await Promise.all([
+        api('/suppliers?status=active'),
+        api('/accounts'),
+        api('/vat-settings/active').catch(() => ({ vatSettings: [] })),
+      ]);
+      suppliers = s.suppliers || [];
+      accounts = (a.accounts || []).filter(x => ['expense', 'asset', 'liability', 'income', 'equity'].includes(x.type));
+      const rates = [...new Set((v.vatSettings || []).map(x => Number(x.rate)))];
+      if (rates.length) vatRates = rates.sort((x, y) => y - x);
+      if (!vatRates.includes(0)) vatRates.push(0);
+      document.getElementById('scFilterSupplier').innerHTML = '<option value="">All suppliers</option>' +
+        suppliers.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+    }
+
+    // ── List ──────────────────────────────────────────────────────────────────
+    async function loadList() {
+      const q = new URLSearchParams();
+      const sup = document.getElementById('scFilterSupplier').value;
+      const st = document.getElementById('scFilterStatus').value;
+      if (sup) q.set('supplierId', sup);
+      if (st) q.set('status', st);
+      try {
+        const { creditNotes } = await api('/suppliers/credit-notes?' + q.toString());
+        const el = document.getElementById('scList');
+        if (!creditNotes.length) { el.innerHTML = '<div class="sc-muted">No supplier credit notes yet.</div>'; return; }
+        el.innerHTML = `<table class="sc-table"><thead><tr>
+            <th>Date</th><th>Supplier</th><th>Credit note no.</th><th>Against invoice</th><th class="num">Total</th>
+            <th class="num">Applied</th><th class="num">Unapplied</th><th>Status</th></tr></thead>
+          <tbody>${creditNotes.map(n => `<tr class="clickable" data-open="${n.id}">
+            <td>${esc(String(n.credit_note_date).slice(0, 10))}</td><td>${esc(n.supplier_name)}</td><td>${esc(n.credit_note_number)}</td>
+            <td>${n.source_invoice_number ? esc(n.source_invoice_number) : '<span class="sc-muted">—</span>'}</td>
+            <td class="num">${money(n.total_inc_vat)}</td>
+            <td class="num">${n.status === 'posted' ? money(n.applied_amount) : ''}</td>
+            <td class="num">${n.status === 'posted' ? money(n.unapplied_amount) : ''}</td>
+            <td><span class="sc-pill pill-${esc(n.status)}">${esc(n.status)}</span></td></tr>`).join('')}</tbody></table>`;
+      } catch (err) { document.getElementById('scList').innerHTML = `<div class="sc-alert sc-alert-error">${esc(err.message)}</div>`; }
+    }
+
+    // ── Editor (new / draft) ──────────────────────────────────────────────────
+    function accountOptions(selected) {
+      return '<option value="">— choose account —</option>' + accounts.map(a =>
+        `<option value="${a.id}" ${String(a.id) === String(selected) ? 'selected' : ''}>${esc(a.code)} ${esc(a.name)}</option>`).join('');
+    }
+    function rateOptions(selected) {
+      const sel = selected === undefined || selected === null ? vatRates[0] : Number(selected);
+      const list = vatRates.includes(sel) ? vatRates : [sel, ...vatRates];
+      return list.map(r => `<option value="${r}" ${r === sel ? 'selected' : ''}>${r}%</option>`).join('');
+    }
+    function lineRow(l = {}) {
+      return `<tr>
+        <td style="min-width:220px"><select class="sc-select" data-f="accountId">${accountOptions(l.accountId)}</select></td>
+        <td style="min-width:200px"><input class="sc-input" data-f="description" value="${esc(l.description || '')}" maxlength="500"></td>
+        <td style="width:80px"><input class="sc-input" data-f="quantity" type="number" step="0.0001" min="0" value="${l.quantity != null ? l.quantity : 1}"></td>
+        <td style="width:130px"><input class="sc-input" data-f="unitPrice" type="number" step="0.01" min="0" value="${l.unitPrice != null ? l.unitPrice : ''}"></td>
+        <td style="width:90px"><select class="sc-select" data-f="vatRate">${rateOptions(l.vatRate)}</select></td>
+        <td class="num" data-total>0.00</td>
+        <td><button class="sc-x" data-remove title="Remove line">✕</button></td></tr>`;
+    }
+
+    async function invoiceOptions(supplierId, selected) {
+      if (!supplierId) return '<option value="">— not linked to an invoice —</option>';
+      const { invoices } = await api('/suppliers/invoices?supplierId=' + encodeURIComponent(supplierId));
+      const open = (invoices || []).filter(i => ['unpaid', 'part_paid', 'paid'].includes(i.status));
+      return '<option value="">— not linked to an invoice —</option>' + open.map(i =>
+        `<option value="${i.id}" ${String(i.id) === String(selected) ? 'selected' : ''}>${esc(i.invoice_number || ('#' + i.id))} · ${esc(String(i.date).slice(0, 10))} · ` +
+        `total ${money(i.total_amount)} · owing ${money(Number(i.total_amount) - Number(i.amount_paid || 0))}</option>`).join('');
+    }
+
+    async function openEditor(note) {
+      // note: null (new) | prefill body | existing draft (with id)
+      const n = note || {};
+      const isEdit = !!n.id;
+      const lines = (n.lines && n.lines.length) ? n.lines.map(l => ({
+        accountId: l.accountId != null ? l.accountId : l.account_id, description: l.description,
+        quantity: l.quantity, unitPrice: l.unitPrice != null ? l.unitPrice : l.unit_price, vatRate: l.vatRate != null ? l.vatRate : l.vat_rate,
+      })) : [{}];
+      const supplierId = n.supplierId || n.supplier_id || '';
+      const invoiceId = n.sourceInvoiceId || n.source_invoice_id || '';
+      document.getElementById('scEditor').innerHTML = `
+        <div class="sc-card">
+          <h2>${isEdit ? 'Edit draft credit note' : 'New supplier credit note'}</h2>
+          ${n.canStillCredit != null ? `<div class="sc-alert sc-alert-info" style="margin:0 0 12px">Invoice ${esc(n.invoiceNumber || '')}: total ${money(n.invoiceTotal)},
+            already credited ${money(n.alreadyCredited)} — at most ${money(n.canStillCredit)} can still be credited. The lines below are a full credit; change them to what the supplier actually credited.</div>` : ''}
+          <div class="sc-grid">
+            <div class="sc-field"><label>Supplier *</label><select class="sc-select" id="edSupplier"><option value="">— choose supplier —</option>
+              ${suppliers.map(s => `<option value="${s.id}" ${String(s.id) === String(supplierId) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+            <div class="sc-field"><label>Against invoice (optional)</label><select class="sc-select" id="edInvoice">${await invoiceOptions(supplierId, invoiceId)}</select></div>
+            <div class="sc-field"><label>Supplier's credit note number *</label><input class="sc-input" id="edNumber" maxlength="60" value="${esc(n.credit_note_number || '')}"></div>
+            <div class="sc-field"><label>Date *</label><input class="sc-input" id="edDate" type="date" value="${esc(n.credit_note_date ? String(n.credit_note_date).slice(0, 10) : today())}"></div>
+            <div class="sc-field"><label>Your reference</label><input class="sc-input" id="edRef" maxlength="120" value="${esc(n.reference || '')}"></div>
+            <div class="sc-field"><label class="sc-check"><input type="checkbox" id="edInclusive" ${n.vatInclusive ? 'checked' : ''}> Amounts include VAT</label></div>
+          </div>
+          <div class="sc-field" style="margin-top:12px"><label>Reason</label><textarea class="sc-textarea" id="edReason" rows="2" maxlength="1000" placeholder="e.g. 3 cases returned damaged">${esc(n.reason || '')}</textarea></div>
+          <div style="overflow-x:auto;margin-top:14px">
+            <table class="sc-table sc-lines"><thead><tr><th>Account (where the cost was booked)</th><th>Description</th><th>Qty</th><th>Amount</th><th>VAT</th><th class="num">Line total</th><th></th></tr></thead>
+              <tbody id="edLines">${lines.map(lineRow).join('')}</tbody>
+              <tfoot><tr><td colspan="5"><button class="sc-btn sc-btn-ghost" id="edAddLine">+ Add line</button></td><td class="num" id="edTotal">0.00</td><td></td></tr></tfoot>
+            </table>
+          </div>
+          <div class="sc-muted" id="edTotals" style="margin-top:8px"></div>
+          <div class="sc-actions">
+            <button class="sc-btn sc-btn-ghost" id="edSave">Save draft</button>
+            <button class="sc-btn sc-btn-primary" id="edSavePost">Save &amp; post</button>
+            <button class="sc-btn sc-btn-ghost" id="edCancel">Cancel</button>
+          </div>
+        </div>`;
+      // Listeners go on the card (re-created on every open), never on the persistent #scEditor
+      const root = document.getElementById('scEditor').firstElementChild;
+      const recalc = () => {
+        const incl = document.getElementById('edInclusive').checked;
+        let ex = 0, vat = 0, tot = 0;
+        root.querySelectorAll('#edLines tr').forEach(tr => {
+          const q = parseFloat(tr.querySelector('[data-f=quantity]').value) || 0;
+          const p = parseFloat(tr.querySelector('[data-f=unitPrice]').value) || 0;
+          const rate = parseFloat(tr.querySelector('[data-f=vatRate]').value) || 0;
+          const entered = q * p;
+          let lex, lvat, ltot;
+          if (incl) { ltot = r2(entered); lex = r2(entered / (1 + rate / 100)); lvat = r2(ltot - lex); }
+          else { lex = r2(entered); lvat = r2(entered * rate / 100); ltot = r2(lex + lvat); }
+          ex += lex; vat += lvat; tot += ltot;
+          tr.querySelector('[data-total]').textContent = money(ltot);
+        });
+        document.getElementById('edTotal').textContent = money(tot);
+        document.getElementById('edTotals').textContent = `Excl. VAT ${money(ex)} · VAT ${money(vat)} · Total ${money(tot)}`;
+      };
+      root.addEventListener('input', recalc);
+      root.addEventListener('change', async e => {
+        if (e.target.id === 'edSupplier') {
+          document.getElementById('edInvoice').innerHTML = await invoiceOptions(e.target.value, '');
+        }
+        recalc();
+      });
+      root.addEventListener('click', e => {
+        if (e.target.matches('[data-remove]')) {
+          const rows = root.querySelectorAll('#edLines tr');
+          if (rows.length > 1) e.target.closest('tr').remove(); recalc();
+        }
+      });
+      document.getElementById('edAddLine').addEventListener('click', () => {
+        document.getElementById('edLines').insertAdjacentHTML('beforeend', lineRow({})); recalc();
+      });
+      document.getElementById('edCancel').addEventListener('click', () => { document.getElementById('scEditor').innerHTML = ''; history.replaceState(null, '', location.pathname); });
+      document.getElementById('edSave').addEventListener('click', e => save(e.target, n.id, false));
+      document.getElementById('edSavePost').addEventListener('click', e => save(e.target, n.id, true));
+      recalc();
+      root.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function collect() {
+      const lines = [...document.querySelectorAll('#edLines tr')].map(tr => ({
+        accountId: tr.querySelector('[data-f=accountId]').value || null,
+        description: tr.querySelector('[data-f=description]').value,
+        quantity: tr.querySelector('[data-f=quantity]').value,
+        unitPrice: tr.querySelector('[data-f=unitPrice]').value,
+        vatRate: tr.querySelector('[data-f=vatRate]').value,
+      }));
+      return {
+        supplierId: document.getElementById('edSupplier').value,
+        sourceInvoiceId: document.getElementById('edInvoice').value || null,
+        creditNoteNumber: document.getElementById('edNumber').value,
+        creditNoteDate: document.getElementById('edDate').value,
+        reference: document.getElementById('edRef').value,
+        reason: document.getElementById('edReason').value,
+        vatInclusive: document.getElementById('edInclusive').checked,
+        lines,
+      };
+    }
+
+    async function save(btn, id, andPost) {
+      if (busy) return;
+      const body = collect();
+      if (andPost && body.lines.some(l => (parseFloat(l.unitPrice) || 0) > 0 && !l.accountId)) { alertBox('Choose an account on every line before posting.'); return; }
+      if (andPost && !confirm('Post this credit note? It is written to the General Ledger and can afterwards only be voided (reversed), not edited.')) return;
+      busy = true; btn.disabled = true;
+      try {
+        const saved = id ? await api('/suppliers/credit-notes/' + id, { method: 'PUT', body: JSON.stringify(body) })
+                         : await api('/suppliers/credit-notes', { method: 'POST', body: JSON.stringify(body) });
+        const noteId = saved.creditNote.id;
+        if (andPost) {
+          try {
+            const r = await api(`/suppliers/credit-notes/${noteId}/post`, { method: 'POST' });
+            alertBox(`Credit note ${r.creditNote.credit_note_number} posted. ` +
+              (r.applied > 0 ? `${money(r.applied)} applied to the invoice. ` : '') +
+              (r.unapplied > 0 ? `${money(r.unapplied)} is credit on the supplier's account.` : ''), 'ok');
+          } catch (err) {
+            alertBox('Saved as a draft, but NOT posted: ' + err.message);
+            await showDetail(noteId); await loadList(); return;
+          }
+        } else {
+          alertBox('Draft saved.', 'ok');
+        }
+        document.getElementById('scEditor').innerHTML = '';
+        history.replaceState(null, '', location.pathname);
+        await showDetail(noteId);
+        await loadList();
+      } catch (err) { alertBox(err.message); }
+      finally { busy = false; btn.disabled = false; }
+    }
+
+    // ── Detail ────────────────────────────────────────────────────────────────
+    async function showDetail(id) {
+      try {
+        const { creditNote: n } = await api('/suppliers/credit-notes/' + id);
+        const inv = n.source_invoice;
+        document.getElementById('scEditor').innerHTML = `
+          <div class="sc-card">
+            <h2>Credit note ${esc(n.credit_note_number)} · ${esc(n.supplier_name)} <span class="sc-pill pill-${esc(n.status)}">${esc(n.status)}</span></h2>
+            <div class="sc-muted">Date ${esc(String(n.credit_note_date).slice(0, 10))}${n.reference ? ' · ref ' + esc(n.reference) : ''}
+              ${inv ? ` · against invoice ${esc(inv.invoice_number || '#' + n.source_invoice_id)} (total ${money(inv.total_amount)}, still owing ${money(Number(inv.total_amount) - Number(inv.amount_paid))})` : ' · not linked to an invoice'}</div>
+            ${n.reason ? `<div class="sc-muted" style="margin-top:4px">Reason: ${esc(n.reason)}</div>` : ''}
+            ${n.status === 'posted' ? `<div class="sc-muted" style="margin-top:4px">Applied to invoice ${money(n.applied_amount)} · credit on account ${money(n.unapplied_amount)} · journal #${esc(n.posted_journal_id)}</div>` : ''}
+            ${n.status === 'void' ? `<div class="sc-muted" style="margin-top:4px">Voided ${esc(String(n.voided_at || '').slice(0, 10))}${n.void_reason ? ' — ' + esc(n.void_reason) : ''}</div>` : ''}
+            <table class="sc-table" style="margin-top:12px"><thead><tr><th>Account</th><th>Description</th><th class="num">Qty</th><th class="num">Amount</th><th class="num">VAT %</th><th class="num">Excl.</th><th class="num">VAT</th><th class="num">Total</th></tr></thead>
+              <tbody>${n.lines.map(l => `<tr><td>${esc(l.account_code || '')} ${esc(l.account_name || '—')}</td><td>${esc(l.description)}</td>
+                <td class="num">${Number(l.quantity)}</td><td class="num">${money(l.unit_price)}</td><td class="num">${Number(l.vat_rate)}</td>
+                <td class="num">${money(l.subtotal_ex_vat)}</td><td class="num">${money(l.vat_amount)}</td><td class="num">${money(l.total_inc_vat)}</td></tr>`).join('')}</tbody>
+              <tfoot><tr><td colspan="5">Total</td><td class="num">${money(n.subtotal_ex_vat)}</td><td class="num">${money(n.vat_amount)}</td><td class="num">${money(n.total_inc_vat)}</td></tr></tfoot></table>
+            <div class="sc-actions">
+              ${n.status === 'draft' ? `<button class="sc-btn sc-btn-primary" id="dtPost">Post</button><button class="sc-btn sc-btn-ghost" id="dtEdit">Edit</button>` : ''}
+              ${n.status !== 'void' ? `<button class="sc-btn sc-btn-danger" id="dtVoid">Void</button>` : ''}
+              <button class="sc-btn sc-btn-ghost" id="dtClose">Close</button>
+            </div>
+          </div>`;
+        const on = (idSel, fn) => { const b = document.getElementById(idSel); if (b) b.addEventListener('click', fn); };
+        on('dtClose', () => { document.getElementById('scEditor').innerHTML = ''; });
+        on('dtEdit', () => openEditor(n));
+        on('dtPost', async e => {
+          if (busy || !confirm('Post this credit note? It is written to the General Ledger and can afterwards only be voided.')) return;
+          busy = true; e.target.disabled = true;
+          try {
+            const r = await api(`/suppliers/credit-notes/${n.id}/post`, { method: 'POST' });
+            alertBox(`Credit note posted.${r.applied > 0 ? ' ' + money(r.applied) + ' applied to the invoice.' : ''}${r.unapplied > 0 ? ' ' + money(r.unapplied) + ' credit on account.' : ''}`, 'ok');
+            await showDetail(n.id); await loadList();
+          } catch (err) { alertBox(err.message); e.target.disabled = false; } finally { busy = false; }
+        });
+        on('dtVoid', async e => {
+          if (busy) return;
+          const reason = prompt(n.status === 'posted'
+            ? 'Void this credit note? The journal is reversed and the credit is taken off the invoice again.\n\nReason:'
+            : 'Void this draft? Reason (optional):');
+          if (reason === null) return;
+          busy = true; e.target.disabled = true;
+          try {
+            await api(`/suppliers/credit-notes/${n.id}/void`, { method: 'POST', body: JSON.stringify({ reason }) });
+            alertBox('Credit note voided.', 'ok');
+            await showDetail(n.id); await loadList();
+          } catch (err) { alertBox(err.message); e.target.disabled = false; } finally { busy = false; }
+        });
+        document.getElementById('scEditor').scrollIntoView({ behavior: 'smooth' });
+      } catch (err) { alertBox(err.message); }
+    }
+
+    // ── Wiring ────────────────────────────────────────────────────────────────
+    document.getElementById('scNew').addEventListener('click', () => { alertBox(''); openEditor(null); });
+    document.getElementById('scFilterSupplier').addEventListener('change', loadList);
+    document.getElementById('scFilterStatus').addEventListener('change', loadList);
+    document.getElementById('scList').addEventListener('click', e => {
+      const tr = e.target.closest('[data-open]');
+      if (tr) { alertBox(''); showDetail(tr.dataset.open); }
+    });
+
+    (async () => {
+      try { await loadRefs(); } catch (err) { alertBox('Could not load suppliers / accounts: ' + err.message); }
+      await loadList();
+      const invoiceId = new URLSearchParams(location.search).get('invoiceId');
+      if (invoiceId) {
+        try { openEditor((await api('/suppliers/credit-notes/from-invoice/' + encodeURIComponent(invoiceId))).draft); }
+        catch (err) { alertBox(err.message); }
+      }
+    })();
+  })();
+  </script>
+  <script src="js/cosmic-bg.js"></script>
+</body>
+</html>

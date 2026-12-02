@@ -23,6 +23,8 @@ const InvoiceOcrService  = require('../../../sean/invoice-ocr-service');
 const { authenticate, hasPermission } = require('../middleware/auth');
 const AuditLogger        = require('../services/auditLogger');
 const { generateAgingPdf, generateAnalysisPdf } = require('../services/reportPdfService');
+// Supplier credit notes (migration 203): unapplied credit reduces what is owed to a supplier
+const { unappliedCreditBySupplier } = require('../services/supplierCreditNoteService');
 
 // ── Multer: in-memory file upload for OCR invoice scanning ────────────────────
 const invoiceUpload = multer({
@@ -182,6 +184,10 @@ router.get('/stats', authenticate, hasPermission('ap.invoice.view'), async (req,
       }
     }
 
+    // Unapplied supplier credit (credit notes not absorbed by an invoice) reduces the payable
+    const unapplied = await unappliedCreditBySupplier(companyId);
+    for (const v of unapplied.values()) totalPayable -= v;
+
     const monthPayments = (paymentsResult.data || []).reduce(
       (sum, p) => sum + (parseFloat(p.amount) || 0), 0
     );
@@ -240,9 +246,11 @@ router.get('/', authenticate, hasPermission('ap.invoice.view'), async (req, res)
       balanceMap[row.supplier_id] = (balanceMap[row.supplier_id] || 0) + b;
     }
 
+    // Unapplied supplier credit notes (migration 203) reduce the balance owed
+    const unapplied = await unappliedCreditBySupplier(companyId);
     const result = (suppliers || []).map(s => ({
       ...s,
-      balance_owing: Math.round(((balanceMap[s.id] || 0)) * 100) / 100,
+      balance_owing: Math.round(((balanceMap[s.id] || 0) - (unapplied.get(s.id) || 0)) * 100) / 100,
     }));
 
     res.json({ suppliers: result });
@@ -1207,7 +1215,7 @@ router.post('/invoices/:id/void', authenticate, hasPermission('ap.invoice.void')
         ipAddress: req.ip, userAgent: req.get('user-agent'),
       });
       return res.status(409).json({
-        error: 'Cannot void a supplier invoice that has payments applied. Reverse the payments first.',
+        error: 'Cannot void a supplier invoice that has payments or credit notes applied. Reverse the payments and void the credit notes first.',
         errorCode: 'INVOICE_HAS_PAYMENTS',
       });
     }
@@ -2474,6 +2482,30 @@ async function computeAgedCreditors(companyId) {
       else                         supplierMap[sid].days90plus += outstanding;
     }
 
+    // Supplier credit notes (migration 203): a credit linked to an invoice is already
+    // in that invoice's amount_paid; what is left (unapplied credit) is shown as a
+    // negative amount in the supplier's "current" bucket — same rule as aged debtors.
+    const unapplied = await unappliedCreditBySupplier(companyId);
+    if (unapplied.size) {
+      const missing = [...unapplied.keys()].filter(id => !supplierMap[id]);
+      let names = {};
+      if (missing.length) {
+        const { data: sups, error: sErr } = await supabase.from('suppliers').select('id, name, supplier_code').eq('company_id', companyId).in('id', missing);
+        if (sErr) throw new Error(sErr.message);
+        names = Object.fromEntries((sups || []).map(x => [x.id, x]));
+      }
+      for (const [sid, credit] of unapplied) {
+        if (!supplierMap[sid]) {
+          const sup = names[sid] || {};
+          supplierMap[sid] = { supplier_id: sid, supplier_name: sup.name || 'Unknown supplier', supplier_code: sup.supplier_code || null,
+            current: 0, days30: 0, days60: 0, days90: 0, days90plus: 0, total: 0 };
+        }
+        supplierMap[sid].current -= credit;
+        supplierMap[sid].total -= credit;
+        supplierMap[sid].unapplied_credit = Math.round(credit * 100) / 100;
+      }
+    }
+
     // Round to 2dp
     const aging = Object.values(supplierMap).map(s => ({
       ...s,
@@ -2556,10 +2588,11 @@ router.get('/:id', authenticate, hasPermission('ap.invoice.view'), async (req, r
       .neq('status', 'draft');
     if (invErr) throw new Error(invErr.message);
 
+    const unappliedCredit = (await unappliedCreditBySupplier(companyId, { supplierId })).get(supplierId) || 0;
     const balance_owing = Math.round(
-      (invRows || []).reduce(
+      ((invRows || []).reduce(
         (sum, r) => sum + (parseFloat(r.total_amount) - parseFloat(r.amount_paid)), 0
-      ) * 100
+      ) - unappliedCredit) * 100
     ) / 100;
 
     res.json({ supplier: { ...supplier, balance_owing } });

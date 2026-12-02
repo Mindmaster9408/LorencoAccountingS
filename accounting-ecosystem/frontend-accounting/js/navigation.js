@@ -114,6 +114,7 @@ function createNavigation() {
         <a href="/accounting/dashboard.html">Home</a>
         <div class="dropdown">
           <a href="/accounting/dashboard.html">Dashboard Overview</a>
+          <a href="/accounting/getting-started.html">Getting started</a>
           <a href="#">My Tasks</a>
           <a href="#">Favorites</a>
           <a href="#">Recent Activity</a>
@@ -145,7 +146,7 @@ function createNavigation() {
         </div>
       </div>
 
-      <div class="nav-item ${currentPage === 'suppliers.html' ? 'active' : ''}">
+      <div class="nav-item ${currentPage === 'suppliers.html' || currentPage === 'supplier-credit-notes.html' ? 'active' : ''}">
         <a href="/accounting/suppliers.html">Suppliers</a>
         <div class="dropdown">
           <div class="dropdown-header">Purchases</div>
@@ -153,6 +154,7 @@ function createNavigation() {
           <a href="/accounting/suppliers.html?new=supplier">New Supplier</a>
           <a href="/accounting/suppliers.html?tab=orders">Purchase Orders</a>
           <a href="/accounting/suppliers.html?tab=invoices">Supplier Invoices</a>
+          <a href="/accounting/supplier-credit-notes.html">Supplier Credit Notes</a>
           <div class="dropdown-header">Payments</div>
           <a href="/accounting/suppliers.html?tab=payments">Supplier Payments</a>
           <a href="/accounting/suppliers.html?tab=aging">Supplier Aging</a>
@@ -173,7 +175,7 @@ function createNavigation() {
         </div>
       </div>
 
-      <div class="nav-item ${currentPage === 'accounts.html' || currentPage === 'journals.html' || currentPage === 'trial-balance.html' || currentPage === 'general-ledger.html' || currentPage === 'general-ledger-full.html' || currentPage === 'accounting-periods.html' ? 'active' : ''}">
+      <div class="nav-item ${currentPage === 'accounts.html' || currentPage === 'journals.html' || currentPage === 'trial-balance.html' || currentPage === 'general-ledger.html' || currentPage === 'general-ledger-full.html' || currentPage === 'accounting-periods.html' || currentPage === 'year-end.html' ? 'active' : ''}">
         <a href="/accounting/accounts.html">Accounts</a>
         <div class="dropdown">
           <a href="/accounting/accounts.html">Chart of Accounts</a>
@@ -182,6 +184,7 @@ function createNavigation() {
           <a href="/accounting/general-ledger-full.html">Full General Ledger</a>
           <a href="/accounting/trial-balance.html">Trial Balance</a>
           <a href="/accounting/accounting-periods.html">Period Management</a>
+          <a href="/accounting/year-end.html">Year-End Close</a>
         </div>
       </div>
 

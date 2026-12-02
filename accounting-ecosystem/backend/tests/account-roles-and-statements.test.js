@@ -16,6 +16,7 @@ const STD = [
   { id: 2, code: '2000', name: 'Accounts Payable', type: 'liability', is_active: true },
   { id: 3, code: '1400', name: 'VAT Input', type: 'asset', is_active: true },
   { id: 4, code: '2300', name: 'VAT Output', type: 'liability', is_active: true },
+  { id: 5, code: '3100', name: 'Retained Earnings', type: 'equity', is_active: true },
 ];
 
 describe('decideRoles (R9)', () => {
@@ -25,6 +26,7 @@ describe('decideRoles (R9)', () => {
     expect(roles.ap_control).toMatchObject({ id: 2, source: 'standard' });
     expect(roles.vat_input).toMatchObject({ id: 3, source: 'standard' });
     expect(roles.vat_output).toMatchObject({ id: 4, source: 'standard' });
+    expect(roles.retained_earnings).toMatchObject({ id: 5, source: 'standard' }); // migration 202
     expect(warnings).toEqual([]);
   });
 
@@ -51,7 +53,7 @@ describe('decideRoles (R9)', () => {
   test('an empty chart reports every role missing', () => {
     const { roles, warnings } = decideRoles([], []);
     expect(Object.values(roles).every(r => r === null)).toBe(true);
-    expect(warnings).toHaveLength(4);
+    expect(warnings).toHaveLength(5);
   });
 });
 

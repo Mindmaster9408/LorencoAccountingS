@@ -167,6 +167,11 @@ const PERMISSIONS = {
   'ap.payment.record':         ['admin', 'accountant', 'bookkeeper'],
   'ap.payment.void':           ['admin', 'accountant'],
   'ap.purchase_order.approve': ['admin', 'accountant'],
+  // Supplier credit notes (migration 203) — same roles as customer credit notes
+  'ap.credit_note.view':   ['admin', 'accountant', 'bookkeeper', 'viewer'],
+  'ap.credit_note.create': ['admin', 'accountant', 'bookkeeper'],
+  'ap.credit_note.post':   ['admin', 'accountant'],
+  'ap.credit_note.void':   ['admin', 'accountant'],
 
   // Kept for backward compatibility — new routes use the granular keys above
   'ap.manage': ['admin', 'accountant', 'bookkeeper'],

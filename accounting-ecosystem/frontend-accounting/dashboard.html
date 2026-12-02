@@ -529,6 +529,17 @@
     <div class="main-content">
         <h1 style="margin-bottom: 30px;">Dashboard</h1>
 
+        <!-- Guided setup banner (getting-started.html) — shown until every setup step is done -->
+        <div id="setupBanner" style="display:none;margin-bottom:24px;padding:18px 22px;border-radius:14px;background:rgba(245,179,53,.1);border:1px solid rgba(245,179,53,.45);color:#e5e7eb;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;">
+                <div>
+                    <div style="font-size:16px;font-weight:700;color:#fbbf24;">Finish setting up Ledger Leo</div>
+                    <div id="setupBannerText" style="font-size:13px;color:#cbd5e1;margin-top:4px;"></div>
+                </div>
+                <a href="/accounting/getting-started.html" style="background:#f5b335;color:#111827;padding:9px 16px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;">Continue setup &rarr;</a>
+            </div>
+        </div>
+
         <!-- Pilot Action Queue -->
         <div class="section" id="actionQueueSection">
             <div class="action-queue-header">
@@ -771,6 +782,20 @@
             }
         }
 
+        async function loadSetupBanner() {
+            try {
+                const res = await fetchWithAuth(`${API_URL}/onboarding/status`);
+                if (!res.ok) return;
+                const data = await res.json();
+                if (!data.summary || data.summary.complete) return;
+                const next = (data.steps || []).find(s => s.key === data.summary.nextStep);
+                document.getElementById('setupBannerText').textContent =
+                    `${data.summary.done} of ${data.summary.total} steps done` + (next ? ` — next: ${next.title}` : '');
+                document.getElementById('setupBanner').style.display = 'block';
+            } catch (e) { /* non-critical — banner stays hidden */ }
+        }
+
+        loadSetupBanner();
         loadDashboard();
         loadActionQueue();
     </script>
