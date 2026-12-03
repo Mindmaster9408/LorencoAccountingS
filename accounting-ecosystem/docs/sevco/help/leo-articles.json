@@ -1,6 +1,6 @@
 {
   "app": "leo",
-  "note": "Ledger Leo help articles, batches 1+2 (2026-11-11, full coverage). Every button/screen name was checked against frontend-accounting/*.html. Seed as DRAFT with: node scripts/seed-sevco-help.js leo --write — a super user approves each in SEVCO → App Help (Ledger Leo). Free = how to use Leo; VAT/tax/accounting advice = paid Sean AI.",
+  "note": "Ledger Leo help articles, batches 1+2 (2026-11-11, full coverage). Every button/screen name was checked against frontend-accounting/*.html. Seed as DRAFT with: node scripts/seed-sevco-help.js leo --write — a super user approves each in SEVCO → App Help (Ledger Leo). Free = how to use Leo; VAT/tax/accounting advice = paid Sean AI. Batch 3 (2026-12-03): Getting started, Year-End Close + re-open + blocked, account roles, supplier credit notes + apply credit; updated eerste-stappe, maatskappy-profiel (logo), bank/dokumente, leer-sean (screen removed), verskaffers/regstel.",
   "articles": [
     {
       "slug": "begin/rekeningplan",
@@ -45,11 +45,11 @@
       ],
       "af": {
         "title": "Maatskappybesonderhede, logo en BTW-registrasie",
-        "body": "1. Gaan na Company → Company Profile.\n2. Basic Information: Company Name, Trading As, Registration Number. Klik Upload Logo vir die logo wat op fakture en kwotasies verskyn.\n3. Tax Information: Income Tax Number, VAT Registered? (en dan VAT Number), Financial Year End en VAT Submission Frequency.\n4. Contact Information en Banking Details (die bankbesonderhede verskyn op jou fakture).\n5. Klik Save Profile."
+        "body": "1. Gaan na Company → Company Profile.\n2. Basic Information: Company Name, Trading As, Registration Number.\n3. Logo: klik Upload Logo en kies 'n PNG of JPG onder 500 KB. Dit word dadelik gestoor en verskyn op fakture, kwotasies, state en Paytime-payslips. Remove haal dit weer af.\n4. Tax Information: Income Tax Number, VAT Registered? (dan VAT Number), Financial Year End en VAT Submission Frequency.\n5. Contact Information en Banking Details (die bankbesonderhede verskyn op jou fakture sodat kliënte weet waar om te betaal).\n6. Klik Save Profile.\nWys die stoor 'n fout, sê die boodskap presies wat verkeerd is (bv. dat die BTW-siklus gesluit is)."
       },
       "en": {
         "title": "Company details, logo and VAT registration",
-        "body": "1. Go to Company → Company Profile.\n2. Basic Information: Company Name, Trading As, Registration Number. Click Upload Logo for the logo shown on invoices and quotes.\n3. Tax Information: Income Tax Number, VAT Registered? (then VAT Number), Financial Year End and VAT Submission Frequency.\n4. Contact Information and Banking Details (the banking details appear on your invoices).\n5. Click Save Profile."
+        "body": "1. Go to Company → Company Profile.\n2. Basic Information: Company Name, Trading As, Registration Number.\n3. Logo: click Upload Logo and choose a PNG or JPG under 500 KB. It is saved at once and appears on invoices, quotes, statements and Paytime payslips. Remove takes it off again.\n4. Tax Information: Income Tax Number, VAT Registered? (then VAT Number), Financial Year End and VAT Submission Frequency.\n5. Contact Information and Banking Details (the banking details appear on your invoices so customers know where to pay).\n6. Click Save Profile.\nIf saving shows an error, the message says exactly what is wrong (e.g. that the VAT cycle is locked)."
       }
     },
     {
@@ -705,11 +705,11 @@
       ],
       "af": {
         "title": "Waar begin ek? Kontrolelys vir 'n nuwe maatskappy in Leo",
-        "body": "Doen dit in hierdie volgorde:\n1. Company → Company Profile: maatskappybesonderhede, logo, BTW-registrasie en finansiële jaareinde.\n2. Accounts → Chart of Accounts: klik Set up Default SA Chart of Accounts (of kies 'n Industry Template).\n3. Banking → Bank Transactions: + Add Account vir elke bankrekening, gekoppel aan sy grootboekrekening.\n4. Reports → Opening Balances: die saldo's van die vorige stelsel (as jy oorskakel).\n5. Customers → Customer List en Suppliers → Supplier List: kliënte en verskaffers.\n6. Customers → Products & Services: jou items en pryse.\n7. Begin werk: fakture, bankstate invoer en toeken.\nVra my oor enige van hierdie stappe vir die volle uitleg."
+        "body": "Die maklikste: gaan na Home → Getting started. Leo wys ses stappe en kyk self watter klaar is (sien ook die goue banier op die Dashboard).\nDie volgorde:\n1. Company → Company Profile: maatskappybesonderhede, logo, BTW-registrasie en finansiële jaareinde.\n2. Accounts → Chart of Accounts: die standaard-rekeningplan (of 'n Industry Template), en kyk dat Account roles nie Not set wys nie.\n3. Banking → Bank Transactions: 'n bankrekening vir elke bankrekening, gekoppel aan sy grootboekrekening.\n4. Reports → Opening Balances: die saldo's van die vorige stelsel (as jy oorskakel).\n5. Customers → Customer List en Suppliers → Supplier List: kliënte en verskaffers.\n6. Customers → Products & Services: jou items en pryse.\n7. Begin werk: fakture, bankstate invoer en toeken.\nVra my oor enige van die stappe vir die volle verduideliking."
       },
       "en": {
         "title": "Where do I start? Checklist for a new company in Leo",
-        "body": "Do it in this order:\n1. Company → Company Profile: company details, logo, VAT registration and financial year end.\n2. Accounts → Chart of Accounts: click Set up Default SA Chart of Accounts (or choose an Industry Template).\n3. Banking → Bank Transactions: + Add Account for each bank account, linked to its ledger account.\n4. Reports → Opening Balances: the balances from the previous system (if you are switching).\n5. Customers → Customer List and Suppliers → Supplier List: customers and suppliers.\n6. Customers → Products & Services: your items and prices.\n7. Start working: invoices, importing bank statements and allocating.\nAsk me about any of these steps for the full explanation."
+        "body": "Easiest: go to Home → Getting started. Leo shows six steps and checks itself which are done (see also the gold banner on the Dashboard).\nThe order:\n1. Company → Company Profile: company details, logo, VAT registration and financial year end.\n2. Accounts → Chart of Accounts: the standard chart (or an Industry Template), and check that Account roles shows no Not set.\n3. Banking → Bank Transactions: a bank account for each bank account, linked to its ledger account.\n4. Reports → Opening Balances: the balances from the previous system (if you are switching).\n5. Customers → Customer List and Suppliers → Supplier List: customers and suppliers.\n6. Customers → Products & Services: your items and prices.\n7. Start working: invoices, importing bank statements and allocating.\nAsk me about any of these steps for the full explanation."
       }
     },
     {
@@ -940,11 +940,11 @@
       ],
       "af": {
         "title": "'n Verskafferfaktuur of -betaling regstel",
-        "body": "• Verskafferfaktuur verkeerd: gaan na Suppliers → Supplier Invoices, klik Void by die faktuur (Void Invoice) en teken dit weer reg aan met + Record Invoice.\n• Verskafferbetaling verkeerd: gaan na Suppliers → Supplier Payments, klik Reverse by die betaling, gee opsioneel 'n rede en klik Reverse Payment. Die faktuur word weer oop.\n• Verskaffer se besonderhede: Suppliers → Supplier List → Edit.\nWenk: klik View by 'n betaling vir die besonderhede, of Print vir 'n afskrif."
+        "body": "• Verskafferfaktuur verkeerd: gaan na Suppliers → Supplier Invoices, klik Void by die faktuur (Void Invoice) en boek dit weer reg met + Record Invoice.\n• Void is net moontlik as daar geen betaling of kredietnota op die faktuur is nie. Draai eers die betaling terug en Void die kredietnota (Suppliers → Supplier Credit Notes).\n• Net 'n deel van die faktuur verkeerd, of goedere teruggestuur? Boek eerder 'n kredietnota: klik Credit note by die faktuur.\n• Verskafferbetaling verkeerd: gaan na Suppliers → Supplier Payments, klik Reverse by die betaling, gee opsioneel 'n rede en klik Reverse Payment. Die faktuur is dan weer oop.\n• Verskafferbesonderhede: Suppliers → Supplier List → Edit."
       },
       "en": {
         "title": "Correct a supplier invoice or payment",
-        "body": "• Supplier invoice wrong: go to Suppliers → Supplier Invoices, click Void on the invoice (Void Invoice) and record it again correctly with + Record Invoice.\n• Supplier payment wrong: go to Suppliers → Supplier Payments, click Reverse on the payment, optionally give a reason and click Reverse Payment. The invoice becomes open again.\n• Supplier details: Suppliers → Supplier List → Edit.\nTip: click View on a payment for its details, or Print for a copy."
+        "body": "• Supplier invoice wrong: go to Suppliers → Supplier Invoices, click Void on the invoice (Void Invoice) and record it again correctly with + Record Invoice.\n• Void is only possible when there is no payment or credit note on the invoice. First reverse the payment and Void the credit note (Suppliers → Supplier Credit Notes).\n• Only part of the invoice wrong, or goods returned? Rather record a credit note: click Credit note on the invoice.\n• Supplier payment wrong: go to Suppliers → Supplier Payments, click Reverse on the payment, optionally give a reason and click Reverse Payment. The invoice becomes open again.\n• Supplier details: Suppliers → Supplier List → Edit."
       }
     },
     {
@@ -1074,12 +1074,12 @@
         "upload"
       ],
       "af": {
-        "title": "'n Dokument (strokie, faktuur) by 'n banklyn heg",
-        "body": "1. Gaan na Banking → Bank Transactions.\n2. Klik die 📎-ikoon by die banklyn.\n3. Kies die lêer(s) en laai op.\n4. Om die aangehegte dokumente te sien, klik die knoppie langs die 📎 — die 📎 Attachments-venster wys hulle en jy kan dit aflaai (Download)."
+        "title": "'n Dokument (strokie, faktuur) by 'n banklyn aanheg",
+        "body": "1. Gaan na Banking → Bank Transactions.\n2. Klik die 📎-ikoon op die banklyn. Die 📎 Attachments-venster maak oop.\n3. Klik Click to upload (of sleep die lêer in) — prente, PDF, Word, Excel, CSV of TXT, tot 10 MB.\n4. Die lêer verskyn in die lys: Download om dit oop te maak, Delete om dit te verwyder.\nDie 📄-knoppie langs 📎 wys hoeveel dokumente aangeheg is. Dokumente word veilig op die bediener gestoor, nie op jou rekenaar nie."
       },
       "en": {
         "title": "Attach a document (slip, invoice) to a bank line",
-        "body": "1. Go to Banking → Bank Transactions.\n2. Click the 📎 icon on the bank line.\n3. Choose the file(s) and upload.\n4. To see the attached documents, click the button next to the 📎 — the 📎 Attachments window shows them and you can Download them."
+        "body": "1. Go to Banking → Bank Transactions.\n2. Click the 📎 icon on the bank line. The 📎 Attachments window opens.\n3. Click Click to upload (or drag the file in) — images, PDF, Word, Excel, CSV or TXT, up to 10 MB.\n4. The file appears in the list: Download to open it, Delete to remove it.\nThe 📄 button next to 📎 shows how many documents are attached. Documents are stored safely on the server, not on your computer."
       }
     },
     {
@@ -1453,8 +1453,8 @@
     },
     {
       "slug": "maatskappy/leer-sean",
-      "screen_url": "/accounting/company.html#teach-sean",
-      "screen_name": "Company Profile → Teach Sean",
+      "screen_url": "/accounting/bank.html",
+      "screen_name": "Bank Transactions",
       "tags": [
         "sean",
         "leer",
@@ -1467,12 +1467,12 @@
         "remember"
       ],
       "af": {
-        "title": "Sean iets leer oor hierdie maatskappy (Teach Sean)",
-        "body": "1. Gaan na Sean AI → Teach Sean (of Company Profile → Teach Sean AI Assistant).\n2. Onder What Sean Knows sien jy wat hy reeds weet.\n3. By Teach Sean Something New kies jy 'n Category en tik by What should Sean know? die reël, bv. \"Alle betalings aan ENGEN is brandstof vir die bakkie\". Die knoppies Formal Style, Expense Rule en Month-End gee voorbeelde.\n4. Klik 💾 Save Knowledge.\nDit geld net vir hierdie maatskappy."
+        "title": "Hoe leer Sean? (Daar is nie meer 'n \"Teach Sean\"-skerm nie)",
+        "body": "Die ou Teach Sean-skerm is verwyder. Sean leer nou self uit wat in hierdie maatskappy geboek word:\n• Elke keer as jy 'n banklyn toeken en boek, onthou Sean dit vir soortgelyke lyne van hierdie maatskappy.\n• Op Banking → Bank Transactions wys die AI-knoppie by 'n lyn Sean se voorstel, hoekom, en die ander moontlikhede.\n• Vir lyne wat altyd dieselfde is, kan jy op Banking → Bank Rules 'n reël maak.\nDit geld net vir hierdie maatskappy — Sean neem nie een kliënt se toekennings na 'n ander toe nie."
       },
       "en": {
-        "title": "Teach Sean something about this company (Teach Sean)",
-        "body": "1. Go to Sean AI → Teach Sean (or Company Profile → Teach Sean AI Assistant).\n2. Under What Sean Knows you see what he already knows.\n3. Under Teach Sean Something New choose a Category and type the rule under What should Sean know?, e.g. \"All payments to ENGEN are fuel for the bakkie\". The Formal Style, Expense Rule and Month-End buttons give examples.\n4. Click 💾 Save Knowledge.\nIt applies to this company only."
+        "title": "How does Sean learn? (There is no \"Teach Sean\" screen any more)",
+        "body": "The old Teach Sean screen was removed. Sean now learns by itself from what is posted in this company:\n• Every time you allocate and post a bank line, Sean remembers it for similar lines of this company.\n• On Banking → Bank Transactions the AI button on a line shows Sean's suggestion, why, and the alternatives.\n• For lines that are always the same, you can create a rule on Banking → Bank Rules.\nIt applies to this company only — Sean never carries one client's allocations over to another."
       }
     },
     {
@@ -1758,6 +1758,196 @@
       "en": {
         "title": "The Contacts screen (customers and suppliers together)",
         "body": "Company → Contacts shows customers and suppliers in one list (filter with Customers or Suppliers).\n1. Click + Add New Contact. Choose the Contact Type, fill in Contact Name, Email Address and the other details.\n2. Under Financial: Payment Terms, Credit Limit, bank details, and the default Sales Account / Purchases Account.\n3. Under Addresses: physical and postal address.\n4. Click Save Contact. Edit with ✏️ or Edit Contact.\nFor invoices and payments you still use the Customers and Suppliers screens."
+      }
+    },
+    {
+      "slug": "begin/getting-started",
+      "screen_url": "/accounting/getting-started.html",
+      "screen_name": "Getting started",
+      "tags": [
+        "begin",
+        "start",
+        "getting started",
+        "opstel",
+        "setup",
+        "kontrolelys",
+        "checklist",
+        "stappe",
+        "steps",
+        "banier",
+        "banner",
+        "nuwe maatskappy",
+        "new company"
+      ],
+      "af": {
+        "title": "Getting started: die opstel-kontrolelys vir 'n nuwe maatskappy",
+        "body": "1. Gaan na Home → Getting started (of klik Continue setup op die goue banier \"Finish setting up Ledger Leo\" op die Dashboard).\n2. Daar is ses stappe: Company details, VAT, Chart of accounts, Bank account, Opening balances en Invoice details. Leo kyk self na jou regte data — 'n stap word eers groen (Done) as dit regtig klaar is.\n3. Klik die knoppie by 'n stap om dit te doen, bv. Use the standard chart (recommended) vir die rekeningplan, Set up VAT rates, of Add bank account.\n4. Geld 'n stap nie vir jou nie? Klik die antwoord wat pas: We are not VAT registered, New business — nothing to bring over, Already entered with a journal, of We do not send invoices from Leo. Die stap wys dan Not applicable.\n5. Verkeerd gekies? Klik Undo by daardie stap.\nDie banier verdwyn sodra al ses stappe klaar is. Net 'n admin of rekenmeester kan 'n stap as nie van toepassing merk."
+      },
+      "en": {
+        "title": "Getting started: the setup checklist for a new company",
+        "body": "1. Go to Home → Getting started (or click Continue setup on the gold \"Finish setting up Ledger Leo\" banner on the Dashboard).\n2. There are six steps: Company details, VAT, Chart of accounts, Bank account, Opening balances and Invoice details. Leo checks your real data itself — a step only turns green (Done) when it is really finished.\n3. Click the button on a step to do it, e.g. Use the standard chart (recommended) for the chart of accounts, Set up VAT rates, or Add bank account.\n4. Does a step not apply to you? Click the answer that fits: We are not VAT registered, New business — nothing to bring over, Already entered with a journal, or We do not send invoices from Leo. The step then shows Not applicable.\n5. Chose wrong? Click Undo on that step.\nThe banner disappears once all six steps are done. Only an admin or accountant can mark a step as not applicable."
+      }
+    },
+    {
+      "slug": "rekeninge/jaareinde",
+      "screen_url": "/accounting/year-end.html",
+      "screen_name": "Year-End Close",
+      "tags": [
+        "jaareinde",
+        "year end",
+        "year-end",
+        "afsluit",
+        "close",
+        "finansiele jaar",
+        "financial year",
+        "retained earnings",
+        "behoue inkomste",
+        "sluit jaar",
+        "lock year"
+      ],
+      "af": {
+        "title": "Die finansiële jaar afsluit (Year-End Close)",
+        "body": "1. Gaan na Accounts → Year-End Close. Leo wys jou finansiële jare (uit die jaareinde op Company Profile): Closed, Not closed of Current year.\n2. Klik Review & close by die jaar. Niks word nog geskryf nie — Leo wys eers:\n   • 1. Checks: ✖ moet eers reggemaak word; ⚠ is 'n waarskuwing (bv. konsep-joernale of bank-lyne wat nog nie toegeken is nie).\n   • 2. Result for the year: inkomste, uitgawes, wins of verlies en na watter Retained Earnings-rekening dit gaan.\n   • 3. Lock the year: watter periodes gesluit of geskep word.\n   • 4. Closing journal: elke reël van die afsluitingsjoernaal.\n3. Merk die blokkie \"I have checked the figures above…\" en klik Close (bv. Close FY2026).\nDie jaar se wins gaan na Retained Earnings en die hele jaar word gesluit. Jou winsstaat vir daardie jaar wys steeds die regte syfers. Net 'n admin of rekenmeester kan afsluit."
+      },
+      "en": {
+        "title": "Close the financial year (Year-End Close)",
+        "body": "1. Go to Accounts → Year-End Close. Leo shows your financial years (from the year end on Company Profile): Closed, Not closed or Current year.\n2. Click Review & close on the year. Nothing is written yet — Leo first shows:\n   • 1. Checks: ✖ must be fixed first; ⚠ is a warning (e.g. draft journals or bank lines not allocated yet).\n   • 2. Result for the year: income, expenses, profit or loss and which Retained Earnings account it goes to.\n   • 3. Lock the year: which periods are locked or created.\n   • 4. Closing journal: every line of the closing journal.\n3. Tick \"I have checked the figures above…\" and click Close (e.g. Close FY2026).\nThe year's profit moves to Retained Earnings and the whole year is locked. Your profit and loss report for that year still shows the real figures. Only an admin or accountant can close a year."
+      }
+    },
+    {
+      "slug": "rekeninge/jaar-heropen",
+      "screen_url": "/accounting/year-end.html",
+      "screen_name": "Year-End Close",
+      "tags": [
+        "heropen",
+        "re-open",
+        "reopen",
+        "jaareinde",
+        "year end",
+        "ontsluit",
+        "unlock",
+        "fout",
+        "mistake",
+        "ongedaan",
+        "undo"
+      ],
+      "af": {
+        "title": "'n Afgeslote jaar heropen",
+        "body": "1. Gaan na Accounts → Year-End Close.\n2. Klik Re-open by die jaar wat Closed is.\n3. Tik die rede in (minstens 5 karakters) en bevestig.\nLeo draai die afsluitingsjoernaal terug (op die jaareinde-datum), ontsluit die jaar se periodes en hou die afsluiting as geskiedenis (Re-opened … met die rede). Jy kan die jaar daarna weer afsluit.\nLet wel:\n• Net 'n admin kan 'n jaar heropen.\n• Is 'n latere jaar ook afgesluit? Heropen eers die nuutste jaar.\n• 'n Afsluitingsjoernaal kan nie op Journal Entries teruggedraai word nie — gebruik altyd Re-open."
+      },
+      "en": {
+        "title": "Re-open a closed year",
+        "body": "1. Go to Accounts → Year-End Close.\n2. Click Re-open on the year that is Closed.\n3. Type the reason (at least 5 characters) and confirm.\nLeo reverses the closing journal (on the year-end date), unlocks the year's periods and keeps the close as history (Re-opened … with the reason). You can close the year again afterwards.\nNote:\n• Only an admin can re-open a year.\n• Is a later year closed too? Re-open the newest year first.\n• A closing journal cannot be reversed on Journal Entries — always use Re-open."
+      }
+    },
+    {
+      "slug": "probleem/jaareinde-geweier",
+      "screen_url": "/accounting/year-end.html",
+      "screen_name": "Year-End Close",
+      "tags": [
+        "probleem",
+        "problem",
+        "jaareinde",
+        "year end",
+        "kan nie afsluit",
+        "cannot close",
+        "geweier",
+        "refused",
+        "fout",
+        "error",
+        "retained earnings",
+        "periode",
+        "period"
+      ],
+      "af": {
+        "title": "Die jaareinde wil nie afsluit nie (✖ by Checks)",
+        "body": "Die Checks-afdeling sê presies wat keer. Die algemeenste:\n• \"…has not ended yet\": die jaar is nog nie verby nie. Sluit dit na die laaste dag af.\n• \"No Retained Earnings account is set\": gaan na Accounts → Chart of Accounts → Account roles, kies die rekening by Retained Earnings (year-end close) en klik Save.\n• \"Accounting period … runs past the financial year\": 'n periode op Period Management loop oor die jaar heen. Verdeel dit eers: 'n admin klik Delete by daardie periode (dit moet oop wees) en skep dan met Create Period een periode per finansiële jaar. Joernale word nie geraak nie.\n• \"…falls within a locked accounting period\": die jaareinde-datum is reeds gesluit. 'n Admin moet dit eers op Period Management ontsluit (🔓 Unlock (Admin)).\n• \"…overlap a year that is already closed\": die datums oorvleuel 'n afgeslote jaar.\n• \"Nothing to close\": daar is geen geboekte inkomste of uitgawes in daardie jaar nie.\nNa die regstelling: klik Re-check."
+      },
+      "en": {
+        "title": "The year-end will not close (✖ under Checks)",
+        "body": "The Checks section says exactly what is blocking. The most common:\n• \"…has not ended yet\": the year is not over yet. Close it after the last day.\n• \"No Retained Earnings account is set\": go to Accounts → Chart of Accounts → Account roles, choose the account for Retained Earnings (year-end close) and click Save.\n• \"Accounting period … runs past the financial year\": a period on Period Management runs past the year. Split it first: an admin clicks Delete on that period (it must be open) and then uses Create Period to create one period per financial year. Journals are not affected.\n• \"…falls within a locked accounting period\": the year-end date is already locked. An admin must unlock it on Period Management first (🔓 Unlock (Admin)).\n• \"…overlap a year that is already closed\": the dates overlap a closed year.\n• \"Nothing to close\": there is no posted income or expense in that year.\nAfter fixing it: click Re-check."
+      }
+    },
+    {
+      "slug": "rekeninge/rekeningrolle",
+      "screen_url": "/accounting/accounts.html",
+      "screen_name": "Chart of Accounts",
+      "tags": [
+        "rekeningrol",
+        "account roles",
+        "debiteure",
+        "debtors",
+        "krediteure",
+        "creditors",
+        "btw-rekening",
+        "vat account",
+        "retained earnings",
+        "beheerrekening",
+        "control account",
+        "not set"
+      ],
+      "af": {
+        "title": "Rekeningrolle: watter rekening is debiteure, krediteure, BTW en Retained Earnings",
+        "body": "1. Gaan na Accounts → Chart of Accounts. Bo-aan is die Account roles-afdeling.\n2. Elke rol wys watter rekening Leo gebruik: Accounts Receivable (debtors control), Accounts Payable (creditors control), VAT Input, VAT Output en Retained Earnings (year-end close).\n3. Standard (…) beteken Leo gebruik die standaard-rekeningkode. Not set (rooi) beteken daar is nog geen rekening nie.\n4. Om 'n ander rekening te kies: kies dit in die lys by die rol en klik Save.\nFakture, betalings, die BTW201 en die jaareinde gebruik hierdie rekeninge — as 'n rol Not set is, weier Leo om daardie dinge te boek totdat dit gekies is."
+      },
+      "en": {
+        "title": "Account roles: which account is debtors, creditors, VAT and Retained Earnings",
+        "body": "1. Go to Accounts → Chart of Accounts. At the top is the Account roles section.\n2. Each role shows which account Leo uses: Accounts Receivable (debtors control), Accounts Payable (creditors control), VAT Input, VAT Output and Retained Earnings (year-end close).\n3. Standard (…) means Leo uses the standard account code. Not set (red) means there is no account yet.\n4. To choose another account: pick it in the list next to the role and click Save.\nInvoices, payments, the VAT201 and the year-end use these accounts — if a role is Not set, Leo refuses to post those until one is chosen."
+      }
+    },
+    {
+      "slug": "verskaffers/kredietnota",
+      "screen_url": "/accounting/supplier-credit-notes.html",
+      "screen_name": "Supplier Credit Notes",
+      "tags": [
+        "verskaffer",
+        "supplier",
+        "kredietnota",
+        "credit note",
+        "terugstuur",
+        "return",
+        "retour",
+        "afslag",
+        "discount",
+        "oorbetaal",
+        "overcharge",
+        "krediet"
+      ],
+      "af": {
+        "title": "'n Kredietnota van 'n verskaffer inboek",
+        "body": "1. Gaan na Suppliers → Supplier Credit Notes en klik + New credit note — of op Suppliers → Supplier Invoices klik Credit note by die faktuur (dan is alles klaar ingevul).\n2. Kies die Supplier, en by Against invoice (optional) die faktuur waarteen die krediet is.\n3. Tik die verskaffer se Supplier's credit note number en die Date in.\n4. Reëls: kies die Account waarheen die oorspronklike koste gegaan het, en vul die bedrag en VAT in. Merk Amounts include VAT as jou bedrae BTW insluit.\n5. Klik Save & post (of Save draft om later te boek).\nLeo verminder dan wat jy die verskaffer skuld, en draai die koste en die BTW wat jy geëis het terug. Teen 'n faktuur gaan die krediet direk van daardie faktuur af. 'n Geboekte kredietnota kan nie gewysig word nie — klik Void (die joernaal word teruggedraai) en boek 'n nuwe een."
+      },
+      "en": {
+        "title": "Record a credit note from a supplier",
+        "body": "1. Go to Suppliers → Supplier Credit Notes and click + New credit note — or on Suppliers → Supplier Invoices click Credit note on the invoice (everything is then filled in).\n2. Choose the Supplier and, under Against invoice (optional), the invoice the credit is for.\n3. Type the supplier's Supplier's credit note number and the Date.\n4. Lines: choose the Account the original cost was booked to, and fill in the amount and VAT. Tick Amounts include VAT if your amounts include VAT.\n5. Click Save & post (or Save draft to post later).\nLeo then reduces what you owe the supplier and reverses the cost and the VAT you claimed. Against an invoice, the credit comes straight off that invoice. A posted credit note cannot be edited — click Void (the journal is reversed) and record a new one."
+      }
+    },
+    {
+      "slug": "verskaffers/krediet-toeken",
+      "screen_url": "/accounting/supplier-credit-notes.html",
+      "screen_name": "Supplier Credit Notes",
+      "tags": [
+        "verskaffer",
+        "supplier",
+        "krediet",
+        "credit",
+        "toeken",
+        "apply",
+        "allocate",
+        "onbestee",
+        "unapplied",
+        "kredietnota",
+        "credit note",
+        "faktuur",
+        "invoice"
+      ],
+      "af": {
+        "title": "Oorblywende verskafferkrediet teen 'n ander faktuur toeken",
+        "body": "'n Kredietnota sonder faktuur (of een groter as wat op die faktuur oop was) laat krediet op die verskaffer se rekening. So ken jy dit teen 'n faktuur toe:\n1. Gaan na Suppliers → Supplier Credit Notes en klik op die kredietnota (die Unapplied-kolom wys hoeveel krediet oor is).\n2. Onder Apply … unapplied credit to an invoice: kies die faktuur van daardie verskaffer.\n3. Vul 'n bedrag in, of laat dit leeg om soveel moontlik toe te ken.\n4. Klik Apply credit.\nDie faktuur se oop bedrag daal dadelik (ook op die betaalskerm en Supplier Aging). Applied to wys waarteen die krediet toegeken is. Net 'n admin of rekenmeester kan krediet toeken."
+      },
+      "en": {
+        "title": "Apply leftover supplier credit to another invoice",
+        "body": "A credit note without an invoice (or one larger than what was still open on the invoice) leaves credit on the supplier's account. To apply it to an invoice:\n1. Go to Suppliers → Supplier Credit Notes and click the credit note (the Unapplied column shows how much credit is left).\n2. Under Apply … unapplied credit to an invoice: choose the invoice of that supplier.\n3. Fill in an amount, or leave it empty to apply as much as possible.\n4. Click Apply credit.\nThe invoice's open amount drops at once (also on the payment screen and Supplier Aging). Applied to shows what the credit was applied to. Only an admin or accountant can apply credit."
       }
     }
   ]
