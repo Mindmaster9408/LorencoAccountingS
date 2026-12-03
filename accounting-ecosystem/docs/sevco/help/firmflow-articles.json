@@ -1,0 +1,48 @@
+{
+  "app": "firmflow",
+  "note": "Firmflow help articles, batch 1 (2026-12-03): Dividends Tax cycle. Every button/screen name was checked against frontend-practice/dividends.html + js/dividends.js. Firmflow has NO help bot yet (sean/help/knowledge.js APPS has only paytime/leo/insights) — these wait here until Firmflow gets one; then add the APPS entry and seed as DRAFT with: node scripts/seed-sevco-help.js firmflow --write. Free = how to use Firmflow; tax advice = paid Sean AI.",
+  "articles": [
+    {
+      "slug": "dividende/verklaar",
+      "screen_url": "/practice/dividends.html",
+      "screen_name": "Dividends Tax",
+      "tags": ["dividend", "dividende", "dividends tax", "dividendbelasting", "verklaar", "declare", "aandeelhouers", "shareholders", "exempt", "vrygestel", "DTA", "reduced"],
+      "af": {
+        "title": "'n Dividend verklaar en die dividendbelasting uitwerk",
+        "body": "1. Gaan na Compliance & Tax → Dividends Tax en klik + Declare dividend.\n2. Kies die kliënt, tik die totale dividend, die verklaringsdatum en die betaaldatum, en (opsioneel) 'n beskrywing soos \"Interim dividend 2026\".\n3. Firmflow haal die aandeelhouers met hul persentasies uit die kliënt se Secretarial-register en verdeel die dividend. Is daar geen aandeelhouers nie, voeg hulle onder Secretarial by of tik hulle hier.\n4. Kyk by elke aandeelhouer na die tipe (Individual, Trust, SA resident company, Other) en die behandeling:\n   • Taxable — die standaardkoers (20% vir dividende betaal vanaf 22 Feb 2017).\n   • Exempt — bv. 'n SA-maatskappy; merk Written declaration received en gee die rede.\n   • Reduced — 'n laer koers volgens 'n belastingverdrag; tik die koers en die rede.\n5. Firmflow wys die belasting per aandeelhouer, die totale belasting, die netto bedrag aan die aandeelhouers en die sperdatum (die laaste dag van die maand ná betaling). Klik Save.\nSolank die dividend op Declared staan, kan jy dit met Change wysig. Watter behandeling op 'n aandeelhouer van toepassing is, is belastingadvies."
+      },
+      "en": {
+        "title": "Declaring a dividend and working out the Dividends Tax",
+        "body": "1. Go to Compliance & Tax → Dividends Tax and click + Declare dividend.\n2. Choose the client, type the total dividend, the declaration date and the payment date, and (optionally) a description such as \"Interim dividend 2026\".\n3. Firmflow takes the shareholders and their percentages from the client's Secretarial register and splits the dividend. If there are no shareholders, add them under Secretarial or type them here.\n4. Check each shareholder's type (Individual, Trust, SA resident company, Other) and treatment:\n   • Taxable — the standard rate (20% for dividends paid from 22 Feb 2017).\n   • Exempt — e.g. an SA company; tick Written declaration received and give the reason.\n   • Reduced — a lower rate under a tax treaty; type the rate and the reason.\n5. Firmflow shows the tax per shareholder, the total tax, the net amount to the shareholders and the due date (the last day of the month after payment). Click Save.\nWhile the dividend is Declared you can edit it with Change. Which treatment applies to a shareholder is tax advice."
+      }
+    },
+    {
+      "slug": "dividende/siklus",
+      "screen_url": "/practice/dividends.html",
+      "screen_name": "Dividends Tax",
+      "tags": ["dividend", "siklus", "cycle", "stappe", "steps", "DTR01", "resolusie", "resolution", "PRN", "eFiling", "step back", "cancel", "overdue", "agterstallig"],
+      "af": {
+        "title": "Die dividend-siklus: van resolusie tot belasting betaal",
+        "body": "Elke dividend loop deur dieselfde stappe: Declared → Resolution signed → Paid to shareholders → DTR01 submitted → Tax paid to SARS → Completed.\n1. Maak die dividend oop in die lys (filter op kliënt of Open (not completed)).\n2. Klik die groen knoppie met die volgende stap (bv. Resolution signed →), vul die datum in, en waar gevra die verwysing (resolusie, eFiling-verwysing, of die bedrag en PRN van die SARS-betaling). Klik Save.\n3. By Paid to shareholders skuif die sperdatum vir die DTR01 en die belasting na die einde van die maand ná daardie datum.\n4. 'n Dividend waarvan die belasting ná die sperdatum nog nie betaal is nie, wys OVERDUE.\nFout gemaak? Step back gaan een stap terug — 'n rede is verpligtend en daardie stap se datum en verwysing word skoongemaak. Cancel dividend kanselleer dit met 'n rede. Alles staan onder History.\nFirmflow hou net die siklus by — die DTR01 self word steeds op eFiling ingedien."
+      },
+      "en": {
+        "title": "The dividend cycle: from resolution to tax paid",
+        "body": "Every dividend goes through the same steps: Declared → Resolution signed → Paid to shareholders → DTR01 submitted → Tax paid to SARS → Completed.\n1. Open the dividend in the list (filter by client or Open (not completed)).\n2. Click the green button with the next step (e.g. Resolution signed →), fill in the date and, where asked, the reference (resolution, eFiling reference, or the amount and PRN of the SARS payment). Click Save.\n3. At Paid to shareholders the due date for the DTR01 and the tax moves to the end of the month after that date.\n4. A dividend whose tax is still unpaid after the due date shows OVERDUE.\nMade a mistake? Step back goes back one step — a reason is required and that step's date and reference are cleared. Cancel dividend cancels it with a reason. Everything is listed under History.\nFirmflow only tracks the cycle — the DTR01 itself is still submitted on eFiling."
+      }
+    },
+    {
+      "slug": "dividende/leo-kontrole",
+      "screen_url": "/practice/dividends.html",
+      "screen_name": "Dividends Tax",
+      "tags": ["dividend", "ledger leo", "leo", "kontrole", "check", "rekon", "reconciliation", "agrees", "differs", "possible match", "not found", "not set up", "account roles"],
+      "af": {
+        "title": "'n Dividend nagaan teen die kliënt se Ledger Leo-boeke",
+        "body": "As die kliënt op Ledger Leo is, wys die dividend onderaan Check against Ledger Leo (read-only). Firmflow lees net — dit boek of verander niks in Leo nie.\nDit gaan drie dinge na:\n• Dividend declared in the books — die verklaring (Dividends Payable + Dividends Tax Payable) teen die totale dividend.\n• Paid to shareholders (net, from the bank) — bankbetalings na Dividends Payable teen die netto bedrag.\n• Dividends Tax paid to SARS (from the bank) — bankbetalings na Dividends Tax Payable teen die belasting.\nElke kontrole wys Agrees, Differs (met die verskil), Possible match, Not found, Not yet (stap nog nie bereik nie), Not needed (geen belasting nie) of Not set up, met die Leo-inskrywings daarby.\nPossible match of Not set up: die rekening is nog nie in die kliënt se Leo gekies nie. Gaan in die kliënt se Leo na Accounts → Chart of Accounts → Account roles en kies Dividends Payable en Dividends Tax Payable (withheld for SARS). Tot dan soek Firmflow bankreëls wat dividende noem.\nSien jy 'n boodskap dat jy nie genooi is nie? Die praktyk-eienaar kan jou op die ECO Hub (Users → client access) toegang tot die kliënt gee."
+      },
+      "en": {
+        "title": "Checking a dividend against the client's Ledger Leo books",
+        "body": "If the client is on Ledger Leo, the dividend shows Check against Ledger Leo (read-only) at the bottom. Firmflow only reads — it posts or changes nothing in Leo.\nIt checks three things:\n• Dividend declared in the books — the declaration (Dividends Payable + Dividends Tax Payable) against the total dividend.\n• Paid to shareholders (net, from the bank) — bank payments to Dividends Payable against the net amount.\n• Dividends Tax paid to SARS (from the bank) — bank payments to Dividends Tax Payable against the tax.\nEach check shows Agrees, Differs (with the difference), Possible match, Not found, Not yet (step not reached), Not needed (no tax) or Not set up, with the Leo entries next to it.\nPossible match or Not set up: the account has not been chosen in the client's Leo yet. In the client's Leo go to Accounts → Chart of Accounts → Account roles and choose Dividends Payable and Dividends Tax Payable (withheld for SARS). Until then Firmflow looks for bank lines that mention dividends.\nSee a message that you have not been invited? The practice owner can give you access to the client on the ECO Hub (Users → client access)."
+      }
+    }
+  ]
+}

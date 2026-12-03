@@ -1,6 +1,6 @@
 {
   "app": "leo",
-  "note": "Ledger Leo help articles, batches 1+2 (2026-11-11, full coverage). Every button/screen name was checked against frontend-accounting/*.html. Seed as DRAFT with: node scripts/seed-sevco-help.js leo --write — a super user approves each in SEVCO → App Help (Ledger Leo). Free = how to use Leo; VAT/tax/accounting advice = paid Sean AI. Batch 3 (2026-12-03): Getting started, Year-End Close + re-open + blocked, account roles, supplier credit notes + apply credit; updated eerste-stappe, maatskappy-profiel (logo), bank/dokumente, leer-sean (screen removed), verskaffers/regstel.",
+  "note": "Ledger Leo help articles, batches 1+2 (2026-11-11, full coverage). Every button/screen name was checked against frontend-accounting/*.html. Seed as DRAFT with: node scripts/seed-sevco-help.js leo --write — a super user approves each in SEVCO → App Help (Ledger Leo). Free = how to use Leo; VAT/tax/accounting advice = paid Sean AI. Batch 3 (2026-12-03): Getting started, Year-End Close + re-open + blocked, account roles, supplier credit notes + apply credit; updated eerste-stappe, maatskappy-profiel (logo), bank/dokumente, leer-sean (screen removed), verskaffers/regstel. 2026-12-03: account roles updated (dividend roles, optional) + rekeninge/dividende (book dividends so Firmflow can check them).",
   "articles": [
     {
       "slug": "begin/rekeningplan",
@@ -1884,15 +1884,20 @@
         "retained earnings",
         "beheerrekening",
         "control account",
-        "not set"
+        "not set",
+        "dividende",
+        "dividends",
+        "dividendbelasting",
+        "dividends tax",
+        "optional"
       ],
       "af": {
         "title": "Rekeningrolle: watter rekening is debiteure, krediteure, BTW en Retained Earnings",
-        "body": "1. Gaan na Accounts → Chart of Accounts. Bo-aan is die Account roles-afdeling.\n2. Elke rol wys watter rekening Leo gebruik: Accounts Receivable (debtors control), Accounts Payable (creditors control), VAT Input, VAT Output en Retained Earnings (year-end close).\n3. Standard (…) beteken Leo gebruik die standaard-rekeningkode. Not set (rooi) beteken daar is nog geen rekening nie.\n4. Om 'n ander rekening te kies: kies dit in die lys by die rol en klik Save.\nFakture, betalings, die BTW201 en die jaareinde gebruik hierdie rekeninge — as 'n rol Not set is, weier Leo om daardie dinge te boek totdat dit gekies is."
+        "body": "1. Gaan na Accounts → Chart of Accounts. Bo-aan is die Account roles-afdeling.\n2. Elke rol wys watter rekening Leo gebruik: Accounts Receivable (debtors control), Accounts Payable (creditors control), VAT Input, VAT Output, Retained Earnings (year-end close), Dividends Payable en Dividends Tax Payable (withheld for SARS).\n3. Standard (…) beteken Leo gebruik die standaard-rekeningkode. Not set (rooi) beteken daar is nog geen rekening nie. Not set (optional) beteken die rol is opsioneel — Leo boek nooit self daarmee nie, so dit hou niks op nie.\n4. Om 'n ander rekening te kies: kies dit in die lys by die rol en klik Save.\nFakture, betalings, die BTW201 en die jaareinde gebruik die eerste vyf rolle — as een van hulle Not set is, weier Leo om daardie dinge te boek totdat dit gekies is. Die twee dividend-rolle word net gebruik wanneer jou rekenmeester in Firmflow 'n dividend teen jou boeke nagaan."
       },
       "en": {
         "title": "Account roles: which account is debtors, creditors, VAT and Retained Earnings",
-        "body": "1. Go to Accounts → Chart of Accounts. At the top is the Account roles section.\n2. Each role shows which account Leo uses: Accounts Receivable (debtors control), Accounts Payable (creditors control), VAT Input, VAT Output and Retained Earnings (year-end close).\n3. Standard (…) means Leo uses the standard account code. Not set (red) means there is no account yet.\n4. To choose another account: pick it in the list next to the role and click Save.\nInvoices, payments, the VAT201 and the year-end use these accounts — if a role is Not set, Leo refuses to post those until one is chosen."
+        "body": "1. Go to Accounts → Chart of Accounts. At the top is the Account roles section.\n2. Each role shows which account Leo uses: Accounts Receivable (debtors control), Accounts Payable (creditors control), VAT Input, VAT Output, Retained Earnings (year-end close), Dividends Payable and Dividends Tax Payable (withheld for SARS).\n3. Standard (…) means Leo uses the standard account code. Not set (red) means there is no account yet. Not set (optional) means the role is optional — Leo never posts with it itself, so nothing is held up.\n4. To choose another account: pick it in the list next to the role and click Save.\nInvoices, payments, the VAT201 and the year-end use the first five roles — if one of them is Not set, Leo refuses to post those until one is chosen. The two dividend roles are only used when your accountant checks a dividend against your books in Firmflow."
       }
     },
     {
@@ -1948,6 +1953,33 @@
       "en": {
         "title": "Apply leftover supplier credit to another invoice",
         "body": "A credit note without an invoice (or one larger than what was still open on the invoice) leaves credit on the supplier's account. To apply it to an invoice:\n1. Go to Suppliers → Supplier Credit Notes and click the credit note (the Unapplied column shows how much credit is left).\n2. Under Apply … unapplied credit to an invoice: choose the invoice of that supplier.\n3. Fill in an amount, or leave it empty to apply as much as possible.\n4. Click Apply credit.\nThe invoice's open amount drops at once (also on the payment screen and Supplier Aging). Applied to shows what the credit was applied to. Only an admin or accountant can apply credit."
+      }
+    },
+    {
+      "slug": "rekeninge/dividende",
+      "screen_url": "/accounting/accounts.html",
+      "screen_name": "Chart of Accounts",
+      "tags": [
+        "dividend",
+        "dividende",
+        "dividends",
+        "dividendbelasting",
+        "dividends tax",
+        "DTR01",
+        "dividends payable",
+        "aandeelhouers",
+        "shareholders",
+        "firmflow",
+        "rekon",
+        "reconciliation"
+      ],
+      "af": {
+        "title": "Dividende in Leo boek sodat Firmflow dit kan nagaan",
+        "body": "As jou rekenmeester 'n dividend in Firmflow hanteer, kan Firmflow jou Leo-boeke daarteen nagaan. Dit lees net — Firmflow boek of verander niks in Leo nie.\n1. Kies eers die rekeninge: gaan na Accounts → Chart of Accounts → Account roles. Kies by Dividends Payable die rekening vir dividende verskuldig (standaard 2600) en by Dividends Tax Payable (withheld for SARS) die rekening vir die dividendbelasting wat jy terughou. Is daar nog geen belastingrekening nie, skep een (Liability) en kies dit. Klik Save.\n2. Boek die verklaring met 'n joernaal (Accounts → Journal Entries) op die verklaringsdatum: Dt die ekwiteitsrekening (bv. Retained Earnings), Kt Dividends Payable met die netto bedrag en Kt Dividends Tax Payable met die belasting.\n3. Boek die betaling aan die aandeelhouers vanaf die bankstaat na Dividends Payable.\n4. Boek die betaling aan SARS vanaf die bankstaat na Dividends Tax Payable.\nFirmflow wys dan by elke stap Agrees, Differs (met die verskil), Possible match of Not found, met die Leo-inskrywing daarby. Possible match beteken Firmflow het die bankbetaling net op die beskrywing gevind (bv. \"dividend\" of \"DTR01\") — kies die rekening in stap 1 vir 'n presiese kontrole.\nOf jy dividende só moet boek, en hoeveel belasting geld, is advies — vra jou rekenmeester."
+      },
+      "en": {
+        "title": "Booking dividends in Leo so Firmflow can check them",
+        "body": "If your accountant handles a dividend in Firmflow, Firmflow can check your Leo books against it. It only reads — Firmflow posts or changes nothing in Leo.\n1. First choose the accounts: go to Accounts → Chart of Accounts → Account roles. At Dividends Payable choose the account for dividends owed (standard 2600) and at Dividends Tax Payable (withheld for SARS) the account for the dividends tax you withhold. If there is no tax account yet, create one (Liability) and choose it. Click Save.\n2. Book the declaration with a journal (Accounts → Journal Entries) on the declaration date: Dr the equity account (e.g. Retained Earnings), Cr Dividends Payable with the net amount and Cr Dividends Tax Payable with the tax.\n3. Book the payment to the shareholders from the bank statement to Dividends Payable.\n4. Book the payment to SARS from the bank statement to Dividends Tax Payable.\nFirmflow then shows Agrees, Differs (with the difference), Possible match or Not found at each step, with the Leo entry next to it. Possible match means Firmflow found the bank payment only by its description (e.g. \"dividend\" or \"DTR01\") — choose the account in step 1 for an exact check.\nWhether you should book dividends this way, and how much tax applies, is advice — ask your accountant."
       }
     }
   ]
