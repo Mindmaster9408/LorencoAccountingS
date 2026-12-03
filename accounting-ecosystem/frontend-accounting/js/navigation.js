@@ -115,24 +115,15 @@ function createNavigation() {
         <div class="dropdown">
           <a href="/accounting/dashboard.html">Dashboard Overview</a>
           <a href="/accounting/getting-started.html">Getting started</a>
-          <a href="#">My Tasks</a>
-          <a href="#">Favorites</a>
-          <a href="#">Recent Activity</a>
         </div>
       </div>
-
-      <div class="nav-item">
-        <a href="#">Quick View</a>
-        <div class="dropdown">
-          <a href="#">Summary</a>
-          <a href="/accounting/cashflow.html">Cash Flow</a>
-          <a href="#">P&L Overview</a>
-          <a href="/accounting/balance-sheet.html">Balance Sheet Summary</a>
-        </div>
-      </div>
+      <!-- 2026-12-03 (Ruan): menu cleaned — every link opens a real screen. Links that
+           went nowhere (href="#") were removed; ideas worth building later are on
+           Leo's TODO list (docs/OUDIT_GIDS_* / SESSION_HANDOFF), not in the menu.
+           "Quick View" was removed: all its working links are under Reports. -->
 
       <div class="nav-item ${currentPage.includes('customer') || currentPage === 'invoices.html' || currentPage === 'products-services.html' || currentPage === 'quotes.html' || currentPage === 'credit-notes.html' ? 'active' : ''}">
-        <a href="#">Customers</a>
+        <a href="/accounting/customer-list.html">Customers</a>
         <div class="dropdown">
           <div class="dropdown-header">Sales</div>
           <a href="/accounting/customer-list.html">Customer List</a>
@@ -167,7 +158,6 @@ function createNavigation() {
         <div class="dropdown">
           <a href="/accounting/bank.html">Bank Transactions</a>
           <a href="/accounting/bank-reconciliation.html">Bank Reconciliation</a>
-          <a href="#">Payment Processing</a>
           <a href="/accounting/bank-rules.html">Bank Rules</a>
           <a href="/accounting/bank-staging.html">Import Review (Staging)</a>
           ${(() => { try { const u = JSON.parse(localStorage.getItem('user') || 'null'); return !!(u && u.isGlobalAdmin === true); } catch (e) { return false; } })()
@@ -212,7 +202,7 @@ function createNavigation() {
       </div>
 
       <div class="nav-item ${currentPage.includes('paye') || currentPage.includes('vat') ? 'active' : ''}">
-        <a href="#">Tax</a>
+        <a href="/accounting/vat.html">Tax</a>
         <div class="dropdown">
           <!-- payeNavGroup: hidden for UK companies (applyJurisdictionToNav
                below) — PAYE Reconciliation specifically is built around SA's
@@ -240,46 +230,27 @@ function createNavigation() {
           <a href="/accounting/settings.html">Company Settings</a>
           <a href="/accounting/contacts.html">Contacts</a>
           <a href="/accounting/users-permissions.html">Users &amp; Permissions</a>
-          <a href="#">Financial Year</a>
-          <a href="#">Tax Settings</a>
-          <a href="#">Backup &amp; Restore</a>
+          <a href="/accounting/company.html#tax-info">Tax &amp; Financial Year</a>
         </div>
       </div>
 
       <div class="nav-item ${currentPage === 'system-health.html' || currentPage === 'accounting-diagnostics.html' || currentPage === 'audit-log.html' || currentPage === 'audit-trail.html' || currentPage === 'pilot-smoke-tests.html' || currentPage === 'legacy-gl-import.html' ? 'active' : ''}">
-        <a href="#">Administration</a>
+        <a href="/accounting/audit-trail.html">Administration</a>
         <div class="dropdown">
           <div class="dropdown-header">Monitoring</div>
           <a href="/accounting/audit-trail.html">Audit Trail</a>
           <a href="/accounting/audit-log.html">Audit Log (Legacy)</a>
           <a href="/accounting/system-health.html">System Health</a>
           <a href="/accounting/accounting-diagnostics.html">Diagnostics &amp; Repair</a>
-          <a href="#">User Activity</a>
           <div class="dropdown-header">Data Management</div>
-          <a href="#">Data Export</a>
           <a href="/accounting/legacy-gl-import.html">Legacy GL Import</a>
-          <a href="#">Archive &amp; Delete</a>
-          <div class="dropdown-header">Security</div>
-          <a href="#">Security Log</a>
-          <a href="#">API Keys</a>
-          <a href="#">Integrations</a>
           <div class="dropdown-header">QA</div>
           <a href="/accounting/pilot-smoke-tests.html">Pilot Smoke Tests</a>
         </div>
       </div>
-
-      <div class="nav-item nav-item-ai">
-        <a href="#">Sean AI</a>
-        <div class="dropdown">
-          <div class="dropdown-header">AI Features</div>
-          <a href="#">AI Review Queue</a>
-          <div class="dropdown-header">Automation</div>
-          <a href="#">Document Upload</a>
-          <a href="#">OCR Processing</a>
-          <a href="#">Auto-categorization</a>
-          <a href="#">Approval Queue</a>
-        </div>
-      </div>
+      <!-- "Sean AI" menu removed 2026-12-03: none of its five links had a screen.
+           Sean works inside the screens (Bank Transactions allocation, Bank Rules,
+           supplier invoice scanning from Suppliers). -->
     </nav>
   `;
 

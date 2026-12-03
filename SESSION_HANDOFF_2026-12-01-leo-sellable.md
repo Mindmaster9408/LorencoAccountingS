@@ -251,3 +251,38 @@ year (FY end February): id 2 = FY2021, new ids 8–12 = FY2022–FY2026 (FY2024 
 One transaction with a guard + coverage check; backup table `zz_backup_co7_period_split_20261202`; DATA_FIX row in
 accounting_audit_log. No code change. No FK references accounting_periods.
 Note: nothing covers 2026-05-01 onwards yet (same as before — that is open by default).
+
+---
+
+# Part 7 — 2026-12-03: VAT page fixes + menu clean-up
+
+## What changed
+- **VAT (pushed 3a53aab + bc4d77a):** `services/vatSettlement.js` — a journal with only bank + VAT lines is a payment to / refund from SARS and is left out of the VAT201 headline, detail, "causes" list and category report. Shown in its own section on the VAT page and in the PDF/Excel downloads; added back in the control-account tie-out. Payable card says "VAT Refundable by SARS" / "No VAT due" when not payable. Entries reversed inside the same period (net R0) left out of the detail, with one note line. Tests `tests/vat-settlement.test.js` (12).
+- **Menu (`frontend-accounting/js/navigation.js`):** every link now opens a real screen. Removed ~20 `href="#"` links that went nowhere (Home: My Tasks/Favorites/Recent Activity; whole "Quick View" menu — its working links are under Reports; Banking: Payment Processing; Company: Backup & Restore; Administration: User Activity, Data Export, Archive & Delete, Security Log, API Keys, Integrations; whole "Sean AI" menu). Company → "Tax & Financial Year" opens `company.html#tax-info`. Top-level Customers / Tax / Administration now open a screen.
+
+## Leo TODO (ideas from the removed menu links — build only when asked)
+- **Data export / backup for the client** — download all company data (CSV/Excel per table or one archive). Most valuable of the list: clients ask "can I get my data out?" (POPIA, leaving the platform). Restore is a separate, risky job — not planned.
+- **Batch supplier payments** (old "Payment Processing") — select due supplier invoices, produce a bank payment file (FNB/ABSA/Standard Bank CSV).
+- **User activity / security log** for the client owner — who logged in, who changed what (audit_log already has the data; needs a client-facing screen).
+- **Sean review queue** — one screen for everything Sean suggested and still needs a person (bank allocations, OCR invoices). Today it lives inside Bank Transactions / Suppliers.
+- Not planned (dropped): My Tasks, Favorites, Recent Activity, Quick View, Archive & Delete, API Keys/Integrations in Leo (bot keys stay on the ECO profile, super users only).
+
+---
+
+# Part 8 — Firmflow Dividends Tax cycle (2026-12-03)
+
+## What changed
+- **Migration 207** (`207_practice_dividends.sql`, RUN): `practice_dividends`, `practice_dividend_lines`, `practice_dividend_events` (RLS, CHECKs: tax + net = total, exempt needs a reason, line company must match).
+- **Migration 208** (`208_account_roles_dividends.sql`, RUN): account roles `dividends_payable` + `dividends_tax_payable` (optional, so no warnings in Leo when unset).
+- `modules/practice/lib/dividend-tax.js`: rate (20% from 2017-02-22, 15% before; STC refused), due date (end of month after payment), split per shareholder, exemptions (SA company s64F with declaration, reduced DTA rate with reason), rounding to the largest line, cycle steps.
+- `modules/practice/dividends.js`: routes under `/api/practice/dividends` (summary, preview, list, declare, edit while declared, advance, undo with reason, cancel, `/:id/leo-recon`).
+- `modules/practice/lib/dividend-leo-recon.js`: READ-ONLY check against the client's Leo books (via eco_client link): declared / paid to shareholders / tax paid to SARS; falls back to description match ("possible") when the DT role isn't set. Access = super, practice owner, or invited staff.
+- Frontend: `frontend-practice/dividends.html` + `js/dividends.js` (no browser storage), nav item "Dividends Tax" in layout.js. Leo `accounts.html` shows optional roles as "Not set (optional)".
+
+## Verified
+- jest `tests/practice-dividends.test.js` (21) — full suite 1996 pass.
+- E2E `scripts/e2e/practice_dividends_e2e.js` 33/33 (co 51, isolation 61) and `practice_dividends_leo_e2e.js` 20/20 (temp link 51→61, journals in 61, all cleaned up).
+
+## Still to do
+- Ruan to walk through the screen once in the live app.
+- Wolfie/Lenny help article for the dividends cycle + choosing the Dividends Tax account role in Leo.

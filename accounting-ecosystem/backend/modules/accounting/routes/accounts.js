@@ -147,7 +147,7 @@ router.get('/roles', authenticate, hasPermission('account.view'), async (req, re
     const { roles, warnings } = await getAccountRoles(companyId);
     res.json({
       roles: ROLE_KEYS.map(key => ({
-        role: key, label: ROLES[key].label, expectedType: ROLES[key].type, standardCode: ROLES[key].code,
+        role: key, label: ROLES[key].label, expectedType: ROLES[key].type, standardCode: ROLES[key].code, optional: !!ROLES[key].optional,
         account: roles[key],
       })),
       warnings,

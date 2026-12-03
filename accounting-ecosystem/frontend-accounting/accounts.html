@@ -833,7 +833,7 @@
                     .filter(a => a.is_active !== false && a.type === r.expectedType)
                     .map(a => `<option value="${a.id}" ${r.account && r.account.id === a.id ? 'selected' : ''}>${esc(a.code)} — ${esc(a.name)}</option>`)
                     .join('');
-                const source = !r.account ? '<span style="color:#d32f2f;font-weight:600">Not set</span>'
+                const source = !r.account ? (r.optional ? '<span style="color:#888">Not set (optional)</span>' : '<span style="color:#d32f2f;font-weight:600">Not set</span>')
                     : r.account.source === 'set' ? 'Chosen' : 'Standard (' + esc(r.standardCode) + ')';
                 return `<tr>
                     <td><strong>${esc(r.label)}</strong></td>

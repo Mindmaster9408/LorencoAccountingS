@@ -101,6 +101,7 @@
         { key: 'tax-pipeline',       label: 'Tax Pipeline',       href: '/practice/tax-pipeline.html' },
         { key: 'tax-submissions',    label: 'Tax Submissions',    href: '/practice/tax-submissions.html' },
         { key: 'tax-payments',       label: 'Tax Payments',       href: '/practice/tax-payments.html' },
+        { key: 'dividends',          label: 'Dividends Tax',      href: '/practice/dividends.html' },
         { key: 'sars-recon',         label: 'SARS Recon',         href: '/practice/sars-recon.html' },
         { key: 'tax-disputes',        label: 'Tax Disputes',        href: '/practice/tax-disputes.html' },
         { key: 'tax-completion',     label: 'Tax Completion',     href: '/practice/tax-completion.html' },
@@ -161,7 +162,7 @@
             { keys: ['deadlines', 'compliance', 'compliance-packs'] },
             { keys: ['tax-dashboard', 'tax-actions', 'tax-checklists', 'tax-bulk-ops', 'tax-pipeline', 'tax-reports'] },
             { keys: ['taxpayer-profiles', 'provisional-tax', 'individual-tax', 'company-tax', 'tax-configs'] },
-            { keys: ['tax-submissions', 'tax-payments', 'sars-recon', 'tax-disputes', 'tax-completion'] }
+            { keys: ['tax-submissions', 'tax-payments', 'dividends', 'sars-recon', 'tax-disputes', 'tax-completion'] }
         ] },
         { label: 'Quality & Risk', icon: '🛡️', sections: [
             { keys: ['quality', 'risk-register', 'knowledge-base', 'practice-sop'] }

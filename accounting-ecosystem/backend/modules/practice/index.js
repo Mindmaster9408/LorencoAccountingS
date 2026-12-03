@@ -3462,6 +3462,12 @@ router.use('/tax-submissions', taxSubmissionsRouter);
 const taxPaymentsRouter = require('./tax-payments');
 router.use('/tax-payments', taxPaymentsRouter);
 
+// Dividends + Dividends Tax cycle (2026-12-03, migration 207) — the practice's
+// register of a client's dividend: split per shareholder, tax, DTR01, payment.
+// Posts nothing in the client's books.
+const dividendsRouter = require('./dividends');
+router.use('/dividends', dividendsRouter);
+
 // SARS Statement Reconciliation (Codebox 43)
 // Manual statement-line register and reconciliation against the payment ledger.
 // No SARS API. No bank feed. No automatic import.

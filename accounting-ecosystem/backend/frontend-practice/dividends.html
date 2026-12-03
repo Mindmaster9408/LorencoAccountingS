@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dividends Tax — Lorenco Practice</title>
+    <link rel="stylesheet" href="/practice/css/practice.css">
+    <style>
+        /* ── Layout ── */
+        .page-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:20px; }
+        .page-title  { font-size:1.4rem; font-weight:700; color:#e2e8f0; margin:0; }
+        .page-sub    { font-size:0.82rem; color:#718096; margin:4px 0 0; }
+
+        /* ── Summary cards ── */
+        .summary-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:10px; margin-bottom:22px; }
+        .sum-card { background:#1a202c; border:1px solid #2d3748; border-radius:8px; padding:12px 14px; cursor:pointer; transition:border-color .15s; }
+        .sum-card:hover { border-color:#4a5568; }
+        .sum-card.active { border-color:#667eea; background:#2d3748; }
+        .sum-card-count { font-size:1.5rem; font-weight:700; color:#e2e8f0; line-height:1; }
+        .sum-card-label { font-size:0.72rem; color:#a0aec0; margin-top:4px; text-transform:uppercase; letter-spacing:.04em; }
+        .c-alert { color:#fc8181; }
+        .c-warn  { color:#f6ad55; }
+        .c-ok    { color:#68d391; }
+        .c-info  { color:#63b3ed; }
+
+        /* ── Filter bar ── */
+        .filter-bar { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px; }
+        .filter-bar select, .filter-bar input { background:#1a202c; border:1px solid #2d3748; color:#e2e8f0; border-radius:6px; padding:6px 10px; font-size:0.82rem; }
+        .filter-bar select:focus, .filter-bar input:focus { outline:none; border-color:#667eea; }
+        .btn-sm         { padding:6px 14px; border-radius:6px; font-size:0.82rem; font-weight:600; cursor:pointer; border:none; }
+        .btn-primary-sm { background:#667eea; color:#fff; }
+        .btn-primary-sm:hover { background:#5a67d8; }
+        .btn-ghost-sm   { background:transparent; color:#a0aec0; border:1px solid #2d3748; }
+        .btn-ghost-sm:hover { border-color:#4a5568; color:#e2e8f0; }
+
+        /* ── Status pills ── */
+        .status-pill { font-size:0.68rem; font-weight:700; padding:3px 9px; border-radius:12px; text-transform:uppercase; letter-spacing:.04em; display:inline-block; }
+        .st-outstanding      { background:#3a2820; color:#fc8181; }
+        .st-partially_paid   { background:#3a2d1a; color:#f6ad55; }
+        .st-paid_in_full     { background:#1a3a2a; color:#68d391; }
+        .st-overpaid         { background:#2a2a40; color:#a78bfa; }
+        .st-refund_pending   { background:#1e2d4a; color:#90cdf4; }
+        .st-refund_received  { background:#1a3a2a; color:#68d391; }
+        .st-cancelled        { background:#252525; color:#4a5568; }
+
+        /* ── Direction badges ── */
+        .type-badge { font-size:0.65rem; font-weight:700; padding:2px 7px; border-radius:4px; text-transform:uppercase; }
+        .type-payable    { background:#3a2820; color:#fc8181; }
+        .type-refundable { background:#1e2d4a; color:#90cdf4; }
+
+        /* ── Table ── */
+        .sub-table { width:100%; border-collapse:collapse; font-size:0.82rem; }
+        .sub-table th { text-align:left; padding:8px 12px; font-size:0.72rem; font-weight:700; color:#718096; text-transform:uppercase; letter-spacing:.05em; border-bottom:1px solid #2d3748; }
+        .sub-table td { padding:9px 12px; border-bottom:1px solid #1e2535; color:#e2e8f0; vertical-align:middle; }
+        .sub-table tr:hover td { background:#1e2535; cursor:pointer; }
+
+        /* ── Modal overlay ── */
+        .modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.65); z-index:200; align-items:center; justify-content:center; padding:16px; }
+        .modal-overlay.open { display:flex; }
+        .modal-box { background:#1a202c; border:1px solid #2d3748; border-radius:12px; width:100%; max-width:700px; max-height:92vh; display:flex; flex-direction:column; }
+        .modal-box.wide { max-width:860px; }
+        .modal-header { display:flex; align-items:center; justify-content:space-between; padding:18px 22px 14px; border-bottom:1px solid #2d3748; flex-shrink:0; }
+        .modal-title  { font-size:1rem; font-weight:700; color:#e2e8f0; }
+        .modal-close  { background:none; border:none; color:#718096; font-size:1.3rem; cursor:pointer; }
+        .modal-close:hover { color:#e2e8f0; }
+        .modal-body   { padding:0; overflow-y:auto; flex:1; }
+        .modal-footer { padding:14px 22px; border-top:1px solid #2d3748; display:flex; gap:10px; justify-content:flex-end; flex-shrink:0; }
+
+        /* ── Tabs ── */
+        .tab-bar { display:flex; gap:0; border-bottom:1px solid #2d3748; padding:0 22px; flex-shrink:0; overflow-x:auto; }
+        .tab-btn { padding:11px 14px; font-size:0.8rem; font-weight:600; color:#718096; border:none; background:none; cursor:pointer; border-bottom:2px solid transparent; white-space:nowrap; }
+        .tab-btn.active { color:#667eea; border-bottom-color:#667eea; }
+        .tab-btn:hover:not(.active) { color:#a0aec0; }
+        .tab-content { padding:20px 22px; }
+
+        /* ── Forms ── */
+        .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+        .form-grid.full { grid-template-columns:1fr; }
+        .form-group { display:flex; flex-direction:column; gap:5px; }
+        .form-label { font-size:0.78rem; font-weight:600; color:#a0aec0; }
+        .form-input, .form-select, .form-textarea { background:#0f1724; border:1px solid #2d3748; color:#e2e8f0; border-radius:6px; padding:8px 10px; font-size:0.82rem; font-family:inherit; }
+        .form-input:focus, .form-select:focus, .form-textarea:focus { outline:none; border-color:#667eea; }
+        .form-textarea { resize:vertical; min-height:70px; }
+        .section-label { font-size:0.72rem; font-weight:700; color:#718096; text-transform:uppercase; letter-spacing:.05em; margin:16px 0 10px; }
+
+        /* ── Detail fields ── */
+        .detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:16px; }
+        .detail-field { background:#0f1724; border-radius:6px; padding:9px 11px; }
+        .detail-label { font-size:0.68rem; color:#718096; margin-bottom:2px; }
+        .detail-value { font-size:0.82rem; color:#e2e8f0; font-weight:600; }
+        .detail-value.amount { font-family:monospace; }
+
+        /* ── Event items ── */
+        .evidence-item { background:#0f1724; border:1px solid #2d3748; border-radius:8px; padding:12px 14px; margin-bottom:10px; }
+        .evidence-item-header { display:flex; align-items:center; gap:8px; margin-bottom:4px; }
+        .evidence-title { font-size:0.84rem; font-weight:600; color:#e2e8f0; flex:1; }
+        .evidence-meta  { font-size:0.74rem; color:#718096; }
+
+        /* ── Action buttons ── */
+        .btn-action   { padding:7px 16px; border-radius:7px; font-size:0.82rem; font-weight:700; cursor:pointer; border:none; }
+        .btn-primary  { background:#667eea; color:#fff; }
+        .btn-primary:hover { background:#5a67d8; }
+        .btn-warning  { background:#d97706; color:#fff; }
+        .btn-warning:hover { background:#b45309; }
+        .btn-success  { background:#38a169; color:#fff; }
+        .btn-success:hover { background:#276749; }
+        .btn-danger   { background:#e53e3e; color:#fff; }
+        .btn-danger:hover { background:#c53030; }
+        .btn-secondary{ background:transparent; border:1px solid #2d3748; color:#a0aec0; }
+        .btn-secondary:hover { border-color:#4a5568; color:#e2e8f0; }
+        .btn-action:disabled { opacity:.5; cursor:not-allowed; }
+
+        /* ── Alerts / messages ── */
+        .inline-msg { font-size:0.78rem; padding:10px 12px; border-radius:6px; margin-bottom:14px; }
+        .inline-msg.error   { background:#2d1515; color:#fc8181; border:1px solid #742a2a; }
+        .inline-msg.success { background:#1a3a2a; color:#68d391; border:1px solid #276749; }
+        .inline-msg.info    { background:#1e2d4a; color:#90cdf4; border:1px solid #2a4a7a; }
+
+        /* ── Empty / loading ── */
+        .empty-state { text-align:center; padding:48px 0; color:#718096; }
+        .empty-state-icon { font-size:2.5rem; margin-bottom:10px; }
+        .loading-state { text-align:center; padding:40px; color:#718096; font-size:0.85rem; }
+
+        /* ── Toast ── */
+        .toast { position:fixed; bottom:24px; right:24px; background:#2d3748; color:#e2e8f0; padding:12px 18px; border-radius:8px; font-size:0.83rem; z-index:999; opacity:0; transition:opacity .25s; pointer-events:none; max-width:360px; }
+        .toast.show { opacity:1; }
+        /* ── Dividends extras ── */
+        .st-declared             { background:#1e2d4a; color:#90cdf4; }
+        .st-resolution_signed    { background:#2a2a40; color:#a78bfa; }
+        .st-paid_to_shareholders { background:#3a2d1a; color:#f6ad55; }
+        .st-return_submitted     { background:#3a2d1a; color:#f6e05e; }
+        .st-tax_paid             { background:#1a3a2a; color:#9ae6b4; }
+        .st-completed            { background:#1a3a2a; color:#68d391; }
+        .overdue-tag { font-size:0.65rem; font-weight:700; color:#fc8181; margin-left:6px; }
+        .stepper { display:flex; gap:4px; margin:4px 0 18px; flex-wrap:wrap; }
+        .step { flex:1; min-width:110px; background:#0f1724; border:1px solid #2d3748; border-radius:6px; padding:8px 10px; font-size:0.72rem; color:#718096; }
+        .step.done { border-color:#276749; color:#68d391; }
+        .step.current { border-color:#667eea; color:#e2e8f0; }
+        .step b { display:block; font-size:0.74rem; margin-bottom:2px; }
+        .lines-table { width:100%; border-collapse:collapse; font-size:0.78rem; }
+        .lines-table th { text-align:left; padding:6px 6px; font-size:0.68rem; color:#718096; text-transform:uppercase; border-bottom:1px solid #2d3748; }
+        .lines-table td { padding:5px 6px; border-bottom:1px solid #1e2535; color:#e2e8f0; vertical-align:middle; }
+        .lines-table input, .lines-table select { background:#0f1724; border:1px solid #2d3748; color:#e2e8f0; border-radius:5px; padding:5px 6px; font-size:0.78rem; width:100%; box-sizing:border-box; }
+        .lines-table .num { text-align:right; font-family:monospace; white-space:nowrap; }
+        .lines-table tfoot td { font-weight:700; border-top:1px solid #4a5568; }
+        .btn-x { background:none; border:none; color:#fc8181; cursor:pointer; font-size:1rem; }
+        .help-text { font-size:0.74rem; color:#718096; margin:4px 0 12px; line-height:1.4; }
+    </style>
+</head>
+<body>
+<div id="app-topbar"></div>
+<nav id="app-nav"></nav>
+<div id="nav-placeholder"></div>
+<div id="toast" class="toast"></div>
+
+<main class="main-content">
+    <div class="page-header">
+        <div>
+            <h1 class="page-title">Dividends Tax</h1>
+            <p class="page-sub">A client declares a dividend — Firmflow splits it over the shareholders, works out Dividends Tax and follows it to DTR01 and payment. Nothing is posted in the client's books.</p>
+        </div>
+        <button type="button" class="btn-sm btn-primary-sm" onclick="DIV.openCreate()">+ Declare dividend</button>
+    </div>
+
+    <div id="summaryGrid" class="summary-grid"><div class="loading-state">Loading…</div></div>
+
+    <div class="filter-bar">
+        <select id="filterClient" onchange="DIV.loadList()"><option value="">All clients</option></select>
+        <select id="filterStatus" onchange="DIV.loadList()">
+            <option value="open">Open (not completed)</option>
+            <option value="">All</option>
+            <option value="declared">Declared</option>
+            <option value="resolution_signed">Resolution signed</option>
+            <option value="paid_to_shareholders">Paid to shareholders</option>
+            <option value="return_submitted">DTR01 submitted</option>
+            <option value="tax_paid">Tax paid to SARS</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+        </select>
+    </div>
+
+    <div class="card">
+        <table class="sub-table">
+            <thead><tr>
+                <th>Ref</th><th>Client</th><th>Declared</th><th>Payment</th>
+                <th style="text-align:right">Dividend</th><th style="text-align:right">Dividends Tax</th>
+                <th>Status</th><th>Due (DTR01 + tax)</th>
+            </tr></thead>
+            <tbody id="tableBody"><tr><td colspan="8" class="loading-state">Loading…</td></tr></tbody>
+        </table>
+    </div>
+</main>
+
+<!-- Declare / edit modal -->
+<div class="modal-overlay" id="editModal">
+    <div class="modal-box wide">
+        <div class="modal-header">
+            <span class="modal-title" id="editTitle">Declare dividend</span>
+            <button type="button" class="modal-close" onclick="DIV.closeEdit()">&#x2715;</button>
+        </div>
+        <div class="modal-body"><div class="tab-content">
+            <div id="editMsg" style="display:none"></div>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label">Client *</label>
+                    <select class="form-select" id="editClient" onchange="DIV.loadShareholders()"></select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Dividend amount (R) *</label>
+                    <input type="number" step="0.01" min="0.01" class="form-input" id="editAmount" placeholder="0.00" oninput="DIV.schedulePreview()">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Declaration date *</label>
+                    <input type="date" class="form-input" id="editDeclared">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Payment date (planned) *</label>
+                    <input type="date" class="form-input" id="editPayment" onchange="DIV.schedulePreview()">
+                </div>
+                <div class="form-group" style="grid-column:1/-1;">
+                    <label class="form-label">Description</label>
+                    <input type="text" class="form-input" id="editDescription" maxlength="300" placeholder="e.g. Interim dividend 2026">
+                </div>
+            </div>
+
+            <div class="section-label">Shareholders</div>
+            <p class="help-text">Taken from the client's shareholder register (Secretarial). Change a line if needed.
+                Individuals and trusts pay the standard rate; a South African company is exempt; a treaty rate is "Reduced".
+                An exemption or reduced rate needs the shareholder's written declaration.</p>
+            <table class="lines-table">
+                <thead><tr>
+                    <th style="width:22%">Shareholder</th><th style="width:11%">Type</th><th style="width:8%">%</th>
+                    <th style="width:11%">Tax</th><th style="width:7%">Rate</th><th style="width:17%">Reason</th>
+                    <th style="width:5%" title="Written declaration received">Decl.</th>
+                    <th class="num">Dividend</th><th class="num">Tax</th><th class="num">Net</th><th></th>
+                </tr></thead>
+                <tbody id="linesBody"></tbody>
+                <tfoot id="linesFoot"></tfoot>
+            </table>
+            <button type="button" class="btn-sm btn-ghost-sm" style="margin-top:8px" onclick="DIV.addLine()">+ Add shareholder</button>
+            <div id="previewMsg" style="margin-top:12px"></div>
+        </div></div>
+        <div class="modal-footer">
+            <button type="button" class="btn-action btn-secondary" onclick="DIV.closeEdit()">Cancel</button>
+            <button type="button" class="btn-action btn-primary" id="editSaveBtn" onclick="DIV.save()">Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- Detail modal -->
+<div class="modal-overlay" id="detailModal">
+    <div class="modal-box wide">
+        <div class="modal-header">
+            <span class="modal-title" id="detailTitle">Dividend</span>
+            <button type="button" class="modal-close" onclick="DIV.closeDetail()">&#x2715;</button>
+        </div>
+        <div class="modal-body"><div class="tab-content" id="detailBody"><div class="loading-state">Loading…</div></div></div>
+        <div class="modal-footer" id="detailFooter"></div>
+    </div>
+</div>
+
+<!-- Step / undo / cancel modal -->
+<div class="modal-overlay" id="actionModal">
+    <div class="modal-box" style="max-width:520px;">
+        <div class="modal-header">
+            <span class="modal-title" id="actionTitle">Next step</span>
+            <button type="button" class="modal-close" onclick="DIV.closeAction()">&#x2715;</button>
+        </div>
+        <div class="modal-body"><div class="tab-content">
+            <div id="actionMsg" style="display:none"></div>
+            <div id="actionForm"></div>
+        </div></div>
+        <div class="modal-footer">
+            <button type="button" class="btn-action btn-secondary" onclick="DIV.closeAction()">Close</button>
+            <button type="button" class="btn-action btn-primary" id="actionBtn" onclick="DIV.submitAction()">Save</button>
+        </div>
+    </div>
+</div>
+
+<script src="/practice/js/polyfills.js"></script>
+<script src="/practice/js/auth.js"></script>
+<script src="/practice/js/api.js"></script>
+<script src="/practice/js/layout.js"></script>
+<script src="/practice/js/dividends.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        LAYOUT.init('dividends');
+        DIV.init();
+    });
+</script>
+</body>
+</html>

@@ -30,6 +30,10 @@ const ROLES = Object.freeze({
   // profit or loss to. Was looked up by sub_type 'retained_earnings', which no
   // chart template sets — so every year-end close was refused.
   retained_earnings: { code: '3100', type: 'equity', label: 'Retained Earnings (year-end close)' },
+  // 2026-12-03 (migration 208): read by Firmflow's dividend check (practice/lib/dividend-leo-recon.js).
+  // OPTIONAL — Leo itself never posts with them, so a company without them gets no warning.
+  dividends_payable:     { code: '2600', type: 'liability', label: 'Dividends Payable', optional: true },
+  dividends_tax_payable: { code: '2610', type: 'liability', label: 'Dividends Tax Payable (withheld for SARS)', optional: true },
 });
 const ROLE_KEYS = Object.keys(ROLES);
 
@@ -71,7 +75,7 @@ function decideRoles(explicitRows, accounts) {
       warnings.push(`${def.label}: account ${std.code} "${std.name}" is a(n) ${std.type} account, not ${def.type} — it is NOT used for this role. Choose the right account under Chart of Accounts → Account roles.`);
     } else {
       roles[key] = null;
-      warnings.push(`${def.label}: no account set and no standard account ${def.code} — choose one under Chart of Accounts → Account roles.`);
+      if (!def.optional) warnings.push(`${def.label}: no account set and no standard account ${def.code} — choose one under Chart of Accounts → Account roles.`);
     }
   }
   return { roles, warnings };
