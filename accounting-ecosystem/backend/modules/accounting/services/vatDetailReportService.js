@@ -400,6 +400,12 @@ module.exports.classifyJournal = classifyJournal;
 module.exports.buildSummary = buildSummary;
 module.exports.applyCorrections = applyCorrections;
 module.exports.sameperiodReversalIds = sameperiodReversalIds;
+// Shared by the PDF + Excel downloads (same wording as the VAT page).
+module.exports.SETTLEMENT_TITLE = 'Payments to / refunds from SARS — not part of the return';
+module.exports.settlementKindLabel = kind => (kind === 'refund' ? 'Refund from SARS' : 'Payment to SARS');
+module.exports.reversedInPeriodNote = n => (n
+  ? `${n} entries (${n / 2} reversed together with their reversal in this same period) are left out — they cancel each other exactly (net R 0,00).`
+  : '');
 module.exports.settlementRow = settlementRow;
 module.exports.SECTION_TITLES = {
   output_standard: 'OUTPUT VAT — Standard rate (15%)',

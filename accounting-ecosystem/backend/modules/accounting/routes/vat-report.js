@@ -201,6 +201,23 @@ function buildVatDetailWorkbook(report, companyName) {
     aoa.push([]);
   }
 
+  // Payments to / refunds from SARS — listed, not part of the return (2026-12-03)
+  const sts = report.settlements || [];
+  if (sts.length) {
+    aoa.push([vatDetailReportService.SETTLEMENT_TITLE]);
+    aoa.push(['Date', 'Reference', 'Description', 'Type', '', '', 'Amount', 'Note']);
+    for (const r of sts) {
+      aoa.push([r.date, r.reference, r.description, vatDetailReportService.settlementKindLabel(r.kind), '', '', r.amount,
+        'Allocated to the VAT account — clears the VAT, does not change this return']);
+    }
+    aoa.push(['', '', `Total (${sts.length})`, '', '', '', Math.round(sts.reduce((s, r) => s + (Number(r.amount) || 0), 0) * 100) / 100]);
+    aoa.push([]);
+  }
+  if (report.reversedInPeriodCount) {
+    aoa.push(['', '', vatDetailReportService.reversedInPeriodNote(report.reversedInPeriodCount)]);
+    aoa.push([]);
+  }
+
   const c = report.summary.calculation;
   const rate = report.summary.rate;
   aoa.push(['SUMMARY — HOW THE VAT IS CALCULATED']);

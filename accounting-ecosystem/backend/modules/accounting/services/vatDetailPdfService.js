@@ -9,7 +9,7 @@
  */
 
 const PDFDocument = require('pdfkit');
-const { SECTION_TITLES } = require('./vatDetailReportService');
+const { SECTION_TITLES, SETTLEMENT_TITLE, settlementKindLabel, reversedInPeriodNote } = require('./vatDetailReportService');
 
 const ACCENT   = '#1d4ed8';
 const DARKTEXT = '#111827';
@@ -167,6 +167,49 @@ function generateVatDetailPdf(report, companyName) {
         y += 16;
         doc.moveTo(L, y).lineTo(L + W, y).lineWidth(1).strokeColor(DARKTEXT).stroke();
         y += 14;
+      }
+
+      // ── Payments to / refunds from SARS — listed, not in the return (2026-12-03)
+      const sts = report.settlements || [];
+      if (sts.length) {
+        const stTitle = SETTLEMENT_TITLE;
+        const stHeader = () => {
+          doc.rect(L, y, W, 16).fill(HDR_BG);
+          doc.font('Helvetica-Bold').fontSize(7.5).fillColor(DARKTEXT);
+          cell('Date', cols[0]); cell('Reference', cols[1]); cell('Description', cols[2]);
+          cell('Type', cols[3]); cell('Amount', cols[6]);
+          y += 16;
+        };
+        const repeat = () => { sectionTitle(stTitle, true); stHeader(); };
+        ensure(15 + 16 + 22 + 16);
+        sectionTitle(stTitle);
+        stHeader();
+        for (const r of sts) {
+          ensure(22, repeat);
+          doc.font('Helvetica').fontSize(7.5).fillColor(DARKTEXT);
+          cell(fmtDate(r.date), cols[0]);
+          cell(r.reference, cols[1]);
+          cell(r.description, cols[2]);
+          cell(settlementKindLabel(r.kind), cols[3]);
+          cell(fmtMoney(r.amount), cols[6]);
+          doc.font('Helvetica-Oblique').fontSize(6.5).fillColor(MUTED);
+          cell('Allocated to the VAT account — clears the VAT, does not change this return', cols[2], { dy: 13 });
+          y += 22;
+          doc.moveTo(L, y).lineTo(L + W, y).lineWidth(0.4).strokeColor(BORDER).stroke();
+        }
+        ensure(16, repeat);
+        doc.font('Helvetica-Bold').fontSize(8).fillColor(DARKTEXT);
+        doc.text(`Total — ${sts.length} entr${sts.length === 1 ? 'y' : 'ies'}`, L + 3, y + 4, { width: cols[3].x + cols[3].w - L - 6, lineBreak: false });
+        cell(fmtMoney(sts.reduce((s, r) => s + (Number(r.amount) || 0), 0)), cols[6]);
+        y += 16;
+        doc.moveTo(L, y).lineTo(L + W, y).lineWidth(1).strokeColor(DARKTEXT).stroke();
+        y += 14;
+      }
+      if (report.reversedInPeriodCount) {
+        ensure(16);
+        doc.font('Helvetica-Oblique').fontSize(8).fillColor(MUTED)
+          .text(fitOneLine(reversedInPeriodNote(report.reversedInPeriodCount), W), L, y, { width: W, lineBreak: false });
+        y += 18;
       }
 
       // ── Summary ─────────────────────────────────────────────────────────

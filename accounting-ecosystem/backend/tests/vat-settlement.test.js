@@ -7,6 +7,7 @@
  */
 
 jest.mock('../modules/accounting/config/database', () => ({ query: jest.fn() }));
+jest.mock('../config/database', () => ({ supabase: {} }));
 
 const fs = require('fs');
 const path = require('path');
@@ -94,5 +95,39 @@ describe('wiring', () => {
     expect(html).toMatch(/\+ \(Number\(st\.outputVat\) \|\| 0\)/);
     expect(html).toMatch(/vatOutput = -signed/);
     expect(html).toMatch(/not part of the return<\/h3>/);
+  });
+});
+
+describe('PDF + Excel downloads', () => {
+  const XLSX = require('xlsx');
+  const det = require('../modules/accounting/services/vatDetailReportService');
+  const blank = () => ({ count: 0, exclusive: 0, vat: 0, inclusive: 0 });
+  const report = {
+    periodKey: '2026-10', dateFrom: '2026-10-01', dateTo: '2026-10-31', generatedAt: '2026-12-03T08:00:00Z',
+    rows: [], warnings: [], notVatRelatedCount: 0, reversedInPeriodCount: 4,
+    settlements: [{ date: '2026-10-30', reference: '', description: 'SARS VAT payment', kind: 'payment', amount: 1000 }],
+    summary: {
+      rate: 15,
+      totals: { output_standard: blank(), output_no_vat: blank(), input_standard: blank(), input_no_vat: blank(), vat_adjustment: blank() },
+      calculation: { netVat: 0, result: 'nil' }, tieOut: { ties: true }, corrections: { items: [] },
+    },
+  };
+
+  test('Excel lists the SARS payment and the reversed note', () => {
+    const { buildVatDetailWorkbook } = require('../modules/accounting/routes/vat-report');
+    const wb = XLSX.read(buildVatDetailWorkbook(report, 'Fictional Co'));
+    const text = XLSX.utils.sheet_to_json(wb.Sheets['VAT Detail'], { header: 1 }).map(r => r.join('|')).join('\n');
+    expect(text).toContain(det.SETTLEMENT_TITLE);
+    expect(text).toMatch(/SARS VAT payment\|Payment to SARS\|\|\|1000/);
+    expect(text).toContain('4 entries (2 reversed together');
+  });
+
+  test('PDF builds with settlements and reversed note', async () => {
+    const { generateVatDetailPdf } = require('../modules/accounting/services/vatDetailPdfService');
+    const buf = await generateVatDetailPdf(report, 'Fictional Co');
+    expect(buf.slice(0, 4).toString()).toBe('%PDF');
+    const src = read('backend/modules/accounting/services/vatDetailPdfService.js');
+    expect(src).toMatch(/cell\(settlementKindLabel\(r\.kind\), cols\[3\]\)/);
+    expect(src).toMatch(/reversedInPeriodNote\(report\.reversedInPeriodCount\)/);
   });
 });
