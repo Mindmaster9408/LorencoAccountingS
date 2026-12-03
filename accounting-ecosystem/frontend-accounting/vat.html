@@ -554,7 +554,7 @@
                 <div class="subtext" id="inputVatSubtext">VAT Paid</div>
             </div>
             <div class="stat-card">
-                <h3>VAT Payable to SARS</h3>
+                <h3 id="vatPayableTitle">VAT Payable to SARS</h3>
                 <div class="value" id="vatPayableValue" style="color:#888;font-size:20px;">Loading…</div>
                 <div class="subtext" id="vatPayableSubtext">Select a period above</div>
             </div>
@@ -716,6 +716,9 @@
                                 <td style="border: 1px solid #ccc; padding: 8px; text-align: right; font-family: 'Courier New', monospace;"><span id="tieOutReportInput">0.00</span></td>
                                 <td style="border: 1px solid #ccc; padding: 8px; text-align: right; font-family: 'Courier New', monospace;"><span id="tieOutTbInput">0.00</span></td>
                                 <td style="border: 1px solid #ccc; padding: 8px; text-align: right; font-family: 'Courier New', monospace; font-weight: 700;"><span id="tieOutDiffInput">0.00</span></td>
+                            </tr>
+                            <tr id="tieOutSettlementRow" style="display:none;">
+                                <td colspan="4" style="border: 1px solid #ccc; padding: 8px; font-size: 12px;"><span id="tieOutSettlementText"></span></td>
                             </tr>
                             <tr style="background: #f5f5f5; font-weight: 700;">
                                 <td style="border: 1px solid #ccc; padding: 8px;">Net VAT Payable / (Refundable)</td>
@@ -1124,6 +1127,11 @@
                 if (outEl) { outEl.textContent = fmt(report.outputVat); resetStyle(outEl); }
                 if (inEl)  { inEl.textContent  = fmt(report.inputVat);  resetStyle(inEl);  }
                 if (payEl) { payEl.textContent = fmt(report.netVatPayableRefundable); resetStyle(payEl); }
+                // 2026-12-03: the amount is shown without a sign, so the title must say which way it goes
+                // (a refund was shown as 'VAT Payable to SARS').
+                const payTitle = document.getElementById('vatPayableTitle');
+                const net = Number(report.netVatPayableRefundable) || 0;
+                if (payTitle) payTitle.textContent = net > 0.005 ? 'VAT Payable to SARS' : net < -0.005 ? 'VAT Refundable by SARS' : 'No VAT due';
 
                 renderVat201Warnings(report);
                 renderVat201SourceBreakdown(report);
@@ -1191,8 +1199,19 @@
 
             const reportOutput = Number(report.outputVat) || 0;
             const reportInput  = Number(report.inputVat)  || 0;
-            const tbOutputPlusOop = (tb.vatOutput || 0) + (currentOopTotals.outputVat || 0);
-            const tbInputPlusOop  = (tb.vatInput  || 0) + (currentOopTotals.inputVat  || 0);
+            // Payments to / refunds from SARS move the control accounts but are not in the
+            // return (vatSettlement.js) — add them back so the tie-out still agrees.
+            const st = report.settlements || { count: 0, outputVat: 0, inputVat: 0 };
+            const tbOutputPlusOop = (tb.vatOutput || 0) + (currentOopTotals.outputVat || 0) + (Number(st.outputVat) || 0);
+            const tbInputPlusOop  = (tb.vatInput  || 0) + (currentOopTotals.inputVat  || 0) + (Number(st.inputVat) || 0);
+            const stRow = document.getElementById('tieOutSettlementRow');
+            if (stRow) {
+                stRow.style.display = st.count ? '' : 'none';
+                const stTxt = document.getElementById('tieOutSettlementText');
+                if (stTxt) stTxt.textContent = st.count
+                    ? `Includes ${st.count} payment${st.count === 1 ? '' : 's'} to / refund${st.count === 1 ? '' : 's'} from SARS on the VAT accounts (output ${fmt(st.outputVat)}, input ${fmt(st.inputVat)}) — these clear the VAT, they are not part of the return.`
+                    : '';
+            }
 
             document.getElementById('tieOutReportOutput').textContent = fmt(reportOutput);
             document.getElementById('tieOutTbOutput').textContent     = fmt(tbOutputPlusOop);
@@ -1715,6 +1734,27 @@
                     </table>`;
             }
 
+            // Payments to / refunds from SARS — shown, but not part of the return (2026-12-03)
+            const sts = report.settlements || [];
+            if (sts.length) {
+                const stTotal = sts.reduce((t, r) => t + (Number(r.amount) || 0), 0);
+                html += `
+                    <h3 class="vat-report-group-title">Payments to / refunds from SARS — not part of the return</h3>
+                    <table class="vat-report-group-table">
+                        <thead><tr><th>Date</th><th>Reference</th><th>Description</th><th>Type</th><th class="num">Amount</th></tr></thead>
+                        <tbody>${sts.map(r => `<tr>
+                            <td style="white-space:nowrap;">${escapeVatHtml(r.date)}</td>
+                            <td>${escapeVatHtml(r.reference)}</td>
+                            <td>${escapeVatHtml(r.description)}<div class="vat-detail-note">Allocated to the VAT account — it clears the VAT, it does not change this return</div></td>
+                            <td>${r.kind === 'refund' ? 'Refund from SARS' : 'Payment to SARS'}</td>
+                            <td class="num">${fmtR(r.amount)}</td></tr>`).join('')}</tbody>
+                        <tfoot><tr style="font-weight:700;"><td colspan="4">Total — ${sts.length} entr${sts.length === 1 ? 'y' : 'ies'}</td><td class="num">${fmtR(stTotal)}</td></tr></tfoot>
+                    </table>`;
+            }
+            if (report.reversedInPeriodCount) {
+                html += `<div class="vat-detail-note" style="margin:8px 0 14px;">${report.reversedInPeriodCount} entries (${report.reversedInPeriodCount / 2} reversed together with their reversal in this same period) are left out — they cancel each other exactly (net R 0,00).</div>`;
+            }
+
             const c = report.summary.calculation;
             const rate = report.summary.rate;
             const tie = report.summary.tieOut;
@@ -2109,8 +2149,11 @@
                 // VAT accounts = the company's account roles (audit R9), sent as vat_role.
                 const vatRole = acc.vat_role !== undefined ? acc.vat_role
                     : (code === '1400' ? 'input' : code === '2300' ? 'output' : null);
-                if (vatRole === 'input')  vatInput  = balance; // VAT Input (Claimable)
-                if (vatRole === 'output') vatOutput = balance; // VAT Output (Payable)
+                // Signed movement (2026-12-03): Math.abs hid a VAT account that moved the 'wrong' way
+                // in the period (e.g. a SARS payment larger than the month's output VAT).
+                const signed = parseFloat(acc.amount) || 0;                // debit − credit
+                if (vatRole === 'input')  vatInput  = signed;              // VAT Input (Claimable)
+                if (vatRole === 'output') vatOutput = -signed;             // VAT Output (Payable)
             });
 
             currentTbTotals = { totalIncome, totalExpenses, vatInput, vatOutput };
@@ -2196,8 +2239,8 @@
             ];
 
             if (tb) {
-                lines.push({ sectionKey: 'tb_tie_out', rowKey: periodKey, label: 'Output VAT per TB + Out-of-Period', lineOrder: order++, tbAmount: (tb.vatOutput || 0) + (currentOopTotals.outputVat || 0) });
-                lines.push({ sectionKey: 'tb_tie_out', rowKey: periodKey, label: 'Input VAT per TB + Out-of-Period',  lineOrder: order++, tbAmount: (tb.vatInput  || 0) + (currentOopTotals.inputVat  || 0) });
+                lines.push({ sectionKey: 'tb_tie_out', rowKey: periodKey, label: 'Output VAT per TB + Out-of-Period', lineOrder: order++, tbAmount: (tb.vatOutput || 0) + (currentOopTotals.outputVat || 0) + (Number((report.settlements || {}).outputVat) || 0) });
+                lines.push({ sectionKey: 'tb_tie_out', rowKey: periodKey, label: 'Input VAT per TB + Out-of-Period',  lineOrder: order++, tbAmount: (tb.vatInput  || 0) + (currentOopTotals.inputVat  || 0) + (Number((report.settlements || {}).inputVat) || 0) });
             }
 
             const soaEl = document.getElementById('soaAmount');

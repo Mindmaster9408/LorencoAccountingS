@@ -38,6 +38,46 @@ const db = require('../config/database');
 const vatReportService = require('./vatReportService');
 const { PERIOD_JOURNAL_FILTER } = require('./vatReportService');
 const { getVatAccountIds } = require('./accountRoles');
+const { getBankLedgerIds, isSettlementJournal } = require('./vatSettlement');
+
+/**
+ * Ids of journals reversed inside the same period: a 'reversed' original AND its
+ * reversal both in `journals`. Together they are exactly zero. Pure.
+ * @param {Array<{header:{id,status,reversal_of_journal_id}}>} journals
+ */
+function sameperiodReversalIds(journals) {
+  const byId = new Map(journals.map(j => [Number(j.header.id), j]));
+  const hide = new Set();
+  for (const j of journals) {
+    const origId = j.header.reversal_of_journal_id != null ? Number(j.header.reversal_of_journal_id) : null;
+    if (origId == null) continue;
+    const orig = byId.get(origId);
+    if (orig && orig.header.status === 'reversed' && !hide.has(orig.header.id)) {
+      hide.add(orig.header.id);
+      hide.add(j.header.id);
+    }
+  }
+  return hide;
+}
+
+/** One display row for a payment to / refund from SARS. Pure. */
+function settlementRow(header, lines) {
+  let outputVat = 0, inputVat = 0, bank = 0;
+  for (const l of lines) {
+    const dr = Number(l.debit) || 0, cr = Number(l.credit) || 0;
+    if (l.vat_role === 'output') outputVat += dr - cr;     // paid → debit on VAT Output
+    else if (l.vat_role === 'input') inputVat += cr - dr;  // refund → credit on VAT Input
+    else bank += dr - cr;
+  }
+  const r2 = v => Math.round(v * 100) / 100;
+  return {
+    journalId: header.id, date: header.date, reference: header.reference || '',
+    description: header.description || '',
+    kind: bank < 0 ? 'payment' : 'refund',
+    amount: r2(Math.abs(bank)),
+    outputVat: r2(outputVat), inputVat: r2(inputVat),
+  };
+}
 
 /**
  * Which VAT role a line plays. Lines loaded by generate() carry vat_role from the
@@ -301,9 +341,22 @@ class VatDetailReportService {
       cur.lines.push(r);
     }
 
+    // 2026-12-03: an entry reversed inside this same period cancels out exactly —
+    // listing both (original + "Reversal of …") only cluttered the detail. Left
+    // out and counted; a reversal in ANOTHER period still shows, it moves the figures.
+    const hiddenIds = sameperiodReversalIds(journals);
+    // Payments to / refunds from SARS (vatSettlement.js): shown apart, never in the return.
+    const bankIds = await getBankLedgerIds(companyId);
+
     const rows = [];
+    const settlements = [];
     let notVatRelated = 0;
     for (const j of journals) {
+      if (hiddenIds.has(j.header.id)) continue;
+      if (isSettlementJournal(j.lines, vatIds, bankIds)) {
+        settlements.push(settlementRow(j.header, j.lines));
+        continue;
+      }
       const jr = classifyJournal(j.header, j.lines);
       if (jr.length === 0) notVatRelated++;
       rows.push(...jr);
@@ -333,6 +386,8 @@ class VatDetailReportService {
       status: period.status,
       rows,
       summary,
+      settlements,
+      reversedInPeriodCount: hiddenIds.size,   // entries (originals + reversals) left out, net R0
       notVatRelatedCount: notVatRelated,
       warnings,
       generatedAt: new Date().toISOString(),
@@ -344,6 +399,8 @@ module.exports = new VatDetailReportService();
 module.exports.classifyJournal = classifyJournal;
 module.exports.buildSummary = buildSummary;
 module.exports.applyCorrections = applyCorrections;
+module.exports.sameperiodReversalIds = sameperiodReversalIds;
+module.exports.settlementRow = settlementRow;
 module.exports.SECTION_TITLES = {
   output_standard: 'OUTPUT VAT — Standard rate (15%)',
   output_no_vat:   'OUTPUT — Income with no VAT (zero-rated / exempt)',

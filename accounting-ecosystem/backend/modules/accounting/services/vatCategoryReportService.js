@@ -1,5 +1,6 @@
 const { supabase } = require('../../../config/database');
 const { getVatAccountIds } = require('./accountRoles');
+const { getBankLedgerIds, isSettlementJournal } = require('./vatSettlement');
 
 /**
  * VAT Category Report Service
@@ -151,10 +152,16 @@ class VatCategoryReportService {
     // VAT accounts = the company's account roles (audit R9), not codes 1400 / 2300.
     const { inputId, outputId } = await getVatAccountIds(companyId);
     const items = [];
+    // Payments to / refunds from SARS are not VAT transactions (vatSettlement.js, 2026-12-03).
+    const bankIds = await getBankLedgerIds(companyId);
+    const linesByJournal = {};
+    for (const l of lines || []) (linesByJournal[l.journal_id] = linesByJournal[l.journal_id] || []).push(l);
+    const settlementIds = new Set(Object.keys(linesByJournal).filter(id => isSettlementJournal(linesByJournal[id], { inputId, outputId }, bankIds)).map(Number));
     for (const line of lines || []) {
       const isOutput = outputId != null && line.account_id === outputId;
       const isInput  = inputId  != null && line.account_id === inputId;
       if (!isOutput && !isInput) continue;
+      if (settlementIds.has(Number(line.journal_id))) continue;
 
       const j = journalMap[line.journal_id];
       if (!j) continue;

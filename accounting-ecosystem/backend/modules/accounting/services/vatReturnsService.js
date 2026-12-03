@@ -40,6 +40,7 @@ const vatDetailReportService = require('./vatDetailReportService');
 const vatReconService = require('./vatReconciliationService');
 const { PERIOD_JOURNAL_FILTER } = require('./vatReportService');
 const { getVatAccountIds } = require('./accountRoles');
+const { settlementSql } = require('./vatSettlement');
 
 function round2(v) {
   return Math.round((Number(v) || 0) * 100) / 100;
@@ -483,6 +484,7 @@ class VatReturnsService {
           AND j.status IN ('posted', 'reversed')
           AND ${PERIOD_JOURNAL_FILTER}
           AND j.posted_at >= $5::date
+          AND NOT ${settlementSql('$6', '$7')}   -- payments to / refunds from SARS are not causes
         GROUP BY j.id
        HAVING SUM(CASE WHEN jl.account_id IN ($6, $7) THEN ABS(jl.debit) + ABS(jl.credit) ELSE 0 END) > 0
           OR  SUM(CASE WHEN a.type = 'income' THEN ABS(jl.debit) + ABS(jl.credit) ELSE 0 END) > 0

@@ -2,6 +2,7 @@ const db = require('../config/database');
 const { derivePeriodForDate } = require('./vatPeriodUtils');
 const { getBadge } = require('./reportTruthBadge');
 const { getVatAccountIds } = require('./accountRoles');
+const { settlementSql } = require('./vatSettlement');
 
 const PERIOD_KEY_CANONICAL = /^\d{4}-\d{2}$/;
 const PERIOD_KEY_LEGACY = /^\d{4}\.\d{2}$/;
@@ -168,7 +169,7 @@ class VATReportService {
   // so a pure date-range filter would silently drop them from the headline
   // VAT201 totals even though they were deliberately assigned to this period.
   async calculateInputVat(companyId, dateFrom, dateTo, periodId = null) {
-    const [inputId] = await this._vatIdParams(companyId);
+    const [inputId, outputId] = await this._vatIdParams(companyId);
     const result = await db.query(
       `SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS input_vat
        FROM journal_lines jl
@@ -177,15 +178,18 @@ class VATReportService {
        WHERE j.company_id = $1
          AND j.status IN ('posted', 'reversed')
          AND jl.account_id = $5
-         AND ${PERIOD_JOURNAL_FILTER}`,
-      [companyId, dateFrom, dateTo, periodId, inputId]
+         AND ${PERIOD_JOURNAL_FILTER}
+         AND NOT ${settlementSql('$6', '$7')}`,
+      [companyId, dateFrom, dateTo, periodId, inputId, inputId, outputId]
     );
 
     return round2(result.rows[0]?.input_vat || 0);
   }
 
+  // Payments to / refunds from SARS (vatSettlement.js) are left out of both
+  // totals — paying the VAT clears the liability, it is not a supply.
   async calculateOutputVat(companyId, dateFrom, dateTo, periodId = null) {
-    const [, outputId] = await this._vatIdParams(companyId);
+    const [inputId, outputId] = await this._vatIdParams(companyId);
     const result = await db.query(
       `SELECT COALESCE(SUM(jl.credit - jl.debit), 0) AS output_vat
        FROM journal_lines jl
@@ -194,11 +198,45 @@ class VATReportService {
        WHERE j.company_id = $1
          AND j.status IN ('posted', 'reversed')
          AND jl.account_id = $5
-         AND ${PERIOD_JOURNAL_FILTER}`,
-      [companyId, dateFrom, dateTo, periodId, outputId]
+         AND ${PERIOD_JOURNAL_FILTER}
+         AND NOT ${settlementSql('$6', '$7')}`,
+      [companyId, dateFrom, dateTo, periodId, outputId, inputId, outputId]
     );
 
     return round2(result.rows[0]?.output_vat || 0);
+  }
+
+  /**
+   * VAT payments to SARS / refunds from SARS in the period (vatSettlement.js).
+   * Left out of the return; returned so the page can show them and the control
+   * account tie-out still agrees. outputVat = what they took off the VAT Output
+   * account (debit − credit); inputVat = what they took off VAT Input (credit − debit).
+   */
+  async calculateSettlements(companyId, dateFrom, dateTo, periodId = null) {
+    const [inputId, outputId] = await this._vatIdParams(companyId);
+    const { rows } = await db.query(
+      `SELECT j.id, j.date::text AS date, j.reference, j.description,
+              ROUND(COALESCE(SUM(CASE WHEN jl.account_id = $6 THEN jl.debit - jl.credit ELSE 0 END), 0), 2)::float AS output_vat,
+              ROUND(COALESCE(SUM(CASE WHEN jl.account_id = $5 THEN jl.credit - jl.debit ELSE 0 END), 0), 2)::float AS input_vat
+         FROM journals j
+         JOIN journal_lines jl ON jl.journal_id = j.id
+        WHERE j.company_id = $1
+          AND j.status IN ('posted', 'reversed')
+          AND ${PERIOD_JOURNAL_FILTER}
+          AND ${settlementSql('$5', '$6')}
+        GROUP BY j.id
+        ORDER BY j.date, j.id`,
+      [companyId, dateFrom, dateTo, periodId, inputId, outputId]
+    );
+    return {
+      count: rows.length,
+      outputVat: round2(rows.reduce((t, r) => t + (Number(r.output_vat) || 0), 0)),
+      inputVat: round2(rows.reduce((t, r) => t + (Number(r.input_vat) || 0), 0)),
+      items: rows.map(r => ({
+        journalId: r.id, date: r.date, reference: r.reference || '', description: r.description || '',
+        outputVat: Number(r.output_vat) || 0, inputVat: Number(r.input_vat) || 0,
+      })),
+    };
   }
 
   async calculateOutOfPeriodVat(companyId, periodId) {
@@ -224,7 +262,8 @@ class VATReportService {
          AND j.status IN ('posted', 'reversed')
          AND j.vat_period_id = $2
          AND j.is_out_of_period = true
-         AND jl.account_id IN ($3, $4)`,
+         AND jl.account_id IN ($3, $4)
+         AND NOT ${settlementSql('$3', '$4')}`,
       [companyId, periodId, inputId, outputId]
     );
 
@@ -264,6 +303,7 @@ class VATReportService {
          AND j.date >= $2
          AND j.date <= $3
          AND jl.account_id IN ($4, $5)
+         AND NOT ${settlementSql('$4', '$5')}
        GROUP BY j.id, j.source_type, j.is_out_of_period`,
       [companyId, dateFrom, dateTo, inputId, outputId]
     );
@@ -357,6 +397,7 @@ class VATReportService {
     const inputVat = await this.calculateInputVat(companyId, periodRange.dateFrom, periodRange.dateTo, periodRange.periodId);
 
     const summary = this.buildVat201Summary(outputVat, inputVat);
+    const settlements = await this.calculateSettlements(companyId, periodRange.dateFrom, periodRange.dateTo, periodRange.periodId);
 
     let sourceBreakdown = {
       customerInvoices: { journalCount: 0, inputVat: 0, outputVat: 0, netVat: 0 },
@@ -388,6 +429,7 @@ class VATReportService {
       outputVat: summary.outputVat,
       inputVat: summary.inputVat,
       netVatPayableRefundable: summary.netVatPayableRefundable,
+      settlements,               // payments to / refunds from SARS — not in the return
       warnings,
       sourceBreakdown,
       generatedAt: new Date().toISOString(),
