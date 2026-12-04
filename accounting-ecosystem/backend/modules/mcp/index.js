@@ -27,10 +27,12 @@ const { createLimiter } = require('./rateLimit');
 const { TOOLS, validateArgs, toContent, rowsLimit, MAX_ROWS_DEFAULT } = require('./tools');
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-const SERVER_INFO = { name: 'lorenco-ledger-leo', title: 'Lorenco Ledger Leo', version: '1.8.0' };
+const SERVER_INFO = { name: 'lorenco-ledger-leo', title: 'Lorenco Ledger Leo', version: '1.8.1' };
 const INSTRUCTIONS =
   'You are working in Lorenco Ledger Leo as the user who created this key, with exactly that user\'s rights — you are a normal user / bookkeeper, ' +
   'and you can do ANY Ledger Leo task a person can do on the screens. Start with list_companies, then pass company_id to the other tools. ' +
+  'Your access to client companies can change at any moment (a person invites you to a client): when asked about a company that is not in your list, ' +
+  'call list_companies AGAIN before saying you have no access — never answer from an earlier list. If it is still missing, say so and ask the person to invite you to that client. ' +
   'Use the dedicated tools for the common work; for everything else (edit, delete, void, credit notes, quotes, customer receipts, supplier payments, ' +
   'journals, periods, year-end, opening balances, VAT periods …) find the route with leo_routes and do it with leo_request. ' +
   'Never answer "I cannot do that" for a Ledger Leo task before checking leo_routes. ' +

@@ -121,7 +121,7 @@ const TOOLS = [
   },
   {
     name: 'list_companies',
-    description: 'List the companies this user may open in Lorenco, with the user\'s role in each. Use the id as company_id in the other tools.',
+    description: 'List the companies this user may open in Lorenco, with the user\'s role in each — including the clients this user was invited to through the accounting practice. Always current: call it again whenever access may have changed (e.g. you were just invited to a client). Use the id as company_id in the other tools.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     async run(api, ctx) {
       const list = await api.listCompanies(ctx);

@@ -38,6 +38,17 @@ function mintUserJwt(user, tokenId) {
 const REQUEST_TIMEOUT_MS = parseInt(process.env.MCP_REQUEST_TIMEOUT_MS, 10) || 25000;
 const ALLOWED_COMPANIES_CACHE_MS = 60 * 1000;
 
+/**
+ * What the bot is told when a company cannot be opened (2026-12-04). It was already looked up
+ * fresh, so the bot must not keep guessing — a person has to invite this user to that client.
+ */
+function noAccessMessage(cid, detail) {
+  return 'This user cannot open company ' + cid + (detail ? ' (' + detail + ')' : '') + '. ' +
+    'The list of companies was just checked again, so this is current — call list_companies to see what you can open. ' +
+    'Client companies are opened through the accounting practice by invitation: ask the person to invite this user to that client ' +
+    '(Practice Settings → Team / Users → Clients, or ECO Hub → Users → client access). Access works as soon as they save — no new key is needed.';
+}
+
 class LorencoApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -170,9 +181,11 @@ function createClient() {
     /** Defence in depth: the company must be in the user's OWN list (never an admin-wide view). */
     async assertAllowedCompany(ctx, cid) {
       let hit = allowedCache.get(ctx.user.id);
-      if (!hit || hit.exp <= Date.now()) { await this.listCompanies(ctx); hit = allowedCache.get(ctx.user.id); }
+      // 2026-12-04: a company missing from a CACHED list is looked up fresh once — the person may
+      // have invited this user to the client a moment ago (Ruan: "hy sê hy het nie" right after inviting).
+      if (!hit || hit.exp <= Date.now() || !hit.ids.has(String(cid))) { await this.listCompanies(ctx); hit = allowedCache.get(ctx.user.id); }
       if (!hit || !hit.ids.has(String(cid))) {
-        throw new LorencoApiError(403, 'This user has no access to company ' + cid + ' (see list_companies)');
+        throw new LorencoApiError(403, noAccessMessage(cid));
       }
     },
 
@@ -186,8 +199,11 @@ function createClient() {
       if (hit && hit.exp > Date.now()) return hit.token;
       const r = await call(mintUserJwt(ctx.user, ctx.tokenId), 'POST', '/api/auth/select-company', { companyId: cid });
       if (!r.ok || !r.data || !r.data.token) {
-        throw new LorencoApiError(r.status === 200 ? 403 : r.status,
-          (r.data && r.data.error) || 'This user has no access to company ' + cid);
+        if (r.status === 403 || r.status === 200) {
+          allowedCache.delete(ctx.user.id);   // the list said yes, select-company said no: look again next time
+          throw new LorencoApiError(403, noAccessMessage(cid, r.data && r.data.error));
+        }
+        throw new LorencoApiError(r.status, (r.data && r.data.error) || 'Could not open company ' + cid);
       }
       companyTokens.set(key, { token: r.data.token, exp: Date.now() + COMPANY_CACHE_MS });
       if (companyTokens.size > 5000) {
@@ -218,4 +234,4 @@ function createClient() {
   };
 }
 
-module.exports = { createClient, mintUserJwt, LorencoApiError, baseUrl, isAllowedCall, blockReason, HARD_BLOCK };
+module.exports = { createClient, mintUserJwt, LorencoApiError, baseUrl, isAllowedCall, blockReason, HARD_BLOCK, noAccessMessage };
