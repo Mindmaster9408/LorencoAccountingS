@@ -23,6 +23,7 @@ const router  = express.Router();
 
 const { adjustStockTx }           = require('../services/stockMutationService');
 const { updateSupplierItemHistory } = require('../services/procurementService');
+const { createWarehouseResolver }   = require('../services/warehouseResolver');
 const { auditFromReq }            = require('../../../middleware/audit');
 const {
   convertToBaseUnit,
@@ -85,6 +86,21 @@ router.get('/', requirePerm(PERM.VIEW), async (req, res) => {
     // Enrich with receipt summary per PO
     const poIds = (pos || []).map(p => p.id);
     let receiptMap = {};
+    // 2026-12-04: received_pct (0..1) — the list's "Received%" column always
+    // showed "—" because nothing computed it. Quantity-based: received ÷ ordered.
+    const qtyMap = {};
+    if (poIds.length) {
+      const { data: poLines, error: poLinesErr } = await supabase
+        .from('purchase_order_items')
+        .select('po_id, quantity, received_qty')
+        .in('po_id', poIds);
+      if (poLinesErr) throw poLinesErr;
+      (poLines || []).forEach(l => {
+        if (!qtyMap[l.po_id]) qtyMap[l.po_id] = { ordered: 0, received: 0 };
+        qtyMap[l.po_id].ordered  += parseFloat(l.quantity || 0);
+        qtyMap[l.po_id].received += Math.min(parseFloat(l.received_qty || 0), parseFloat(l.quantity || 0));
+      });
+    }
     if (poIds.length) {
       const { data: receipts } = await supabase
         .from('purchase_receipts')
@@ -109,6 +125,9 @@ router.get('/', requirePerm(PERM.VIEW), async (req, res) => {
         total_received_value: rm.total_received_value || 0,
         receipt_count:        rm.receipt_count || 0,
         is_overdue:           !!overdue,
+        received_pct:         qtyMap[p.id] && qtyMap[p.id].ordered > 0
+          ? Math.round((qtyMap[p.id].received / qtyMap[p.id].ordered) * 1000) / 1000
+          : null,
       };
     });
 
@@ -193,16 +212,26 @@ router.post('/', requirePerm(PERM.PO_CREATE), async (req, res) => {
   const companyId = req.companyId;
   const userId    = req.user?.userId || null;
 
-  const { supplier_id, expected_date, notes, currency_code, lines } = req.body;
+  const { supplier_id, expected_date, notes, currency_code } = req.body;
 
   if (!supplier_id) return res.status(400).json({ error: 'supplier_id is required' });
-  if (!Array.isArray(lines) || !lines.length) return res.status(400).json({ error: 'At least one line item is required' });
+  if (!Array.isArray(req.body.lines) || !req.body.lines.length) return res.status(400).json({ error: 'At least one line item is required' });
+
+  // 2026-12-04: the price field is unit_cost. Older callers (and the Stockton
+  // screen until today) sent unit_price, which was silently dropped, so every PO
+  // line saved at R0.00. Accept either name; unit_cost wins when both are sent.
+  const lines = req.body.lines.map(l => ({
+    ...l,
+    unit_cost: l.unit_cost != null && l.unit_cost !== '' ? l.unit_cost : l.unit_price,
+  }));
 
   // Validate lines
   for (const l of lines) {
     if (!l.item_id)         return res.status(400).json({ error: 'Each line requires item_id' });
     if (!l.quantity || l.quantity <= 0) return res.status(400).json({ error: 'Each line requires quantity > 0' });
-    if (l.unit_cost < 0)   return res.status(400).json({ error: 'unit_cost cannot be negative' });
+    if (l.unit_cost != null && (isNaN(parseFloat(l.unit_cost)) || parseFloat(l.unit_cost) < 0)) {
+      return res.status(400).json({ error: 'unit_cost must be a number of 0 or more' });
+    }
   }
 
   try {
@@ -476,12 +505,21 @@ router.post('/:id/receive', requirePerm(PERM.RECEIVE), async (req, res) => {
     if (itemIdsNeeded.length > 0) {
       const { data: itemRows } = await supabase
         .from('inventory_items')
-        .select('id, unit, base_unit, default_purchase_unit')
+        .select('id, unit, base_unit, default_purchase_unit, warehouse_id')
         .eq('company_id', companyId)
         .in('id', itemIdsNeeded);
       for (const r of (itemRows || [])) {
         itemBaseUnitMap[r.id] = r;
       }
+    }
+
+    // Warehouse for the stock-in (2026-12-04): explicit → item's → default →
+    // only warehouse. Checked BEFORE anything is written, so a bad explicit id
+    // never leaves half a receipt behind.
+    const resolveWarehouse = await createWarehouseResolver(supabase, companyId);
+    if (warehouse_id) {
+      const check = resolveWarehouse({ explicitId: warehouse_id });
+      if (check.error) return res.status(400).json({ error: check.error });
     }
 
     // ── 4. Validate each receive line + apply UOM conversion ─────────────
@@ -579,6 +617,10 @@ router.post('/:id/receive', requirePerm(PERM.RECEIVE), async (req, res) => {
     const receiptLineInserts = [];
     for (const rl of validLines) {
       let movementId = null;
+      const lineWarehouseId = resolveWarehouse({
+        explicitId:      warehouse_id || null,
+        itemWarehouseId: rl.item_id ? (itemBaseUnitMap[rl.item_id] || {}).warehouse_id || null : null,
+      }).warehouseId;
 
       if (rl.item_id) {
         const result = await adjustStockTx(supabase, {
@@ -586,7 +628,7 @@ router.post('/:id/receive', requirePerm(PERM.RECEIVE), async (req, res) => {
           itemId:      rl.item_id,
           delta:       rl.stock_delta,          // base_qty — always base units
           movementType:'in',
-          warehouseId: warehouse_id || null,
+          warehouseId: lineWarehouseId,
           reference:   po.po_number || `PO-${poId}`,
           notes:       `PO receipt #${receipt.id}${notes ? ': ' + notes : ''}`,
           unitCost:    rl.stock_unit_cost,       // cost_per_base_unit — correct for weighted avg
@@ -605,7 +647,7 @@ router.post('/:id/receive', requirePerm(PERM.RECEIVE), async (req, res) => {
         unit_cost:                rl.unit_cost,         // cost per purchase unit (forensic record)
         line_value:               rl.line_value,
         movement_id:              movementId,
-        warehouse_id:             warehouse_id || null,
+        warehouse_id:             lineWarehouseId,
         // UOM fields (Codebox 10)
         purchase_unit:            rl.purchase_unit     || null,
         purchase_qty:             rl.purchase_qty,

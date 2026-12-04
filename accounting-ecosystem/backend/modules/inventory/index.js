@@ -32,6 +32,7 @@ const costingService = require('./services/costingService');
 const { adjustStockTx } = require('./services/stockMutationService');
 const reservationService = require('./services/reservationService');
 const warehouseTransferService = require('./services/warehouseTransferService');
+const { createWarehouseResolver } = require('./services/warehouseResolver');
 const {
   getItemUomProfile,
   convertToBaseUnit,
@@ -528,7 +529,8 @@ router.get('/movements', requirePerm(PERM.VIEW), async (req, res) => {
     .order('created_at', { ascending: false })
     .limit(parseInt(limit));
   if (item_id) q = q.eq('item_id', parseInt(item_id));
-  if (type) q = q.eq('type', type);
+  // 2026-12-04: the column is movement_type (filtering on 'type' errored).
+  if (type) q = q.eq('movement_type', type);
   const { data, error } = await q;
   if (error) return res.status(500).json({ error: error.message });
   res.json({ movements: data || [] });
@@ -658,13 +660,22 @@ router.post('/movements', requirePerm(PERM.ADJUST), async (req, res) => {
   // transfer and adjustment have delta 0 — they log a movement without stock update
   const delta = ['in', 'return'].includes(type) ? qty : (type === 'out' ? -qty : 0);
 
+  // 2026-12-04: every movement gets a warehouse — explicit → item's → default →
+  // only warehouse (services/warehouseResolver.js). Unknown explicit id = 400.
+  const { data: mvItem } = await supabase.from('inventory_items').select('warehouse_id')
+    .eq('id', parseInt(item_id)).eq('company_id', req.companyId).maybeSingle();
+  const mvWh = (await createWarehouseResolver(supabase, req.companyId))({
+    explicitId: warehouse_id || null, itemWarehouseId: mvItem ? mvItem.warehouse_id : null,
+  });
+  if (mvWh.error) return res.status(400).json({ error: mvWh.error });
+
   if (delta !== 0) {
     const result = await adjustStockTx(supabase, {
       companyId:    req.companyId,
       itemId:       parseInt(item_id),
       delta,
       movementType: type,
-      warehouseId:  warehouse_id ? parseInt(warehouse_id) : null,
+      warehouseId:  mvWh.warehouseId,
       reference:    reference || null,
       notes:        notes || null,
       unitCost:     cost_price ? parseFloat(cost_price) : null,
@@ -742,11 +753,17 @@ router.post('/quick-receive', requirePerm(PERM.RECEIVE), async (req, res) => {
 
   const { data: item } = await supabase
     .from('inventory_items')
-    .select('id, name, sku, unit, base_unit, current_stock, average_cost, last_purchase_cost, cost_price')
+    .select('id, name, sku, unit, base_unit, current_stock, average_cost, last_purchase_cost, cost_price, warehouse_id')
     .eq('id', parseInt(item_id))
     .eq('company_id', req.companyId)
     .single();
   if (!item) return res.status(404).json({ error: 'Item not found' });
+
+  // 2026-12-04: warehouse — explicit → item's → default → only warehouse.
+  const qrWh = (await createWarehouseResolver(supabase, req.companyId))({
+    explicitId: warehouse_id || null, itemWarehouseId: item.warehouse_id || null,
+  });
+  if (qrWh.error) return res.status(400).json({ error: qrWh.error });
 
   // ── UOM conversion (Codebox 10) ─────────────────────────────────────
   let stockDelta = qty;
@@ -772,7 +789,7 @@ router.post('/quick-receive', requirePerm(PERM.RECEIVE), async (req, res) => {
     itemId:       parseInt(item_id),
     delta:        stockDelta,       // base qty
     movementType: 'in',
-    warehouseId:  warehouse_id ? parseInt(warehouse_id) : null,
+    warehouseId:  qrWh.warehouseId,
     reference,
     notes:        notes || `Quick receive from ${supplier.name}`,
     unitCost:     stockUnitCost,    // cost per base unit

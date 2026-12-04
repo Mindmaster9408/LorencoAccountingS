@@ -1043,7 +1043,9 @@ tr:hover td { background: rgba(255,255,255,0.02); }
             <select id="iItemType">
               <option value="raw_material">Raw Material</option>
               <option value="finished_good">Finished Good</option>
-              <option value="packaging">Packaging</option>
+              <!-- 2026-12-04: "Packaging" removed — the API and the DB check constraint
+                   do not allow it, so saving such an item always failed. Use Consumable
+                   or Raw Material; adding the type needs a migration first. -->
               <option value="consumable">Consumable</option>
               <option value="service">Service</option>
               <option value="sub_assembly">Sub-Assembly</option>
@@ -3100,7 +3102,7 @@ async function loadMovements() {
     </tr></thead><tbody>${m.map(mv=>`<tr>
       <td style="white-space:nowrap">${fmtDate(mv.created_at)}</td>
       <td>${esc(mv.inventory_items?.name||'?')}</td>
-      <td><span class="badge ${typeColors[mv.type]||'badge-neutral'}">${mv.type}</span></td>
+      <td><span class="badge ${typeColors[mv.movement_type]||'badge-neutral'}">${esc(mv.movement_type||'—')}</span></td>
       <td><strong>${fmtQty(mv.quantity)}</strong></td>
       <td>${esc(mv.warehouses?.name||'—')}</td>
       <td>${esc(mv.reference||'—')}</td>
@@ -3277,7 +3279,7 @@ async function openReceivePoModal(poId) {
         </div>
         <div style="font-size:0.8rem;color:var(--text-muted);">${esc(l.inventory_items?.unit || '')}</div>
         <input type="number" step="0.01" min="0" placeholder="Unit Cost"
-          id="rcvCost_${l.id}" value="${l.unit_price||''}"
+          id="rcvCost_${l.id}" value="${l.unit_cost ?? ''}"
           style="width:100px;padding:6px 8px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:0.9rem;"
           ${remaining <= 0 ? 'disabled' : ''}>
         <input type="number" step="0.001" min="0" max="${remaining}"
@@ -3314,6 +3316,8 @@ async function submitPoReceive() {
     closeModal('poReceiveModal');
     showToast(`Stock received — PO is now ${d.status.replace(/_/g, ' ')}`);
     await loadOrders();
+    await loadItems(true);   // 2026-12-04: grid showed 0 on hand until a full reload
+    await loadMovements();
     await loadDashboard();
   } catch(e) { showToast(e.message, true); }
 }
@@ -3371,15 +3375,15 @@ async function viewPoDetail(id) {
       <td>${esc(l.inventory_items?.name||'?')}</td>
       <td>${fmtQty(l.quantity, l.inventory_items?.unit||'')}</td>
       <td>${fmtQty(l.received_qty||0, l.inventory_items?.unit||'')}</td>
-      <td>${fmtR(l.unit_price)}</td>
-      <td>${fmtR(l.unit_price * l.quantity)}</td>
+      <td>${fmtR(l.unit_cost)}</td>
+      <td>${fmtR((parseFloat(l.unit_cost) || 0) * (parseFloat(l.quantity) || 0))}</td>
     </tr>`).join('');
 
     const rcptsHtml = await _buildReceiptHistoryHtml(id);
 
     document.getElementById('poDetailBody').innerHTML = `
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px;font-size:0.85rem;">
-        <div><span style="color:var(--text-muted);">Supplier</span><br><strong>${esc(po.supplier?.name||'—')}</strong></div>
+        <div><span style="color:var(--text-muted);">Supplier</span><br><strong>${esc(po.suppliers?.name||'—')}</strong></div>
         <div><span style="color:var(--text-muted);">Status</span><br>${statusBadge(po.status)}</div>
         <div><span style="color:var(--text-muted);">Expected</span><br>${fmtDate(po.expected_date)}</div>
         <div><span style="color:var(--text-muted);">Total</span><br><strong>${fmtR(po.total_inc_vat)}</strong></div>
@@ -3402,7 +3406,7 @@ async function _buildReceiptHistoryHtml(poId) {
     const receipts = d.receipts||[];
     if (!receipts.length) return '<div style="color:var(--text-muted);font-size:0.83rem;margin-top:8px;">No receipts yet.</div>';
     return receipts.map(r=>{
-      const linesHtml = (r.lines||[]).map(l=>`<tr>
+      const linesHtml = (r.lines||r.purchase_receipt_lines||[]).map(l=>`<tr>
         <td>${esc(l.inventory_items?.name||'?')}</td>
         <td>${fmtQty(l.qty_received, l.inventory_items?.unit||'')}</td>
         <td>${fmtR(l.unit_cost)}</td>
@@ -3501,7 +3505,7 @@ async function submitCreatePo(e) {
     const quantity = parseFloat(document.getElementById('poLineQty_'+i)?.value);
     const unit_price = parseFloat(document.getElementById('poLinePrice_'+i)?.value)||0;
     if (!item_id || !quantity || quantity <= 0) continue;
-    lines.push({ item_id: parseInt(item_id), quantity, unit_price });
+    lines.push({ item_id: parseInt(item_id), quantity, unit_cost: unit_price }); // API field is unit_cost (2026-12-04)
   }
   if (!lines.length) { showToast('Add at least one line item', true); return false; }
 
@@ -5521,7 +5525,7 @@ async function openStartCountModal() {
   if (sel && sel.options.length <= 1) {
     try {
       const d = await apiFetch('/warehouses');
-      if (d.success) {
+      if (Array.isArray(d.warehouses)) {
         (d.warehouses || []).forEach(w => {
           const o = document.createElement('option');
           o.value = w.id; o.textContent = esc(w.name);

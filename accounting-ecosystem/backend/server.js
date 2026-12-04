@@ -334,19 +334,11 @@ if (reportsRoutes) {
   app.use('/api/analytics', authenticateToken, reportsRoutes);
 }
 
-// ─── Inventory alias (frontend calls /api/inventory) ────────────────────────
-// POS inventory routes are tried first. If they don't handle the request,
-// req.url is restored so the Storehouse inventory module receives the correct path.
-if (posRoutes) {
-  app.use('/api/inventory', authenticateToken, (req, res, next) => {
-    const savedUrl = req.url;
-    req.url = '/inventory' + req.url;
-    posRoutes(req, res, () => {
-      req.url = savedUrl; // restore path for Storehouse inventory module
-      next();
-    });
-  });
-}
+// 2026-12-04: the old "inventory alias" that ran POS routes FIRST on /api/inventory
+// is gone. /api/inventory belongs to Stockton only; Charlie's own screens call
+// /api/pos/inventory/*. The alias made POS's GET /inventory/transfers answer
+// Stockton's transfer list (warehouse transfers seemed to vanish) and exposed POS
+// endpoints under /api/inventory without the inventory module/company gates.
 
 // ─── Stub routes for features not yet backed by Supabase ─────────────────────
 app.get('/api/locations', authenticateToken, (req, res) => res.json({ locations: [] }));

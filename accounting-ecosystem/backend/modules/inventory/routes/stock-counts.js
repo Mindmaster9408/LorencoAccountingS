@@ -64,16 +64,20 @@ router.get('/', requirePerm(PERM.COUNT_CONDUCT), async (req, res) => {
     if (sessionIds.length > 0) {
       const { data: lineRows } = await supabase
         .from('stock_count_lines')
-        .select('session_id, counted_quantity')
+        .select('session_id, counted_quantity, variance_value')
         .eq('company_id', req.companyId)
         .in('session_id', sessionIds);
 
       for (const row of lineRows || []) {
         if (!lineSummary[row.session_id]) {
-          lineSummary[row.session_id] = { total: 0, counted: 0 };
+          lineSummary[row.session_id] = { total: 0, counted: 0, variance: 0, hasVariance: false };
         }
         lineSummary[row.session_id].total++;
         if (row.counted_quantity !== null) lineSummary[row.session_id].counted++;
+        if (row.variance_value !== null && row.variance_value !== undefined) {
+          lineSummary[row.session_id].variance += parseFloat(row.variance_value) || 0;
+          lineSummary[row.session_id].hasVariance = true;
+        }
       }
     }
 
@@ -81,9 +85,23 @@ router.get('/', requirePerm(PERM.COUNT_CONDUCT), async (req, res) => {
       ...s,
       line_count:    (lineSummary[s.id] || {}).total   || 0,
       counted_count: (lineSummary[s.id] || {}).counted || 0,
+      total_variance_value: (lineSummary[s.id] || {}).hasVariance
+        ? Math.round(lineSummary[s.id].variance * 100) / 100 : null,
     }));
 
-    res.json({ sessions, total: sessions.length });
+    // 2026-12-04: the Stock Counts screen requires success:true and a summary —
+    // without them it showed only "Failed" (bug #6 from the 2026-09-01 QA cycle).
+    const PENDING = ['draft', 'in_progress', 'submitted', 'approved'];
+    const summary = {
+      total_sessions: sessions.length,
+      applied_count:  sessions.filter(s => s.status === 'applied').length,
+      pending_count:  sessions.filter(s => PENDING.includes(s.status)).length,
+      total_variance_value: Math.round(sessions
+        .filter(s => s.status === 'applied')
+        .reduce((t, s) => t + (s.total_variance_value || 0), 0) * 100) / 100,
+    };
+
+    res.json({ success: true, sessions, summary, total: sessions.length });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -123,6 +141,7 @@ router.post('/', requirePerm(PERM.COUNT_CONDUCT), async (req, res) => {
     await auditFromReq(req, 'CREATE', 'stock_count_session', result.session.id, { module: 'inventory' });
 
     res.status(201).json({
+      success:    true,
       session:    result.session,
       line_count: (result.lines || []).length,
     });
@@ -166,7 +185,7 @@ router.patch('/:id/lines/:lineId', requirePerm(PERM.COUNT_CONDUCT), async (req, 
 
     if (!result.success) return res.status(400).json({ error: result.error });
 
-    res.json({ line: result.line });
+    res.json({ success: true, line: result.line });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
