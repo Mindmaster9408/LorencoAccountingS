@@ -200,8 +200,10 @@ const sum = (arr, fn) => r2(arr.reduce((t, x) => t + fn(x), 0));
     const c51 = await forecast.companyCash13(CO, { scenario: 'base', excludeLinked: new Set([CO, CO2]) });
     ok(r.status === 200 && g.available && near(g.openingCash, r2((c51.available ? c51.openingCash : 0) + (c61.available ? c61.openingCash : 0))), 'group opening cash = 51 + 61 at 100%', [g && g.openingCash, c51.openingCash, c61.openingCash]);
     ok(near(g.totals.closing, r2((c51.available ? c51.totals.closing : 0) + (c61.available ? c61.totals.closing : 0))), 'group closing = sum of the companies (own lines included)');
+    // Phase 7 (f161284) added group low-cash e-mails on purpose — the full send
+    // path is covered by insights_groups_p7_e2e.js; here only: the setting saves.
     r = await call(ruan, 'PUT', `/api/insights/groups/${groupId}/forecast/settings`, { alerts_enabled: true });
-    ok(r.status === 400, 'no low-cash e-mail on a group');
+    ok(r.status === 200 && r.body.settings && r.body.settings.alerts_enabled === true, 'group low-cash e-mail can be switched on (phase 7)', r.body);
     r = await call(ruan, 'POST', `/api/insights/groups/${groupId}/forecast/lines`, { label: 'E2E group loan', kind: 'loan_in', amount: 50000, start_date: inDays(5) });
     ok(r.status === 201, 'group line added');
     const gLine = r.body.line && r.body.line.id;

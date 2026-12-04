@@ -6660,7 +6660,7 @@
             listEl.innerHTML = companies.map(company => `
                 <div class="company-card" onclick="selectCompanyCard(${company.id}, this)" data-company-id="${company.id}">
                     <div>
-                        <div class="company-name">${company.name}</div>
+                        <div class="company-name">${escHtml(company.name)}</div>
                         <div class="company-role">${company.role.replace('_', ' ')}</div>
                     </div>
                     <span class="role-badge">${company.role.replace('_', ' ')}</span>
@@ -7712,8 +7712,8 @@
                         <tr style="border-top:1px solid #000;"><td><strong>Variance</strong></td><td style="text-align:right;"><strong>${d.variance >= 0 ? '+' : ''}${CURRENCY_SYMBOL} ${d.variance.toFixed(2)} (${varianceLabel})</strong></td></tr>
                     </table>
                     ${buildDenominationsPrintHtml(d.denominations)}
-                    ${d.notes ? `<p style="margin:10px 0 0;font-size:11px;">Notes: ${d.notes}</p>` : ''}
-                    <p style="margin-top:14px;font-size:10px;text-align:center;color:#333;">Printed ${new Date().toLocaleString()} by ${currentUser?.fullName || currentUser?.username || 'Unknown'}</p>
+                    ${d.notes ? `<p style="margin:10px 0 0;font-size:11px;">Notes: ${escHtml(d.notes)}</p>` : ''}
+                    <p style="margin-top:14px;font-size:10px;text-align:center;color:#333;">Printed ${new Date().toLocaleString()} by ${escHtml(currentUser?.fullName || currentUser?.username || 'Unknown')}</p>
                 </div>
             `;
         }
@@ -8531,7 +8531,7 @@
                 <button class="shortcut-star${isStarred ? ' starred' : ''}"
                         data-shortcut-btn="${product.id}"
                         onclick="event.stopPropagation(); toggleShortcut(${product.id}, this)">★</button>
-                <div class="product-name">${product.product_name}</div>
+                <div class="product-name">${escHtml(product.product_name)}</div>
                 ${priceHtml}
                 ${stockHtml}
             </div>`;
@@ -8599,15 +8599,15 @@
                 : (product.requires_vat !== false && product.requires_vat !== 0);
             const isDirty = pendingProductEdits.has(product.id);
             return `<tr data-product-id="${product.id}"${isDirty ? ' style="outline:2px solid var(--accent);outline-offset:-2px;"' : ''}>
-                <td onclick="editProduct(${safeJson})" style="cursor:pointer;">${product.product_code}</td>
-                <td onclick="editProduct(${safeJson})" style="cursor:pointer;">${product.product_name}</td>
+                <td onclick="editProduct(${safeJson})" style="cursor:pointer;">${escHtml(product.product_code)}</td>
+                <td onclick="editProduct(${safeJson})" style="cursor:pointer;">${escHtml(product.product_name)}</td>
                 <td>
                     <select class="qe-vat" onchange="markProductRowDirty(${product.id})" style="padding:6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:13px;">
                         <option value="15" ${requiresVat ? 'selected' : ''}>VAT (15%)</option>
                         <option value="0" ${!requiresVat ? 'selected' : ''}>No VAT</option>
                     </select>
                 </td>
-                <td onclick="editProduct(${safeJson})" style="cursor:pointer;">${product.category || '-'}</td>
+                <td onclick="editProduct(${safeJson})" style="cursor:pointer;">${escHtml(product.category || '-')}</td>
                 <td>
                     <input type="number" class="qe-price" step="0.01" min="0" value="${priceValue.toFixed(2)}"
                         oninput="markProductRowDirty(${product.id})"
@@ -8616,7 +8616,7 @@
                 <td onclick="editProduct(${safeJson})" style="cursor:pointer;">${product.stock_quantity || product.current_stock || 0}</td>
                 <td style="white-space:nowrap;">
                     <button class="btn btn-secondary" style="padding:4px 10px;font-size:11px;"
-                        onclick="event.stopPropagation(); showProductStockModal(${product.id}, '${(product.product_name || '').replace(/'/g, "\\'")}', '${product.product_code}')">
+                        onclick="event.stopPropagation(); showProductStockModal(${product.id}, '${jsAttr(product.product_name || '')}', '${jsAttr(product.product_code)}')">
                         Manage
                     </button>
                     <button class="btn btn-primary qe-save-btn" style="padding:4px 10px;font-size:11px;margin-left:6px;"
@@ -9381,7 +9381,7 @@
                     onclick="handleItemNameClick(event, ${item.productId})"
                     onmousedown="startItemHold(${item.productId})" onmouseup="cancelItemHold()" onmouseleave="cancelItemHold()"
                     ontouchstart="startItemHold(${item.productId})" ontouchend="cancelItemHold()" ontouchcancel="cancelItemHold()"
-                    style="cursor:pointer;">${item.name}${overrideBadge}</div>
+                    style="cursor:pointer;">${escHtml(item.name)}${overrideBadge}</div>
                 <div class="cart-item-controls">
                     <div class="qty-controls">
                         <button class="qty-btn" onclick="updateQty(${item.productId}, -1)">-</button>
@@ -9899,10 +9899,10 @@
                     return;
                 }
                 container.innerHTML = customers.slice(0, 5).map(c => `
-                    <div onclick="selectAccountCustomer(${c.id}, '${(c.name || '').replace(/'/g, "\\'")}', ${c.current_balance || 0}, ${c.credit_limit || 0}, ${c.discount_percentage || 0})"
+                    <div onclick="selectAccountCustomer(${c.id}, '${jsAttr(c.name || '')}', ${c.current_balance || 0}, ${c.credit_limit || 0}, ${c.discount_percentage || 0})"
                          style="padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--text);"
                          onmouseover="this.style.background='var(--surface-hover)'" onmouseout="this.style.background='transparent'">
-                        <div><strong>${c.name}</strong> ${c.phone ? '(' + c.phone + ')' : ''}</div>
+                        <div><strong>${escHtml(c.name)}</strong> ${escHtml(c.phone ? '(' + c.phone + ')' : '')}</div>
                         <div style="color:var(--text-secondary);">Bal: ${CURRENCY_SYMBOL} ${parseFloat(c.current_balance || 0).toFixed(2)} / ${CURRENCY_SYMBOL} ${parseFloat(c.credit_limit || 0).toFixed(2)}${c.discount_percentage > 0 ? ` · ${c.discount_percentage}% off` : ''}</div>
                     </div>
                 `).join('');
@@ -11698,7 +11698,7 @@
                     seanResponseDiv.innerHTML = `
                         <p style="color: #4caf50; font-weight: bold;">✓ Sean found it! (${confidencePercent}% confident)</p>
                         <p style="font-size: 12px; color: #666;">
-                            ${data.category ? `Category: ${data.category}<br>` : ''}
+                            ${data.category ? `Category: ${escHtml(data.category)}<br>` : ''}
                             ${data.unit_of_measure ? `Unit: ${data.unit_of_measure}<br>` : ''}
                             ${data.vat_rate !== undefined ? `${TAX_LABEL}: ${data.vat_rate}%` : ''}
                         </p>
@@ -11938,11 +11938,11 @@
             const rows = sessions.map(s => `
                 <tr>
                     <td>${s.id}</td>
-                    <td>${(s.users && (s.users.full_name || s.users.username)) || 'Unknown'}</td>
+                    <td>${escHtml((s.users && (s.users.full_name || s.users.username)) || 'Unknown')}</td>
                     <td>${new Date(s.created_at).toLocaleString()}</td>
                     <td style="text-align:center;">${s.product_count || 0}</td>
                     <td style="text-align:center;color:${s.variance_count > 0 ? '#f57c00' : '#2e7d32'};">${s.variance_count || 0}</td>
-                    <td>${s.notes || '—'}</td>
+                    <td>${escHtml(s.notes || '—')}</td>
                 </tr>
             `).join('');
             container.innerHTML = `
@@ -11971,13 +11971,13 @@
             const rows = receives.map(r => `
                 <tr>
                     <td>${r.id}</td>
-                    <td>${r.supplier_name}</td>
+                    <td>${escHtml(r.supplier_name)}</td>
                     <td>${r.reference || '—'}</td>
                     <td>${new Date(r.created_at).toLocaleString()}</td>
                     <td style="text-align:center;">${r.item_count || 0}</td>
                     <td style="text-align:center;">${r.total_quantity || 0}</td>
-                    <td>${(r.users && (r.users.full_name || r.users.username)) || 'Unknown'}</td>
-                    <td>${r.notes || '—'}</td>
+                    <td>${escHtml((r.users && (r.users.full_name || r.users.username)) || 'Unknown')}</td>
+                    <td>${escHtml(r.notes || '—')}</td>
                 </tr>
             `).join('');
             container.innerHTML = `
@@ -12011,8 +12011,8 @@
                     <td style="text-align:center;">${t.item_count || 0}</td>
                     <td style="text-align:center;">${t.affects_stock ? '<span style="color:#f44336;">Yes</span>' : 'No'}</td>
                     <td>${new Date(t.created_at).toLocaleString()}</td>
-                    <td>${(t.users && (t.users.full_name || t.users.username)) || 'Unknown'}</td>
-                    <td>${t.notes || '—'}</td>
+                    <td>${escHtml((t.users && (t.users.full_name || t.users.username)) || 'Unknown')}</td>
+                    <td>${escHtml(t.notes || '—')}</td>
                 </tr>
             `).join('');
             container.innerHTML = `
@@ -12140,7 +12140,7 @@
                 const fmt = (v) => CURRENCY_SYMBOL + ' ' + parseFloat(v || 0).toFixed(2);
                 const itemsHtml = (sale.sale_items || []).map(item => `
                     <tr>
-                        <td>${item.quantity} x ${item.products?.product_name || item.product_name || 'Item'}</td>
+                        <td>${item.quantity} x ${escHtml(item.products?.product_name || item.product_name || 'Item')}</td>
                         <td style="text-align:right;">${fmt(item.unit_price)}</td>
                         <td style="text-align:right;">${fmt(item.line_total || (item.unit_price * item.quantity))}</td>
                     </tr>`).join('');
@@ -12299,7 +12299,7 @@
                                 <td>${s.discount_percent}%</td>
                                 <td>${s.discount_type === 'cart' ? 'Whole Sale' : 'Product'}</td>
                                 <td>${s.discounted_products.length
-                                    ? s.discounted_products.map(p => `${p.product_name} (-${formatCurrency(p.discount_amount)})`).join(', ')
+                                    ? s.discounted_products.map(p => `${escHtml(p.product_name)} (-${formatCurrency(p.discount_amount)})`).join(', ')
                                     : '—'}</td>
                             </tr>
                         `).join('')}
@@ -12349,9 +12349,9 @@
             products.forEach(prod => {
                 html += `
                     <tr>
-                        <td>${prod.product_code}</td>
-                        <td>${prod.product_name}</td>
-                        <td>${prod.category || '-'}</td>
+                        <td>${escHtml(prod.product_code)}</td>
+                        <td>${escHtml(prod.product_name)}</td>
+                        <td>${escHtml(prod.category || '-')}</td>
                         <td>${prod.quantity_sold}</td>
                         <td>${formatCurrency(prod.total_revenue)}</td>
                         <td>${formatCurrency(prod.gross_profit)}</td>
@@ -12519,7 +12519,7 @@
                         <td>${item.sale_number}</td>
                         <td>${new Date(item.created_at).toLocaleDateString()}</td>
                         <td>${item.cashier}</td>
-                        <td>${item.product_name}</td>
+                        <td>${escHtml(item.product_name)}</td>
                         <td>${item.quantity}</td>
                         <td>${formatCurrency(item.unit_price)}</td>
                         <td>${formatCurrency(item.subtotal)}</td>
@@ -12622,8 +12622,8 @@
                     <tr>
                         <td>${item.sale_number}</td>
                         <td>${new Date(item.created_at).toLocaleDateString()}</td>
-                        <td>${item.product_code}</td>
-                        <td>${item.product_name}</td>
+                        <td>${escHtml(item.product_code)}</td>
+                        <td>${escHtml(item.product_name)}</td>
                         <td>${item.quantity}</td>
                         <td>${formatCurrency(item.unit_price)}</td>
                         <td>${formatCurrency(item.cost_price)}</td>
@@ -12675,7 +12675,7 @@
                 inv.line_items.forEach(item => {
                     html += `
                         <tr>
-                            <td style="padding: 6px;">${item.product_name}</td>
+                            <td style="padding: 6px;">${escHtml(item.product_name)}</td>
                             <td style="padding: 6px; text-align: right;">${item.quantity}</td>
                             <td style="padding: 6px; text-align: right;">${formatCurrency(item.unit_price)}</td>
                             <td style="padding: 6px; text-align: right;">${formatCurrency(item.line_subtotal)}</td>
@@ -12819,7 +12819,7 @@
                 html += `
                     <tr style="background:${i%2===0?'#fff':'#f9f9f9'};border-bottom:1px solid #eee;color:#222;">
                         <td style="padding:7px;color:#222;">${s.cashier || '—'}</td>
-                        <td style="padding:7px;color:#222;">${s.till_name ? `${s.till_name}${s.till_number ? ' #'+s.till_number : ''}` : '—'}</td>
+                        <td style="padding:7px;color:#222;">${s.till_name ? `${escHtml(s.till_name)}${s.till_number ? ' #'+s.till_number : ''}` : '—'}</td>
                         <td style="padding:7px;white-space:nowrap;color:#222;">${s.opened_at ? new Date(s.opened_at).toLocaleString() : '—'}</td>
                         <td style="padding:7px;white-space:nowrap;color:#222;">${s.closed_at ? new Date(s.closed_at).toLocaleString() : '<span style="color:#999;">—</span>'}</td>
                         <td style="padding:7px;text-align:right;color:#222;">${s.sale_count != null ? s.sale_count : '<span style="color:#999;">—</span>'}${snapBadge}</td>
@@ -12938,7 +12938,7 @@
                         ${buildSection('EFT', lists.eft)}
                         ${buildSection('Account', lists.account)}
                         ${buildSection('Other', lists.other)}
-                        <p style="margin-top:14px;font-size:10px;text-align:center;color:#333;">Printed ${new Date().toLocaleString()} by ${currentUser?.fullName || currentUser?.username || 'Unknown'}</p>
+                        <p style="margin-top:14px;font-size:10px;text-align:center;color:#333;">Printed ${new Date().toLocaleString()} by ${escHtml(currentUser?.fullName || currentUser?.username || 'Unknown')}</p>
                     </div>
                 `;
                 printA4Report(html);
@@ -12958,7 +12958,7 @@
             }
             const rows = cashiers.map(c => `
                 <tr>
-                    <td>${c.full_name || c.username || 'Unknown'}</td>
+                    <td>${escHtml(c.full_name || c.username || 'Unknown')}</td>
                     <td style="text-align:center;">${c.sessions_worked}</td>
                     <td style="text-align:right;">${c.completed_sales}</td>
                     <td style="text-align:right;">${formatCurrency(parseFloat(c.total_revenue || 0))}</td>
@@ -13019,8 +13019,8 @@
                     <tbody>`;
                 currently_negative.forEach((p, i) => {
                     html += `<tr style="background:${i%2===0?'#fff8f8':'#fff'};border-bottom:1px solid #eee;color:#222;">
-                        <td style="padding:7px;font-weight:500;color:#222;">${p.product_name}</td>
-                        <td style="padding:7px;color:#888;">${p.sku || '—'}</td>
+                        <td style="padding:7px;font-weight:500;color:#222;">${escHtml(p.product_name)}</td>
+                        <td style="padding:7px;color:#888;">${escHtml(p.sku || '—')}</td>
                         <td style="padding:7px;text-align:right;color:#c62828;font-weight:bold;">${p.stock_quantity}</td>
                         <td style="padding:7px;text-align:right;color:#222;">${formatCurrency(parseFloat(p.unit_price||0))}</td>
                         <td style="padding:7px;font-size:12px;color:#222;">${p.went_negative_at ? new Date(p.went_negative_at).toLocaleString() : '<span style="color:#999;">Not recorded in period</span>'}</td>
@@ -13051,7 +13051,7 @@
                     html += `<tr style="background:${isCreated?'#fff8f8':i%2===0?'#fff':'#fff8f1'};border-bottom:1px solid #eee;color:#222;">
                         <td style="padding:7px;white-space:nowrap;color:#222;">${new Date(e.created_at).toLocaleString()}</td>
                         <td style="padding:7px;"><span style="font-size:11px;padding:2px 6px;border-radius:4px;background:${isCreated?'#ffebee':'#fff3e0'};color:${isCreated?'#c62828':'#e65100'};">${e.action_type}</span></td>
-                        <td style="padding:7px;color:#222;">${e.users?.full_name || e.users?.username || e.user_email || '—'}</td>
+                        <td style="padding:7px;color:#222;">${escHtml(e.users?.full_name || e.users?.username || e.user_email || '—')}</td>
                         <td style="padding:7px;color:#555;">${detail}</td>
                     </tr>`;
                 });
@@ -13096,8 +13096,8 @@
                     </tr></thead><tbody>`;
                 stale_sessions.forEach((s, i) => {
                     html += `<tr style="background:${i%2===0?'#fff8f8':'#fff'};border-bottom:1px solid #eee;color:#222;">
-                        <td style="padding:7px;color:#222;">${s.users?.full_name || s.users?.username || '—'}</td>
-                        <td style="padding:7px;color:#222;">${s.tills?.till_name || '—'}</td>
+                        <td style="padding:7px;color:#222;">${escHtml(s.users?.full_name || s.users?.username || '—')}</td>
+                        <td style="padding:7px;color:#222;">${escHtml(s.tills?.till_name || '—')}</td>
                         <td style="padding:7px;color:#222;">${new Date(s.opened_at).toLocaleString()}</td>
                         <td style="padding:7px;text-align:right;color:#c62828;font-weight:bold;">${s.age_hours}h</td>
                     </tr>`;
@@ -13116,8 +13116,8 @@
                     </tr></thead><tbody>`;
                 pending_cashup_sessions.forEach((s, i) => {
                     html += `<tr style="background:${i%2===0?'#fff8f0':'#fff'};border-bottom:1px solid #eee;color:#222;">
-                        <td style="padding:7px;color:#222;">${s.users?.full_name || s.users?.username || '—'}</td>
-                        <td style="padding:7px;color:#222;">${s.tills?.till_name || '—'}</td>
+                        <td style="padding:7px;color:#222;">${escHtml(s.users?.full_name || s.users?.username || '—')}</td>
+                        <td style="padding:7px;color:#222;">${escHtml(s.tills?.till_name || '—')}</td>
                         <td style="padding:7px;color:#222;">${s.closed_at ? new Date(s.closed_at).toLocaleString() : '—'}</td>
                     </tr>`;
                 });
@@ -13142,7 +13142,7 @@
                     html += `<tr style="background:${bg};border-bottom:1px solid #eee;color:#222;">
                         <td style="padding:7px;white-space:nowrap;color:#222;">${new Date(e.created_at).toLocaleString()}</td>
                         <td style="padding:7px;color:#222;"><span style="font-size:11px;background:#667eea22;padding:2px 6px;border-radius:4px;color:#222;">${e.action_type}</span></td>
-                        <td style="padding:7px;color:#222;">${e.users?.full_name || e.users?.username || e.user_email || '—'}</td>
+                        <td style="padding:7px;color:#222;">${escHtml(e.users?.full_name || e.users?.username || e.user_email || '—')}</td>
                         <td style="padding:7px;color:#555;">${detail}</td>
                     </tr>`;
                 });
@@ -13192,7 +13192,7 @@
                     <td style="padding:7px;white-space:nowrap;">${new Date(e.created_at).toLocaleString()}</td>
                     <td style="padding:7px;"><span style="font-size:11px;padding:2px 6px;border-radius:4px;background:${catBg};">${e.action_category || '—'}</span></td>
                     <td style="padding:7px;"><span style="font-size:11px;background:#667eea22;padding:2px 6px;border-radius:4px;">${e.action_type}</span></td>
-                    <td style="padding:7px;">${e.users?.full_name || e.users?.username || e.user_email || '—'}</td>
+                    <td style="padding:7px;">${escHtml(e.users?.full_name || e.users?.username || e.user_email || '—')}</td>
                     <td style="padding:7px;color:#555;">${detail}</td>
                 </tr>`;
             });
@@ -13565,16 +13565,16 @@
                 const balance = parseFloat(customer.current_balance || 0);
                 const tierColor = { bronze: '#cd7f32', silver: '#c0c0c0', gold: '#ffd700', platinum: '#e5e4e2' }[tier] || '#cd7f32';
                 row.innerHTML = `
-                    <td><strong>${customer.name}</strong>${customer.customer_number ? '<br><span style="font-size:11px;color:#999;">' + customer.customer_number + '</span>' : ''}</td>
-                    <td>${customer.phone || customer.contact_number || '-'}</td>
-                    <td>${customer.email || '-'}</td>
-                    <td>${customer.customer_group || 'general'}</td>
+                    <td><strong>${escHtml(customer.name)}</strong>${customer.customer_number ? '<br><span style="font-size:11px;color:#999;">' + customer.customer_number + '</span>' : ''}</td>
+                    <td>${escHtml(customer.phone || customer.contact_number || '-')}</td>
+                    <td>${escHtml(customer.email || '-')}</td>
+                    <td>${escHtml(customer.customer_group || 'general')}</td>
                     <td><span style="color:${tierColor};font-weight:600;">${loyaltyPoints}</span> <span style="font-size:10px;color:#999;">${tier}</span></td>
                     <td style="color:${balance > 0 ? '#dc3545' : '#2e7d32'};font-weight:600;">${CURRENCY_SYMBOL} ${balance.toFixed(2)}</td>
                     <td>
-                        <button class="btn btn-sm btn-primary" onclick="showCustomerDetail(${customer.id})" style="margin-right:4px;">View</button>
-                        <button class="btn btn-sm btn-secondary" onclick="editCustomer(${customer.id})">Edit</button>
-                        <button class="btn btn-sm btn-danger" onclick="deleteCustomer(${customer.id})">Del</button>
+                        <button class="btn btn-sm btn-primary" onclick="showCustomerDetail(${escHtml(customer.id)})" style="margin-right:4px;">View</button>
+                        <button class="btn btn-sm btn-secondary" onclick="editCustomer(${escHtml(customer.id)})">Edit</button>
+                        <button class="btn btn-sm btn-danger" onclick="deleteCustomer(${escHtml(customer.id)})">Del</button>
                     </td>
                 `;
                 tbody.appendChild(row);
@@ -13963,16 +13963,16 @@
 
                 return `
                     <tr class="${statusClass === 'negative' ? 'negative-stock' : statusClass === 'out' ? 'out-of-stock' : statusClass === 'low' ? 'low-stock' : ''}">
-                        <td>${item.product_code}</td>
-                        <td>${item.product_name}</td>
-                        <td>${item.category || '-'}</td>
+                        <td>${escHtml(item.product_code)}</td>
+                        <td>${escHtml(item.product_name)}</td>
+                        <td>${escHtml(item.category || '-')}</td>
                         <td${qtyStyle}>${item.stock_quantity}</td>
                         <td>${item.min_stock_level}</td>
                         <td><span class="stock-badge ${statusClass}">${statusText}</span></td>
                         <td>${CURRENCY_SYMBOL} ${parseFloat(item.unit_price).toFixed(2)}</td>
                         <td>${CURRENCY_SYMBOL} ${stockValue.toFixed(2)}</td>
                         <td>
-                            <button class="btn btn-sm btn-primary" onclick="showQuickAdjust(${item.id}, '${item.product_name}', ${item.stock_quantity})">Adjust</button>
+                            <button class="btn btn-sm btn-primary" onclick="showQuickAdjust(${item.id}, '${jsAttr(item.product_name)}', ${item.stock_quantity})">Adjust</button>
                         </td>
                     </tr>
                 `;
@@ -13986,7 +13986,7 @@
         function showStockAdjustModal() {
             const select = document.getElementById('adjustProductId');
             select.innerHTML = '<option value="">Select a product...</option>' +
-                products.map(p => `<option value="${p.id}">${p.product_code} - ${p.product_name}</option>`).join('');
+                products.map(p => `<option value="${p.id}">${escHtml(p.product_code)} - ${escHtml(p.product_name)}</option>`).join('');
             document.getElementById('currentStockDisplay').textContent = '-';
             document.getElementById('adjustQuantity').value = '0';
             document.getElementById('adjustReason').value = '';
@@ -14103,7 +14103,7 @@
             const tbody = document.getElementById('stockTakeItems');
             tbody.innerHTML = (products || []).map((p, i) => `
                 <tr style="background:${i%2===0?'#fff':'#f9f9f9'};border-bottom:1px solid #eee;">
-                    <td style="padding:7px;">${p.product_name}${p.product_code ? ` <small style="color:#888;">(${p.product_code})</small>` : ''}</td>
+                    <td style="padding:7px;">${escHtml(p.product_name)}${p.product_code ? ` <small style="color:#888;">(${escHtml(p.product_code)})</small>` : ''}</td>
                     <td style="padding:7px;text-align:right;font-weight:600;${p.stock_quantity<0?'color:#c62828;':''}">${p.stock_quantity}</td>
                     <td style="padding:7px;text-align:center;">
                         <input type="number" id="stk_${p.id}" min="0" placeholder="—"
@@ -14171,7 +14171,7 @@
 
         function addReceiveRow() {
             const tbody = document.getElementById('receiveItemsBody');
-            const options = (products || []).map(p => `<option value="${p.id}" data-track-serial="${p.track_serial ? '1' : '0'}">${p.product_name}</option>`).join('');
+            const options = (products || []).map(p => `<option value="${p.id}" data-track-serial="${p.track_serial ? '1' : '0'}">${escHtml(p.product_name)}</option>`).join('');
             const tr = document.createElement('tr');
             tr.style.borderBottom = '1px solid #eee';
             tr.innerHTML = `
@@ -14316,7 +14316,7 @@
 
         function addTransferRow() {
             const tbody = document.getElementById('transferItemsBody');
-            const options = (products || []).map(p => `<option value="${p.id}">${p.product_name}</option>`).join('');
+            const options = (products || []).map(p => `<option value="${p.id}">${escHtml(p.product_name)}</option>`).join('');
             const tr = document.createElement('tr');
             tr.style.borderBottom = '1px solid #eee';
             tr.innerHTML = `
@@ -14434,7 +14434,7 @@
                                 <div>
                                     <strong>${sale.sale_number}</strong>${sale.voided_at ? ' <span style="color:#c62828;font-size:11px;font-weight:600;">VOIDED</span>' : ''}
                                     <div style="font-size: 12px; color: #666;">
-                                        ${new Date(sale.created_at).toLocaleString()} | ${sale.cashier_name || 'Unknown'}${sale.customer_name ? ' | ' + sale.customer_name : ''}
+                                        ${new Date(sale.created_at).toLocaleString()} | ${escHtml(sale.cashier_name || 'Unknown')}${escHtml(sale.customer_name ? ' | ' + sale.customer_name : '')}
                                     </div>
                                 </div>
                                 <div style="text-align: right;">
@@ -14467,9 +14467,9 @@
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                             <div><strong>Sale #:</strong> ${result.sale.sale_number}</div>
                             <div><strong>Date:</strong> ${new Date(result.sale.created_at).toLocaleString()}</div>
-                            <div><strong>Cashier:</strong> ${result.sale.cashier_name}</div>
+                            <div><strong>Cashier:</strong> ${escHtml(result.sale.cashier_name)}</div>
                             <div><strong>Payment:</strong> ${result.sale.payment_method}</div>
-                            ${result.sale.customer_name ? `<div><strong>Customer:</strong> ${result.sale.customer_name}</div>` : ''}
+                            ${result.sale.customer_name ? `<div><strong>Customer:</strong> ${escHtml(result.sale.customer_name)}</div>` : ''}
                         </div>
                     </div>
                     <table class="products-table">
@@ -14485,7 +14485,7 @@
                         <tbody>
                             ${(result.sale.sale_items || []).map(item => `
                                 <tr>
-                                    <td>${item.product_name}</td>
+                                    <td>${escHtml(item.product_name)}</td>
                                     <td>${item.quantity}</td>
                                     <td>${CURRENCY_SYMBOL} ${parseFloat(item.unit_price).toFixed(2)}</td>
                                     <td>${parseFloat(item.discount_amount || 0) > 0 ? `<span style="color:#e74c3c;">-${CURRENCY_SYMBOL} ${parseFloat(item.discount_amount).toFixed(2)}</span>` : '—'}</td>
@@ -14502,7 +14502,7 @@
                     </div>
                     ${result.sale.voided_at ? `
                         <div style="margin-top:15px;background:#ffebee;padding:10px;border-radius:8px;color:#c62828;">
-                            <strong>VOIDED</strong> - ${result.sale.void_reason || 'No reason given'}<br>
+                            <strong>VOIDED</strong> - ${escHtml(result.sale.void_reason || 'No reason given')}<br>
                             <span style="font-size:12px;">Voided at: ${new Date(result.sale.voided_at).toLocaleString('en-ZA')}</span>
                         </div>
                     ` : `
@@ -14669,7 +14669,7 @@
                      style="padding:10px;cursor:pointer;border-bottom:1px solid var(--border);color:var(--text);"
                      onmouseover="this.style.background='var(--surface-hover)'" onmouseout="this.style.background=''"
                      onmousedown="event.preventDefault(); selectDiscountProductById(${p.id});">
-                    ${p.product_code} - ${p.product_name} (${CURRENCY_SYMBOL} ${parseFloat(p.unit_price).toFixed(2)})
+                    ${escHtml(p.product_code)} - ${escHtml(p.product_name)} (${CURRENCY_SYMBOL} ${parseFloat(p.unit_price).toFixed(2)})
                 </div>`).join('');
             resultsEl.style.display = 'block';
         }
@@ -14936,7 +14936,7 @@
                 itemDiv.className = 'cart-item';
                 itemDiv.innerHTML = `
                     <div class="cart-item-header">
-                        <div class="item-name">${item.name}</div>
+                        <div class="item-name">${escHtml(item.name)}</div>
                         <button class="item-remove" onclick="removeItem(${item.productId})">✕</button>
                     </div>
                     <div class="cart-item-controls">
@@ -15135,12 +15135,23 @@
         // stored XSS from lastSyncError (API error strings) or recoveryNote
         // (manager prompt input).
         function escHtml(str) {
-            return String(str)
+            return String(str == null ? '' : str)
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;');
+        }
+
+        // K4 (2026-12-04): text placed inside a single-quoted JS string in an
+        // inline handler, e.g. onclick="pick(1, '${jsAttr(name)}')". JS-escape
+        // first (the HTML parser decodes entities before the JS runs), then
+        // HTML-escape so a quote or < in a customer/product name cannot break out.
+        function jsAttr(str) {
+            return escHtml(String(str == null ? '' : str)
+                .replace(/\\/g, '\\\\')
+                .replace(/'/g, "\\'")
+                .replace(/\r?\n/g, '\\n'));
         }
 
         function renderQueueItems(items) {
@@ -15372,8 +15383,8 @@
             for (const s of stale) {
                 html += `<tr>
                     <td>#${s.id}</td>
-                    <td>${s.tills?.till_name || '-'}</td>
-                    <td>${s.users?.full_name || s.users?.username || '-'}</td>
+                    <td>${escHtml(s.tills?.till_name || '-')}</td>
+                    <td>${escHtml(s.users?.full_name || s.users?.username || '-')}</td>
                     <td>${new Date(s.opened_at).toLocaleString()}</td>
                     <td><span class="session-health-badge stale">Stale / Abandoned</span></td>
                     <td>${s.age_hours}h</td>
@@ -15382,8 +15393,8 @@
             for (const s of open) {
                 html += `<tr>
                     <td>#${s.id}</td>
-                    <td>${s.tills?.till_name || '-'}</td>
-                    <td>${s.users?.full_name || s.users?.username || '-'}</td>
+                    <td>${escHtml(s.tills?.till_name || '-')}</td>
+                    <td>${escHtml(s.users?.full_name || s.users?.username || '-')}</td>
                     <td>${new Date(s.opened_at).toLocaleString()}</td>
                     <td><span class="session-health-badge open">Open</span></td>
                     <td>${s.age_hours}h</td>
@@ -15392,8 +15403,8 @@
             for (const s of pendingCashup) {
                 html += `<tr>
                     <td>#${s.id}</td>
-                    <td>${s.tills?.till_name || '-'}</td>
-                    <td>${s.users?.full_name || s.users?.username || '-'}</td>
+                    <td>${escHtml(s.tills?.till_name || '-')}</td>
+                    <td>${escHtml(s.users?.full_name || s.users?.username || '-')}</td>
                     <td>${new Date(s.opened_at).toLocaleString()}</td>
                     <td><span class="session-health-badge pending-cashup">Pending Cash-Up</span></td>
                     <td>${s.closed_age_hours !== null ? s.closed_age_hours + 'h since close' : '-'}</td>
@@ -15648,7 +15659,7 @@
 
                 document.getElementById('dashboardDiscountBody').innerHTML = discRows.map(d => `
                     <tr>
-                        <td>${d.product_name}${d.product_code ? ` <span style="color:#999;">(${d.product_code})</span>` : ''}</td>
+                        <td>${escHtml(d.product_name)}${d.product_code ? ` <span style="color:#999;">(${escHtml(d.product_code)})</span>` : ''}</td>
                         <td>${d.discount_type === 'percent' ? d.discount_value + '% off' : 'R' + d.discount_value.toFixed(2) + ' off'}</td>
                         <td><span style="text-decoration:line-through;color:#999;">${CURRENCY_SYMBOL}${d.original_price.toFixed(2)}</span> ${CURRENCY_SYMBOL}${d.discounted_price.toFixed(2)}</td>
                         <td>${d.valid_until || 'Today only'}</td>
@@ -15720,7 +15731,7 @@
                     <div class="alert-row info" style="background:#f9f9f9;">
                         <div>
                             <strong>${e.action_type}</strong>
-                            <div style="font-size:12px;color:#666;">${e.users?.full_name || e.users?.username || e.user_email || 'System'} · ${new Date(e.created_at).toLocaleString()}</div>
+                            <div style="font-size:12px;color:#666;">${escHtml(e.users?.full_name || e.users?.username || e.user_email || 'System')} · ${new Date(e.created_at).toLocaleString()}</div>
                         </div>
                     </div>
                 `).join('');
@@ -15735,8 +15746,8 @@
                 receivesDiv.innerHTML = recentReceives.map(r => `
                     <div class="alert-row info" style="background:#f9f9f9;">
                         <div>
-                            <strong>${r.supplier_name}</strong> — ${r.item_count} item(s), ${r.total_quantity} unit(s)
-                            <div style="font-size:12px;color:#666;">${r.users?.full_name || r.users?.username || 'Unknown'} · ${new Date(r.created_at).toLocaleString()}</div>
+                            <strong>${escHtml(r.supplier_name)}</strong> — ${r.item_count} item(s), ${r.total_quantity} unit(s)
+                            <div style="font-size:12px;color:#666;">${escHtml(r.users?.full_name || r.users?.username || 'Unknown')} · ${new Date(r.created_at).toLocaleString()}</div>
                         </div>
                     </div>
                 `).join('');
@@ -15760,9 +15771,9 @@
                             const available = (i.quantity_on_hand || 0) - (i.quantity_reserved || 0);
                             const isLow = i.reorder_point && available <= i.reorder_point;
                             return `<tr style="${isLow ? 'background:#fff3e0;' : ''}">
-                                <td>${i.product_name || 'Unknown'}</td>
-                                <td>${i.product_code || '-'}</td>
-                                <td>${i.category || '-'}</td>
+                                <td>${escHtml(i.product_name || 'Unknown')}</td>
+                                <td>${escHtml(i.product_code || '-')}</td>
+                                <td>${escHtml(i.category || '-')}</td>
                                 <td>${i.quantity_on_hand || 0}</td>
                                 <td>${i.quantity_reserved || 0}</td>
                                 <td>${i.quantity_in_transit || 0}</td>
@@ -15837,7 +15848,7 @@
                         tbody.innerHTML = orders.map(po => `
                             <tr>
                                 <td>${po.po_number}</td>
-                                <td>${po.supplier_name || po.supplier_id}</td>
+                                <td>${escHtml(po.supplier_name || po.supplier_id)}</td>
                                 <td>${po.location_name || po.delivery_location_id}</td>
                                 <td>${CURRENCY_SYMBOL} ${parseFloat(po.total_amount || 0).toFixed(2)}</td>
                                 <td><span class="status-badge ${po.status === 'received' ? 'active' : 'pending'}">${po.status}</span></td>
@@ -15866,7 +15877,7 @@
                         tbody.innerHTML = suppliers.map(s => `
                             <tr>
                                 <td>${s.supplier_code}</td>
-                                <td>${s.supplier_name}</td>
+                                <td>${escHtml(s.supplier_name)}</td>
                                 <td>${s.contact_name || '-'}</td>
                                 <td>${s.contact_email || '-'}</td>
                                 <td>${s.payment_terms || 30} days</td>
@@ -15927,9 +15938,9 @@
                     return `
                         <tr>
                             <td>${s.supplier_code || '-'}</td>
-                            <td>${s.supplier_name || s.name || '-'}</td>
+                            <td>${escHtml(s.supplier_name || s.name || '-')}</td>
                             <td>${s.contact_name || '-'}</td>
-                            <td>${s.contact_email || s.email || '-'}</td>
+                            <td>${escHtml(s.contact_email || s.email || '-')}</td>
                             <td>${s.payment_terms != null ? s.payment_terms : 30} days</td>
                             <td>${linkCell}</td>
                             <td>${statusCell}</td>
@@ -16205,11 +16216,11 @@
                         <tr>
                             <td>${s.location_name}</td>
                             <td>${s.location_code || '-'}</td>
-                            <td>${s.address || '-'}</td>
+                            <td>${escHtml(s.address || '-')}</td>
                             <td>${statusBadge}</td>
                             <td style="font-size:12px;">${userNames}</td>
                             <td style="white-space:nowrap;">
-                                <button class="btn btn-secondary" style="font-size:11px;padding:4px 8px;" onclick="assignUserToSitePrompt(${s.id}, '${(s.location_name || '').replace(/'/g, "\\'")}')">Assign User</button>
+                                <button class="btn btn-secondary" style="font-size:11px;padding:4px 8px;" onclick="assignUserToSitePrompt(${s.id}, '${jsAttr(s.location_name || '')}')">Assign User</button>
                                 <button class="btn btn-secondary" style="font-size:11px;padding:4px 8px;" onclick="toggleSiteActive(${s.id}, ${!s.is_active})">${s.is_active ? 'Archive' : 'Restore'}</button>
                             </td>
                         </tr>`;
@@ -16496,7 +16507,7 @@
                 modal.innerHTML = `
                     <div class="modal" style="max-width: 820px;">
                         <div class="modal-header">
-                            <h2>Statement — ${data.otherCompany.name}</h2>
+                            <h2>Statement — ${escHtml(data.otherCompany.name)}</h2>
                             <button class="close-btn" onclick="closeCompanyStatementModal()">&times;</button>
                         </div>
                         <div class="modal-body" style="padding: 20px;">
@@ -16518,7 +16529,7 @@
                                     <div style="font-size:18px;font-weight:600;color:var(--accent);">${CURRENCY_SYMBOL} ${s.totalOutstanding.toFixed(2)}</div>
                                 </div>
                             </div>
-                            ${rows === '' ? `<p style="color:var(--text-muted);text-align:center;padding:20px 0;">No invoices between you and ${data.otherCompany.name} yet.</p>` : `
+                            ${rows === '' ? `<p style="color:var(--text-muted);text-align:center;padding:20px 0;">No invoices between you and ${escHtml(data.otherCompany.name)} yet.</p>` : `
                             <div style="max-height:420px;overflow-y:auto;">
                                 <table style="width:100%;border-collapse:collapse;font-size:13px;color:var(--text);">
                                     <thead>
@@ -16595,10 +16606,10 @@
                         <td style="padding:5px;text-align:center;">
                             <input type="checkbox" ${sel.selected ? 'checked' : ''} onchange="updateSupplierLinkField(${p.id}, 'selected', this.checked)">
                         </td>
-                        <td style="padding:5px;">${p.product_name}</td>
+                        <td style="padding:5px;">${escHtml(p.product_name)}</td>
                         <td style="padding:5px;"><input type="text" value="${sel.supplier_sku}" placeholder="optional" style="width:100%;padding:3px;border:1px solid #ddd;border-radius:4px;" oninput="updateSupplierLinkField(${p.id}, 'supplier_sku', this.value)"></td>
                         <td style="padding:5px;text-align:center;"><input type="checkbox" ${sel.preferred_supplier ? 'checked' : ''} onchange="updateSupplierLinkField(${p.id}, 'preferred_supplier', this.checked)"></td>
-                        <td style="padding:5px;"><input type="text" value="${sel.notes}" placeholder="optional" style="width:100%;padding:3px;border:1px solid #ddd;border-radius:4px;" oninput="updateSupplierLinkField(${p.id}, 'notes', this.value)"></td>
+                        <td style="padding:5px;"><input type="text" value="${escHtml(sel.notes)}" placeholder="optional" style="width:100%;padding:3px;border:1px solid #ddd;border-radius:4px;" oninput="updateSupplierLinkField(${p.id}, 'notes', this.value)"></td>
                     </tr>`;
             }).join('');
 
@@ -16694,8 +16705,8 @@
                 const tbody = document.getElementById('supplierReceiveItemsBody');
                 tbody.innerHTML = supplierReceiveProducts.map(p => `
                     <tr style="border-bottom:1px solid #eee;" data-product-id="${p.id}">
-                        <td style="padding:5px;">${p.product_name}</td>
-                        <td style="padding:5px;">${p.product_code || p.barcode || '-'}</td>
+                        <td style="padding:5px;">${escHtml(p.product_name)}</td>
+                        <td style="padding:5px;">${escHtml(p.product_code || p.barcode || '-')}</td>
                         <td style="padding:5px;">${p.supplier_sku || '-'}</td>
                         <td style="padding:5px;text-align:right;">${parseFloat(p.stock_quantity || 0)}</td>
                         <td style="padding:5px;text-align:right;">${p.last_purchase_price != null ? CURRENCY_SYMBOL + ' ' + parseFloat(p.last_purchase_price).toFixed(2) : '-'}</td>
@@ -16871,7 +16882,7 @@
                     const isSerialTracked = productsById.get(p.id)?.track_serial === true;
                     return `
                     <tr style="border-bottom:1px solid #eee;" data-product-id="${p.id}">
-                        <td style="padding:5px;">${p.product_name}</td>
+                        <td style="padding:5px;">${escHtml(p.product_name)}</td>
                         <td style="padding:5px;text-align:right;">${parseFloat(p.stock_quantity || 0)}</td>
                         <td style="padding:5px;">
                             <input type="number" min="0" value="0" class="srt-qty" style="width:100%;padding:4px;text-align:right;border:1px solid #ddd;border-radius:4px;" oninput="updateSupplierReturnSummary()${isSerialTracked ? ';updateSupplierReturnSerialHint(this)' : ''}">
@@ -17029,7 +17040,7 @@
 
         function addCompanySendRow() {
             const tbody = document.getElementById('companySendItemsBody');
-            const options = (products || []).map(p => `<option value="${p.id}">${p.product_name}</option>`).join('');
+            const options = (products || []).map(p => `<option value="${p.id}">${escHtml(p.product_name)}</option>`).join('');
             const tr = document.createElement('tr');
             tr.style.borderBottom = '1px solid #eee';
             tr.innerHTML = `
@@ -17128,7 +17139,7 @@
                 if (transfers.length === 0) { tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#999;padding:16px;">No incoming transfers</td></tr>'; return; }
                 tbody.innerHTML = transfers.map(t => `
                     <tr>
-                        <td>${t.transfer_number}</td><td>${t.sender_company_name}</td>
+                        <td>${t.transfer_number}</td><td>${escHtml(t.sender_company_name)}</td>
                         <td>${CT_STATUS_LABEL[t.status] || t.status}</td><td style="text-align:right;">${t.item_count}</td>
                         <td>${t.sent_at ? new Date(t.sent_at).toLocaleDateString() : '-'}</td>
                         <td><button class="btn btn-secondary" style="font-size:12px;padding:4px 8px;" onclick="openCompanyTransferDetail(${t.id})">View</button></td>
@@ -17146,7 +17157,7 @@
                 if (transfers.length === 0) { tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#999;padding:16px;">No outgoing transfers</td></tr>'; return; }
                 tbody.innerHTML = transfers.map(t => `
                     <tr>
-                        <td>${t.transfer_number}</td><td>${t.receiver_company_name}</td>
+                        <td>${t.transfer_number}</td><td>${escHtml(t.receiver_company_name)}</td>
                         <td>${CT_STATUS_LABEL[t.status] || t.status}</td><td style="text-align:right;">${t.item_count}</td>
                         <td>${t.sent_at ? new Date(t.sent_at).toLocaleDateString() : '-'}</td>
                         <td><button class="btn btn-secondary" style="font-size:12px;padding:4px 8px;" onclick="openCompanyTransferDetail(${t.id})">View</button></td>
@@ -17171,7 +17182,7 @@
                     ? '<tr><td colspan="4" style="text-align:center;color:#999;padding:16px;">Nothing awaiting your confirmation</td></tr>'
                     : outgoing.map(t => `
                         <tr>
-                            <td>${t.transfer_number}</td><td>${t.receiver_company_name}</td>
+                            <td>${t.transfer_number}</td><td>${escHtml(t.receiver_company_name)}</td>
                             <td>${t.return_requested_at ? new Date(t.return_requested_at).toLocaleDateString() : '-'}</td>
                             <td><button class="btn btn-secondary" style="font-size:12px;padding:4px 8px;" onclick="openCompanyTransferDetail(${t.id})">Review</button></td>
                         </tr>`).join('');
@@ -17180,7 +17191,7 @@
                     ? '<tr><td colspan="4" style="text-align:center;color:#999;padding:16px;">No received transfers available to return items from</td></tr>'
                     : incoming.map(t => `
                         <tr>
-                            <td>${t.transfer_number}</td><td>${t.sender_company_name}</td>
+                            <td>${t.transfer_number}</td><td>${escHtml(t.sender_company_name)}</td>
                             <td>${CT_STATUS_LABEL[t.status] || t.status}</td>
                             <td><button class="btn btn-secondary" style="font-size:12px;padding:4px 8px;" onclick="openCompanyTransferDetail(${t.id})">Return Items</button></td>
                         </tr>`).join('');
@@ -17238,13 +17249,13 @@
                 if (canReceive && remaining > 0) {
                     const needsMapping = !item.receiver_product_id && !(item.suggested_match && item.suggested_match.id);
                     if (needsMapping) {
-                        const options = (products || []).map(p => `<option value="${p.id}">${p.product_name}</option>`).join('');
+                        const options = (products || []).map(p => `<option value="${p.id}">${escHtml(p.product_name)}</option>`).join('');
                         actionCell = `<select class="ct-map-select" data-item-id="${item.id}" style="width:100%;padding:3px;border:1px solid #ddd;border-radius:4px;margin-bottom:3px;">
                             <option value="">Match to product...</option>${options}
                         </select>
                         <input type="number" class="ct-recv-qty" data-item-id="${item.id}" min="0" max="${remaining}" value="0" style="width:60px;padding:3px;text-align:right;border:1px solid #ddd;border-radius:4px;">`;
                     } else {
-                        const matchName = item.receiver_product_id ? '' : ` <span style="color:#2e7d32;font-size:11px;">(auto: ${item.suggested_match.product_name})</span>`;
+                        const matchName = item.receiver_product_id ? '' : ` <span style="color:#2e7d32;font-size:11px;">(auto: ${escHtml(item.suggested_match.product_name)})</span>`;
                         actionCell = `<input type="number" class="ct-recv-qty" data-item-id="${item.id}" min="0" max="${remaining}" value="${remaining}" style="width:60px;padding:3px;text-align:right;border:1px solid #ddd;border-radius:4px;">${matchName}`;
                     }
                 } else if (canReturn && (item.quantity_received - item.quantity_returned) > 0) {
@@ -17255,7 +17266,7 @@
                 }
                 return `
                     <tr style="border-bottom:1px solid #eee;">
-                        <td style="padding:5px;">${item.description}</td>
+                        <td style="padding:5px;">${escHtml(item.description)}</td>
                         <td style="padding:5px;text-align:right;">${item.quantity_sent}</td>
                         <td style="padding:5px;text-align:right;">${item.quantity_received}</td>
                         <td style="padding:5px;text-align:right;">${item.quantity_returned}</td>
@@ -17507,7 +17518,7 @@
             const tr = document.createElement('tr');
             tr.dataset.productId = product.id;
             tr.innerHTML = `
-                <td style="padding:5px;">${product.product_name}</td>
+                <td style="padding:5px;">${escHtml(product.product_name)}</td>
                 <td style="padding:5px;text-align:right;color:#999;font-size:11px;">checked at dispatch</td>
                 <td style="padding:5px;"><input type="number" min="1" value="1" class="st-qty" style="width:100%;padding:4px;text-align:right;border:1px solid #ddd;border-radius:4px;"></td>
                 <td style="padding:5px;text-align:center;"><button onclick="this.closest('tr').remove()" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:16px;">&times;</button></td>`;
@@ -17705,7 +17716,7 @@
                     <tbody>
                         ${(items || []).map(i => `
                             <tr data-item-id="${i.id}">
-                                <td style="padding:6px;">${i.description}</td>
+                                <td style="padding:6px;">${escHtml(i.description)}</td>
                                 <td style="padding:6px;text-align:right;">${i.quantity_sent === null ? '🙈 hidden' : i.quantity_sent}</td>
                                 <td style="padding:6px;text-align:right;">${i.quantity_received}</td>
                                 <td style="padding:6px;text-align:right;">${i.quantity_damaged}</td>
@@ -17818,7 +17829,7 @@
                 const data = await res.json();
                 const suppliers = data.suppliers || [];
                 document.getElementById('poSupplierSelect').innerHTML = '<option value="">Select...</option>' +
-                    suppliers.map(s => `<option value="${s.supplier_id}">${s.supplier_name}</option>`).join('');
+                    suppliers.map(s => `<option value="${s.supplier_id}">${escHtml(s.supplier_name)}</option>`).join('');
                 if (suppliers.length === 0) {
                     showNotification('No suppliers have Purchase Orders enabled yet. Enable it under Settings → Suppliers → link permissions.', 'info');
                 }
@@ -17915,7 +17926,7 @@
             const tr = document.createElement('tr');
             tr.dataset.productId = product.id;
             tr.innerHTML = `
-                <td style="padding:5px;">${product.product_name}</td>
+                <td style="padding:5px;">${escHtml(product.product_name)}</td>
                 <td style="padding:5px;"><input type="number" min="1" value="1" class="po-qty" style="width:100%;padding:4px;text-align:right;border:1px solid #ddd;border-radius:4px;"></td>
                 <td style="padding:5px;"><input type="number" min="0" step="0.01" value="${product.cost_price || 0}" class="po-cost" style="width:100%;padding:4px;text-align:right;border:1px solid #ddd;border-radius:4px;"></td>
                 <td style="padding:5px;text-align:center;"><button onclick="this.closest('tr').remove()" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:16px;">&times;</button></td>`;
@@ -17978,7 +17989,7 @@
                      style="padding:10px;cursor:pointer;border-bottom:1px solid var(--border);color:var(--text);"
                      onmouseover="this.style.background='var(--surface-hover)'" onmouseout="this.style.background=''"
                      onmousedown="event.preventDefault(); selectPoProductById(${p.id});">
-                    ${p.product_code} - ${p.product_name}
+                    ${escHtml(p.product_code)} - ${escHtml(p.product_name)}
                 </div>`).join('');
             resultsEl.style.display = 'block';
         }
@@ -18110,7 +18121,7 @@
                              style="padding:10px;cursor:pointer;border-bottom:1px solid var(--border);color:var(--text);"
                              onmouseover="this.style.background='var(--surface-hover)'" onmouseout="this.style.background=''"
                              onmousedown="event.preventDefault(); selectPoDetailProductById(${p.id});">
-                            ${p.product_code} - ${p.product_name}
+                            ${escHtml(p.product_code)} - ${escHtml(p.product_name)}
                         </div>`).join('');
                 resultsEl.innerHTML = resultsHtml;
                 resultsEl.style.display = 'block';
@@ -18258,7 +18269,7 @@
                     <tbody>
                         ${(items || []).map(i => `
                             <tr data-po-item-id="${i.id}">
-                                <td style="padding:6px;">${i.description}</td>
+                                <td style="padding:6px;">${escHtml(i.description)}</td>
                                 <td style="padding:6px;text-align:right;">${i.quantity_ordered}</td>
                                 <td style="padding:6px;text-align:right;">${i.quantity_received}</td>
                                 <td style="padding:6px;text-align:right;">${i.quantity_outstanding}</td>
@@ -18294,7 +18305,7 @@
                             <tbody id="poDetailItemsBody">
                                 ${(items || []).map(i => `
                                     <tr data-product-id="${i.product_id}">
-                                        <td style="padding:5px;">${i.description}</td>
+                                        <td style="padding:5px;">${escHtml(i.description)}</td>
                                         <td style="padding:5px;"><input type="number" min="1" value="${i.quantity_ordered}" class="po-qty" style="width:100%;padding:4px;text-align:right;border:1px solid #ddd;border-radius:4px;"></td>
                                         <td style="padding:5px;"><input type="number" min="0" step="0.01" value="${i.unit_cost || 0}" class="po-cost" style="width:100%;padding:4px;text-align:right;border:1px solid #ddd;border-radius:4px;"></td>
                                         <td style="padding:5px;text-align:center;"><button onclick="this.closest('tr').remove()" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:16px;">&times;</button></td>
@@ -18375,7 +18386,7 @@
                             const isSerialTracked = canReceive && productsById.get(i.receiver_product_id)?.track_serial === true;
                             return `
                             <tr data-delivery-item-id="${i.id}" data-receiver-product-id="${i.receiver_product_id || ''}">
-                                <td style="padding:3px;">${i.description}</td>
+                                <td style="padding:3px;">${escHtml(i.description)}</td>
                                 <td style="padding:3px;text-align:right;">${i.quantity_sent}</td>
                                 <td style="padding:3px;text-align:right;">${i.quantity_received}</td>
                                 ${canReceive ? `
@@ -18561,7 +18572,7 @@
                     } else {
                         tbody.innerHTML = employees.map(e => `
                             <tr>
-                                <td><strong>${e.full_name}</strong></td>
+                                <td><strong>${escHtml(e.full_name)}</strong></td>
                                 <td>${e.employee_id || '-'}</td>
                                 <td>${(e.role || '').replace(/_/g, ' ')}</td>
                                 <td>${e.department || '-'}</td>
@@ -18607,7 +18618,7 @@
                     } else {
                         tbody.innerHTML = shifts.map(s => `
                             <tr>
-                                <td>${s.full_name || s.user_id}</td>
+                                <td>${escHtml(s.full_name || s.user_id)}</td>
                                 <td>${s.shift_date}</td>
                                 <td>${s.scheduled_start}</td>
                                 <td>${s.scheduled_end}</td>
@@ -18959,7 +18970,7 @@
                      style="padding:10px;cursor:pointer;border-bottom:1px solid var(--border);color:var(--text);"
                      onmouseover="this.style.background='var(--surface-hover)'" onmouseout="this.style.background=''"
                      onmousedown="event.preventDefault(); selectCampaignItemProductById(${p.id});">
-                    ${p.product_code} - ${p.product_name} (${CURRENCY_SYMBOL} ${parseFloat(p.unit_price).toFixed(2)})
+                    ${escHtml(p.product_code)} - ${escHtml(p.product_name)} (${CURRENCY_SYMBOL} ${parseFloat(p.unit_price).toFixed(2)})
                 </div>`).join('');
             resultsEl.style.display = 'block';
         }
@@ -19131,8 +19142,8 @@
                     } else {
                         tbody.innerHTML = locations.map(loc => `
                             <tr>
-                                <td><strong>${loc.location_name || loc.company_name}</strong></td>
-                                <td>${loc.address || '-'}</td>
+                                <td><strong>${escHtml(loc.location_name || loc.company_name)}</strong></td>
+                                <td>${escHtml(loc.address || '-')}</td>
                                 <td>${loc.contact_phone || '-'}</td>
                                 <td>${loc.user_count || 0}</td>
                                 <td><span class="status-badge ${loc.is_active ? 'active' : 'closed'}">${loc.is_active ? 'Active' : 'Inactive'}</span></td>
@@ -19166,8 +19177,8 @@
                     } else {
                         tbody.innerHTML = companies.map(c => `
                             <tr>
-                                <td><strong>${c.company_name}</strong></td>
-                                <td>${c.trading_name || '-'}</td>
+                                <td><strong>${escHtml(c.company_name)}</strong></td>
+                                <td>${escHtml(c.trading_name || '-')}</td>
                                 <td>${c.vat_number || '-'}</td>
                                 <td>${c.location_count || 0}</td>
                                 <td><span class="status-badge ${c.is_active ? 'active' : 'closed'}">${c.is_active ? 'Active' : 'Inactive'}</span></td>
@@ -19541,9 +19552,9 @@
                     } else {
                         tbody.innerHTML = users.map(u => `
                             <tr>
-                                <td><strong>${u.full_name}</strong></td>
-                                <td>${u.username}</td>
-                                <td>${u.email || '-'}</td>
+                                <td><strong>${escHtml(u.full_name)}</strong></td>
+                                <td>${escHtml(u.username)}</td>
+                                <td>${escHtml(u.email || '-')}</td>
                                 <td><span class="status-badge active" style="background:#e8eaf6;color:#3949ab;">${(u.role || '').replace(/_/g, ' ')}</span></td>
                                 <td>${u.employee_id || '-'}</td>
                                 <td><span class="status-badge ${u.is_active ? 'active' : 'closed'}">${u.is_active ? 'Active' : 'Inactive'}</span></td>
@@ -19551,7 +19562,7 @@
                                 <td style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;">
                                     <button class="btn btn-secondary" style="padding:4px 10px;font-size:12px;" onclick="showEditUserModal(${u.id})">Edit</button>
                                     <button class="btn btn-secondary" style="padding:4px 10px;font-size:12px;color:#1565c0;" onclick="showPinModal(${u.id},${companyId})">PIN</button>
-                                    <button class="btn btn-secondary" style="padding:4px 10px;font-size:12px;color:#c62828;" onclick="removeUserFromCompany(${companyId}, ${u.id}, '${u.full_name}')">Remove</button>
+                                    <button class="btn btn-secondary" style="padding:4px 10px;font-size:12px;color:#c62828;" onclick="removeUserFromCompany(${companyId}, ${u.id}, '${jsAttr(u.full_name)}')">Remove</button>
                                 </td>
                             </tr>
                         `).join('');
@@ -20264,7 +20275,7 @@
                             <span style="font-size:28px;">🔒</span>
                             <div>
                                 <div style="font-weight:700; font-size:15px; color:#60a5fa;">This Device is Activated</div>
-                                <div style="font-size:13px; margin-top:4px; opacity:0.8;">Name: <strong style="color:#fff;">${trustedDevice.device_name}</strong></div>
+                                <div style="font-size:13px; margin-top:4px; opacity:0.8;">Name: <strong style="color:#fff;">${escHtml(trustedDevice.device_name)}</strong></div>
                                 <div style="font-size:11px; margin-top:4px; opacity:0.5;">Employees on this device only need their PIN.</div>
                             </div>
                         </div>`;
@@ -20311,7 +20322,7 @@
                            <button class="btn btn-secondary" style="font-size:11px;padding:4px 8px;" onclick="revokeDevicePrompt(${d.id})">Revoke</button>`
                         : '-';
                     return `<tr>
-                        <td style="padding:6px;">${d.device_name}</td>
+                        <td style="padding:6px;">${escHtml(d.device_name)}</td>
                         <td style="padding:6px;">${tillName}</td>
                         <td style="padding:6px;">${statusBadge}</td>
                         <td style="padding:6px;">${lastSeen}</td>
@@ -20631,8 +20642,8 @@
 
                         return `<tr style="border-bottom: 1px solid #1a1a2e;">
                             <td style="padding: 12px 15px;">
-                                <div style="font-weight: 600;">${c.company_name}</div>
-                                ${c.trading_name ? `<div style="font-size: 12px; color: #94a3b8;">${c.trading_name}</div>` : ''}
+                                <div style="font-weight: 600;">${escHtml(c.company_name)}</div>
+                                ${c.trading_name ? `<div style="font-size: 12px; color: #94a3b8;">${escHtml(c.trading_name)}</div>` : ''}
                             </td>
                             <td style="padding: 12px 15px;">${c.owner_name || '-'}</td>
                             <td style="padding: 12px 15px; font-size: 13px;">${c.contact_email || c.owner_email || '-'}</td>
@@ -20649,7 +20660,7 @@
                                         `<button onclick="updateCompanyStatus(${c.id}, 'suspended')" style="background: #ef4444; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px;">Suspend</button>` :
                                         `<button onclick="updateCompanyStatus(${c.id}, 'active')" style="background: #22c55e; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px;">Activate</button>`
                                     }
-                                    <button onclick="deleteCompany(${c.id}, '${c.company_name.replace(/'/g, "\\'")}')" style="background: #7c3aed; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px;">Delete</button>
+                                    <button onclick="deleteCompany(${c.id}, '${jsAttr(c.company_name)}')" style="background: #7c3aed; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px;">Delete</button>
                                 </div>
                             </td>
                         </tr>`;
@@ -20837,10 +20848,10 @@
                         const rowStyle = isOrphaned ? 'background: rgba(239, 68, 68, 0.1);' : '';
                         return `<tr style="border-bottom: 1px solid #1a1a2e; ${rowStyle}">
                             <td style="padding: 12px 15px;">
-                                <div style="font-weight: 600;">${u.full_name || u.username}</div>
-                                <div style="font-size: 12px; color: #94a3b8;">@${u.username}</div>
+                                <div style="font-weight: 600;">${escHtml(u.full_name || u.username)}</div>
+                                <div style="font-size: 12px; color: #94a3b8;">@${escHtml(u.username)}</div>
                             </td>
-                            <td style="padding: 12px 15px; font-size: 13px;">${u.email || '-'}</td>
+                            <td style="padding: 12px 15px; font-size: 13px;">${escHtml(u.email || '-')}</td>
                             <td style="padding: 12px 15px;">
                                 ${isOrphaned ? '<span style="color: #ef4444;">None (orphaned)</span>' : `${u.company_count} company(s)`}
                             </td>
@@ -20849,7 +20860,7 @@
                             </td>
                             <td style="padding: 12px 15px; font-size: 12px; color: #94a3b8;">${u.created_at ? new Date(u.created_at).toLocaleDateString() : '-'}</td>
                             <td style="padding: 12px 15px;">
-                                ${u.is_super_admin ? '' : `<button onclick="deleteAdminUser(${u.id}, '${(u.username || '').replace(/'/g, "\\'")}')" style="background: #ef4444; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px;">Delete</button>`}
+                                ${u.is_super_admin ? '' : `<button onclick="deleteAdminUser(${u.id}, '${jsAttr(u.username || '')}')" style="background: #ef4444; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 12px;">Delete</button>`}
                             </td>
                         </tr>`;
                     }).join('');
@@ -20949,8 +20960,8 @@
                     const listDiv = document.getElementById('switchStoreList');
                     listDiv.innerHTML = companies.map(c => `
                         <div onclick="switchToCompany(${c.id})" style="padding: 15px; border: 2px solid ${c.id === currentCompanyId ? 'var(--accent)' : 'var(--border)'}; border-radius: 8px; margin-bottom: 10px; cursor: pointer; background: ${c.id === currentCompanyId ? 'var(--accent-subtle)' : 'var(--surface)'};">
-                            <div style="font-weight: 600; color: var(--text);">${c.company_name}</div>
-                            ${c.trading_name ? `<div style="font-size: 13px; color: var(--text-secondary);">${c.trading_name}</div>` : ''}
+                            <div style="font-weight: 600; color: var(--text);">${escHtml(c.company_name)}</div>
+                            ${c.trading_name ? `<div style="font-size: 13px; color: var(--text-secondary);">${escHtml(c.trading_name)}</div>` : ''}
                             <div style="font-size: 12px; color: var(--text-muted); margin-top: 5px;">Role: ${(c.role || 'user').replace(/_/g, ' ')}</div>
                             ${c.id === currentCompanyId ? '<div style="color: var(--accent-light); font-size: 12px; margin-top: 5px;">✓ Currently selected</div>' : ''}
                         </div>
@@ -21430,7 +21441,7 @@
                                 }[e.action_type] || '#666';
                                 return `<tr>
                                     <td style="white-space:nowrap;">${new Date(e.created_at).toLocaleString('en-ZA')}</td>
-                                    <td>${e.username || 'System'}</td>
+                                    <td>${escHtml(e.username || 'System')}</td>
                                     <td><span style="background:${actionColor};color:white;padding:2px 8px;border-radius:10px;font-size:11px;">${e.action_type}</span></td>
                                     <td>${e.entity_type || '-'}${e.entity_id ? ' #' + e.entity_id : ''}</td>
                                     <td title="${details.replace(/"/g, '&quot;')}" style="max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${shortDetails}</td>
@@ -21532,8 +21543,8 @@
                 fetch(`${API_URL}/pos/reports/cashier-performance`, { headers: { 'Authorization': `Bearer ${token}` } }).then(r => r.ok ? r.json() : { cashiers: [] }).catch(() => ({ cashiers: [] })),
             ]);
 
-            const customerOptions = (customersRes.customers || []).map(c => `<option value="${c.id}">${c.name}${c.customer_number ? ' (' + c.customer_number + ')' : ''}</option>`).join('');
-            const tillOptions = (tillsRes.tills || []).map(t => `<option value="${t.id}">${t.till_name || t.till_number}</option>`).join('');
+            const customerOptions = (customersRes.customers || []).map(c => `<option value="${c.id}">${escHtml(c.name)}${c.customer_number ? ' (' + c.customer_number + ')' : ''}</option>`).join('');
+            const tillOptions = (tillsRes.tills || []).map(t => `<option value="${t.id}">${escHtml(t.till_name || t.till_number)}</option>`).join('');
             const cashierOptions = (cashiersRes.cashiers || []).map(c => `<option value="${c.user_id}">${c.cashier}</option>`).join('');
 
             container.innerHTML = `
@@ -21622,7 +21633,7 @@
                     <tbody>
                         ${rows.map(r => `
                             <tr>
-                                <td>${r.customer_name}</td>
+                                <td>${escHtml(r.customer_name)}</td>
                                 <td>${r.customer_code || '-'}</td>
                                 <td style="text-align:right;">${r.sales_count}</td>
                                 <td style="text-align:right;">${CURRENCY_SYMBOL} ${r.gross_sales.toFixed(2)}</td>
@@ -21650,7 +21661,7 @@
             el.innerHTML = `
                 <button class="btn btn-secondary" style="margin-bottom:12px;font-size:12px;" onclick="salesByCustomerDrillDownId = null; runSalesByCustomerReport();">&larr; Back to all customers</button>
                 <div style="background:#f5f7fa;border-radius:8px;padding:14px;margin-bottom:16px;">
-                    <h3 style="margin:0 0 8px;">${c.customer_name}${c.customer_code ? ' (' + c.customer_code + ')' : ''}</h3>
+                    <h3 style="margin:0 0 8px;">${escHtml(c.customer_name)}${c.customer_code ? ' (' + c.customer_code + ')' : ''}</h3>
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;font-size:13px;">
                         <div>Sales: <strong>${c.sales_count}</strong></div>
                         <div>Gross: <strong>${CURRENCY_SYMBOL} ${c.gross_sales.toFixed(2)}</strong></div>
@@ -21853,7 +21864,7 @@
                 if (res.ok) customers = (await res.json()).customers || [];
             } catch (e) { /* handled by empty options below */ }
 
-            const customerOptions = customers.map(c => `<option value="${c.id}">${c.name}${c.customer_number ? ' (' + c.customer_number + ')' : ''}</option>`).join('');
+            const customerOptions = customers.map(c => `<option value="${c.id}">${escHtml(c.name)}${c.customer_number ? ' (' + c.customer_number + ')' : ''}</option>`).join('');
 
             container.innerHTML = `
                 <h2 style="margin-bottom:16px;">Customer Statement</h2>
@@ -21903,15 +21914,15 @@
                 <div style="border:1px solid #ddd;border-radius:8px;padding:20px;margin-bottom:16px;">
                     <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:16px;">
                         <div>
-                            <h3 style="margin:0 0 4px;">${data.customer.name}</h3>
-                            ${data.customer.customer_code ? `<div style="font-size:12px;color:#666;">Account: ${data.customer.customer_code}</div>` : ''}
-                            ${data.customer.contact ? `<div style="font-size:12px;color:#666;">${data.customer.contact}</div>` : ''}
-                            ${data.customer.address ? `<div style="font-size:12px;color:#666;">${data.customer.address}</div>` : ''}
+                            <h3 style="margin:0 0 4px;">${escHtml(data.customer.name)}</h3>
+                            ${data.customer.customer_code ? `<div style="font-size:12px;color:#666;">Account: ${escHtml(data.customer.customer_code)}</div>` : ''}
+                            ${data.customer.contact ? `<div style="font-size:12px;color:#666;">${escHtml(data.customer.contact)}</div>` : ''}
+                            ${data.customer.address ? `<div style="font-size:12px;color:#666;">${escHtml(data.customer.address)}</div>` : ''}
                         </div>
                         <div style="text-align:right;font-size:12px;color:#666;">
                             <div>Period: ${new Date(data.period.start).toLocaleDateString()} – ${new Date(data.period.end).toLocaleDateString()}</div>
                             <div>Generated: ${new Date(data.generated_at).toLocaleString()}</div>
-                            <div>By: ${currentUser?.fullName || currentUser?.username || 'Unknown'}</div>
+                            <div>By: ${escHtml(currentUser?.fullName || currentUser?.username || 'Unknown')}</div>
                         </div>
                     </div>
                     ${data.opening_balance_unavailable ? `
@@ -21933,7 +21944,7 @@
                                 <tr${t.type === 'paid_sale' ? ' style="opacity:0.65;"' : ''}>
                                     <td>${new Date(t.created_at).toLocaleDateString()}</td>
                                     <td>${t.reference || '-'}</td>
-                                    <td>${t.notes || t.type}</td>
+                                    <td>${escHtml(t.notes || t.type)}</td>
                                     <td style="text-align:right;">${t.debit ? CURRENCY_SYMBOL + ' ' + t.debit.toFixed(2) : '-'}</td>
                                     <td style="text-align:right;">${t.credit ? CURRENCY_SYMBOL + ' ' + t.credit.toFixed(2) : '-'}</td>
                                     <td style="text-align:right;">${t.running_balance != null ? CURRENCY_SYMBOL + ' ' + t.running_balance.toFixed(2) : '(no effect)'}</td>
@@ -21953,7 +21964,7 @@
                 <tr>
                     <td>${new Date(t.created_at).toLocaleDateString()}</td>
                     <td>${t.reference || '-'}</td>
-                    <td>${t.notes || t.type}</td>
+                    <td>${escHtml(t.notes || t.type)}</td>
                     <td style="text-align:right;">${t.debit ? t.debit.toFixed(2) : ''}</td>
                     <td style="text-align:right;">${t.credit ? t.credit.toFixed(2) : ''}</td>
                     <td style="text-align:right;">${t.running_balance != null ? t.running_balance.toFixed(2) : ''}</td>
@@ -21962,9 +21973,9 @@
                 <div style="font-family:Arial,sans-serif;font-size:12px;color:#000;">
                     <h2 style="margin:0 0 4px;">${data.statement_type}</h2>
                     <p style="font-size:10px;color:#333;margin:0 0 12px;">${data.accounting_boundary_note}</p>
-                    <p style="margin:0;"><strong>${data.customer.name}</strong>${data.customer.customer_code ? ' (' + data.customer.customer_code + ')' : ''}</p>
-                    <p style="margin:0;">${data.customer.address || ''}</p>
-                    <p style="margin:8px 0;">Period: ${new Date(data.period.start).toLocaleDateString()} – ${new Date(data.period.end).toLocaleDateString()} | Generated: ${new Date(data.generated_at).toLocaleString()} by ${currentUser?.fullName || currentUser?.username || 'Unknown'}</p>
+                    <p style="margin:0;"><strong>${escHtml(data.customer.name)}</strong>${escHtml(data.customer.customer_code ? ' (' + data.customer.customer_code + ')' : '')}</p>
+                    <p style="margin:0;">${escHtml(data.customer.address || '')}</p>
+                    <p style="margin:8px 0;">Period: ${new Date(data.period.start).toLocaleDateString()} – ${new Date(data.period.end).toLocaleDateString()} | Generated: ${new Date(data.generated_at).toLocaleString()} by ${escHtml(currentUser?.fullName || currentUser?.username || 'Unknown')}</p>
                     <table style="width:100%;border-collapse:collapse;font-size:11px;" border="1" cellpadding="4">
                         <thead><tr><th>Date</th><th>Reference</th><th>Description</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead>
                         <tbody>
@@ -22007,8 +22018,8 @@
                                     <strong style="color:${alert.severity === 'high' ? '#c62828' : '#e65100'};">${alert.alert_type || alert.type}</strong>
                                     <span class="status-badge ${alert.severity === 'high' ? 'alert' : 'pending'}">${alert.severity || 'medium'}</span>
                                 </div>
-                                <div style="font-size:13px;color:#666;">${alert.description || alert.details || ''}</div>
-                                ${alert.username ? `<div style="font-size:12px;color:#999;margin-top:5px;">User: ${alert.username}</div>` : ''}
+                                <div style="font-size:13px;color:#666;">${escHtml(alert.description || alert.details || '')}</div>
+                                ${alert.username ? `<div style="font-size:12px;color:#999;margin-top:5px;">User: ${escHtml(alert.username)}</div>` : ''}
                                 ${alert.count ? `<div style="font-size:12px;color:#999;margin-top:3px;">Occurrences: ${alert.count}</div>` : ''}
                             </div>
                         `).join('')}
@@ -22036,7 +22047,7 @@
                 modal.innerHTML = `
                     <div class="modal" style="max-width:700px;max-height:85vh;overflow-y:auto;">
                         <div class="modal-header" style="background:linear-gradient(135deg, #667eea 0%, #764ba2 100%);color:white;">
-                            <h2 style="margin:0;">${c.name}</h2>
+                            <h2 style="margin:0;">${escHtml(c.name)}</h2>
                             <button class="close-btn" onclick="document.getElementById('customerDetailModal').remove()" style="color:white;">&times;</button>
                         </div>
                         <div class="modal-body" style="padding:20px;">
@@ -22073,14 +22084,14 @@
                             <div id="custDetailInfo" class="cust-detail-tab">
                                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:13px;">
                                     <div><strong>Customer #:</strong> ${c.customer_number || '-'}</div>
-                                    <div><strong>Phone:</strong> ${c.phone || c.contact_number || '-'}</div>
-                                    <div><strong>Email:</strong> ${c.email || '-'}</div>
+                                    <div><strong>Phone:</strong> ${escHtml(c.phone || c.contact_number || '-')}</div>
+                                    <div><strong>Email:</strong> ${escHtml(c.email || '-')}</div>
                                     <div><strong>ID Number:</strong> ${c.id_number || '-'}</div>
                                     <div><strong>Group:</strong> ${c.customer_group || 'general'}</div>
                                     <div><strong>Type:</strong> ${c.customer_type || '-'}</div>
                                     <div><strong>DOB:</strong> ${c.date_of_birth || '-'}</div>
                                     <div><strong>Marketing:</strong> ${c.marketing_consent ? 'Yes' : 'No'}</div>
-                                    ${c.notes ? `<div style="grid-column:span 2;"><strong>Notes:</strong> ${c.notes}</div>` : ''}
+                                    ${c.notes ? `<div style="grid-column:span 2;"><strong>Notes:</strong> ${escHtml(c.notes)}</div>` : ''}
                                 </div>
                             </div>
 
@@ -22140,7 +22151,7 @@
                 const productSelect = document.getElementById('newProductDiscountProductId');
                 if (productSelect) {
                     productSelect.innerHTML = '<option value="">Select a product...</option>' +
-                        products.map(p => `<option value="${p.id}">${p.product_name} (${CURRENCY_SYMBOL} ${parseFloat(p.unit_price).toFixed(2)})</option>`).join('');
+                        products.map(p => `<option value="${p.id}">${escHtml(p.product_name)} (${CURRENCY_SYMBOL} ${parseFloat(p.unit_price).toFixed(2)})</option>`).join('');
                 }
 
             } catch (e) {

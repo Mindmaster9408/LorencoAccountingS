@@ -615,13 +615,24 @@ router.post('/:id/receive', requirePerm(PERM.RECEIVE), async (req, res) => {
 
     if (rcptErr) throw rcptErr;
 
-    // ── 6. Process each line: UOM-converted adjustStockTx + receipt line ──
+    // ── 6–8. Per line: stock in → receipt line → PO line received_qty ─────
     //
     // Stock delta is ALWAYS in base units (Codebox 10 rule):
     //   rl.stock_delta = base_qty after UOM conversion
     //   rl.stock_unit_cost = cost_per_base_unit (used for weighted average)
     //
-    const receiptLineInserts = [];
+    // 2026-12-04 (Stockton sellable): a failed stock mutation used to be
+    // ignored — the receipt line and received_qty were written anyway, so the
+    // PO said "received" while stock never moved. And because stock, receipt
+    // lines and received_qty were done in three separate passes, a failure
+    // half-way left stock in for earlier lines with received_qty untouched, so
+    // a retry booked those lines twice. Now each line is finished completely
+    // before the next one starts, and processing stops at the first failure:
+    // whatever is booked is booked consistently, and the rest stays open on
+    // the PO for a retry.
+    const processedLines = [];
+    const receivedSoFar = {};
+    let lineFailure = null;
     for (const rl of validLines) {
       let movementId = null;
       const lineWarehouseId = resolveWarehouse({
@@ -643,10 +654,14 @@ router.post('/:id/receive', requirePerm(PERM.RECEIVE), async (req, res) => {
           sourceType:  'po_receive',
           sourceId:    receipt.id,
         });
-        movementId = result?.movement_id || null;
+        if (!result || !result.success) {
+          lineFailure = { po_item_id: rl.po_item_id, error: (result && result.error) || 'Stock update failed' };
+          break;
+        }
+        movementId = result.movement_id || null;
       }
 
-      receiptLineInserts.push({
+      const { error: prlErr } = await supabase.from('purchase_receipt_lines').insert({
         receipt_id:               receipt.id,
         po_item_id:               rl.po_item_id,
         item_id:                  rl.item_id,
@@ -662,22 +677,34 @@ router.post('/:id/receive', requirePerm(PERM.RECEIVE), async (req, res) => {
         unit_cost_per_purchase_unit: rl.unit_cost,
         unit_cost_per_base_unit:  rl.unit_cost_per_base_unit,
       });
+      if (prlErr) console.error('[PO receive] receipt line insert failed (stock already moved):', prlErr.message, '| receipt:', receipt.id);
+
+      const prev = receivedSoFar[rl.po_item_id] !== undefined
+        ? receivedSoFar[rl.po_item_id]
+        : parseFloat(lineMap[rl.po_item_id].received_qty || 0);
+      const newReceivedQty = Math.round((prev + rl.qty_received) * 10000) / 10000;
+      receivedSoFar[rl.po_item_id] = newReceivedQty;
+      const { error: rqErr } = await supabase
+        .from('purchase_order_items')
+        .update({ received_qty: newReceivedQty })
+        .eq('id', rl.po_item_id);
+      if (rqErr) console.error('[PO receive] received_qty update failed (stock already moved):', rqErr.message, '| po_item:', rl.po_item_id);
+
+      processedLines.push(rl);
     }
 
-    // ── 7. Insert receipt lines ──────────────────────────────────────────
-    const { error: prlErr } = await supabase
-      .from('purchase_receipt_lines')
-      .insert(receiptLineInserts);
-    if (prlErr) throw prlErr;
-
-    // ── 8. Update received_qty on each PO line ────────────────────────────
-    for (const rl of validLines) {
-      const existing = lineMap[rl.po_item_id];
-      const newReceivedQty = parseFloat(existing.received_qty || 0) + rl.qty_received;
-      await supabase
-        .from('purchase_order_items')
-        .update({ received_qty: Math.round(newReceivedQty * 10000) / 10000 })
-        .eq('id', rl.po_item_id);
+    if (!processedLines.length) {
+      // Nothing was booked — drop the empty receipt header so history stays clean.
+      await supabase.from('purchase_receipts').delete().eq('id', receipt.id).eq('company_id', companyId);
+      const status = /insufficient/i.test(lineFailure.error) ? 422 : 500;
+      return res.status(status).json({ error: `Nothing was received: ${lineFailure.error}`, failed_line: lineFailure });
+    }
+    if (lineFailure) {
+      const doneQty = processedLines.reduce((s, l) => s + l.qty_received, 0);
+      const doneVal = processedLines.reduce((s, l) => s + l.line_value, 0);
+      await supabase.from('purchase_receipts')
+        .update({ total_qty: Math.round(doneQty * 10000) / 10000, total_value: Math.round(doneVal * 10000) / 10000 })
+        .eq('id', receipt.id).eq('company_id', companyId);
     }
 
     // ── 9. Recalculate PO status ──────────────────────────────────────────
@@ -706,7 +733,7 @@ router.post('/:id/receive', requirePerm(PERM.RECEIVE), async (req, res) => {
 
     // ── 10. Update supplier_item_history ──────────────────────────────────
     if (po.supplier_id) {
-      for (const rl of validLines) {
+      for (const rl of processedLines) {
         if (!rl.item_id) continue;
         await updateSupplierItemHistory(
           supabase, companyId, po.supplier_id, rl.item_id,
@@ -719,14 +746,18 @@ router.post('/:id/receive', requirePerm(PERM.RECEIVE), async (req, res) => {
     await auditFromReq(req, 'RECEIVE', 'purchase_orders', poId, {
       receipt_id:  receipt.id,
       po_number:   po.po_number,
-      lines_count: validLines.length,
+      lines_count: processedLines.length,
       new_status:  newPoStatus,
+      failed_line: lineFailure,
     });
 
     return res.json({
-      receipt_id: receipt.id,
-      status:     newPoStatus,
-      lines_processed: validLines.length,
+      receipt_id:      receipt.id,
+      status:          newPoStatus,
+      lines_processed: processedLines.length,
+      lines_requested: validLines.length,
+      partial:         !!lineFailure,
+      failed_line:     lineFailure,
     });
   } catch (err) {
     console.error('[PO receive]', err);

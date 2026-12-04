@@ -432,7 +432,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
     </div>
   </div>
   <div class="topbar-right">
-    <span class="company-badge" id="companyBadge">Loading...</span>
+    <span class="company-badge" id="companyBadge" title="The company you are working in — switch company on the ECO Hub">Loading...</span>
     <a href="/dashboard" class="btn-back">← ECO Hub</a>
   </div>
 </div>
@@ -528,6 +528,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
       </select>
       <select class="filter-select" id="itemFilterWarehouse" onchange="filterItems()"><option value="">All Locations</option></select>
       <button class="btn btn-ghost btn-sm" onclick="loadItems(true)">↺ Refresh</button>
+      <button class="btn btn-ghost btn-sm" data-perm="CONFIGURE" onclick="openImportModal()">⬆ Import CSV</button>
       <button class="btn btn-primary" data-perm="CONFIGURE" onclick="openItemModal()">+ Add Item</button>
     </div>
   </div>
@@ -1040,6 +1041,32 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 ════════════════════════════════════════════════════════════════════ -->
 
 <!-- ITEM MODAL -->
+<div class="modal-overlay" id="importModal">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3>Import stock items from CSV</h3>
+      <button class="modal-close" onclick="closeModal('importModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:0.85rem;color:var(--text-muted);margin:0 0 10px;">
+        One item per row. Only <strong>name</strong> is required. Columns (any order, first row = headings):
+        <code>name, sku, barcode, category, description, unit, item_type, costing_method, cost_price, sell_price, min_stock, opening_stock, warehouse</code>.
+        Opening stock is booked at the cost price into the warehouse given (code or name), or the default warehouse.
+        Items that already exist (same SKU, or same name without a SKU) are skipped, so importing the same file twice is safe.
+      </p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+        <button class="btn btn-ghost btn-sm" type="button" onclick="downloadImportTemplate()">⬇ Download template</button>
+        <input type="file" id="importFile" accept=".csv,text/csv" onchange="readImportFile(this)" style="color:var(--text-muted);font-size:0.85rem;">
+      </div>
+      <div id="importResult" style="font-size:0.85rem;"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" type="button" onclick="closeModal('importModal')">Close</button>
+      <button class="btn btn-primary" type="button" id="importGoBtn" disabled onclick="runImport()">Import</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="itemModal">
   <div class="modal modal-lg">
     <div class="modal-header">
@@ -1074,7 +1101,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
         <div class="form-section">
           <div class="form-section-title">Pricing & Stock</div>
           <div class="form-grid cols3">
-            <div class="form-field"><label>Cost Price (R)</label><input id="iCostPrice" type="number" step="0.01" placeholder="0.00"></div>
+            <div class="form-field"><label title="Values the opening stock and is used until the first purchase. After that, average cost comes from what you actually paid on receipts.">Cost Price (R) ⓘ</label><input id="iCostPrice" type="number" step="0.01" placeholder="0.00"><div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">Values opening stock; average cost then follows your receipts.</div></div>
             <div class="form-field"><label>Sell Price (R)</label><input id="iSellPrice" type="number" step="0.01" placeholder="0.00"></div>
             <div class="form-field"><label>Costing Method</label>
               <select id="iCostingMethod"><option value="average">Weighted Average</option><option value="fifo">FIFO</option><option value="standard">Standard</option></select>
@@ -2048,6 +2075,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   try {
     const cfg = await apiFetch('/settings');
     if (cfg?.settings?.currency_symbol) window.CURRENCY_SYMBOL = cfg.settings.currency_symbol;
+    if (cfg?.settings?.company_name) document.getElementById('companyBadge').textContent = cfg.settings.company_name;
     if (cfg?.settings?.locale) window.APP_LOCALE = cfg.settings.locale;
     // PO lines default to this VAT rate (2026-12-04); 0 when not VAT-registered
     if (cfg?.settings?.default_vat_rate != null) window.DEFAULT_VAT_RATE = parseFloat(cfg.settings.default_vat_rate) || 0;
@@ -3472,7 +3500,12 @@ async function submitPoReceive() {
       body: JSON.stringify({ lines, notes: notes || undefined })
     });
     closeModal('poReceiveModal');
-    showToast(`Stock received — PO is now ${d.status.replace(/_/g, ' ')}`);
+    if (d.partial) {
+      // Some lines were booked, then one failed — the rest is still open on the PO.
+      showToast(`Only ${d.lines_processed} of ${d.lines_requested} lines received — ${(d.failed_line && d.failed_line.error) || 'stock update failed'}. The rest is still open on the PO; try again.`, true);
+    } else {
+      showToast(`Stock received — PO is now ${d.status.replace(/_/g, ' ')}`);
+    }
     await loadOrders();
     await loadItems(true);   // 2026-12-04: grid showed 0 on hand until a full reload
     await loadMovements();
@@ -5622,6 +5655,98 @@ async function loadWarehouseShortagesReport() {
 // ════════════════════════════════════════════════════════════════════════════
 // UTILITY
 // ════════════════════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════════════════
+// CSV IMPORT (2026-12-04) — check first (dry run), then import. Rows are held
+// in memory only until the import runs; nothing goes to browser storage.
+// ════════════════════════════════════════════════════════════════════════════
+let _importRows = null;
+const IMPORT_COLUMNS = ['name','sku','barcode','category','description','unit','item_type','costing_method','cost_price','sell_price','min_stock','opening_stock','warehouse'];
+
+function openImportModal() {
+  _importRows = null;
+  document.getElementById('importFile').value = '';
+  document.getElementById('importResult').innerHTML = '';
+  document.getElementById('importGoBtn').disabled = true;
+  openModal('importModal');
+}
+
+function downloadImportTemplate() {
+  const csv = IMPORT_COLUMNS.join(',') + '\n' +
+    'Example flour 10kg,FLR-10,,Baking,,kg,raw_material,average,125.50,0,5,20,\n' +
+    'Example bread loaf,BRD-1,6001234567890,Bakery,White 700g,unit,finished_good,average,8.20,15.99,10,0,\n';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'stockton-items-template.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// RFC-4180-ish: quoted fields, doubled quotes, comma or semicolon separator (Excel in SA often uses ;).
+function parseCsv(text) {
+  text = text.replace(/^\uFEFF/, '');
+  const firstLine = text.split(/\r?\n/, 1)[0] || '';
+  const sep = (firstLine.split(';').length > firstLine.split(',').length) ? ';' : ',';
+  const out = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === sep) { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cur); out.push(row); row = []; cur = '';
+    } else cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); out.push(row); }
+  if (!out.length) return [];
+  const head = out[0].map(h => h.trim().toLowerCase().replace(/[\s-]+/g, '_'));
+  return out.slice(1).filter(r => r.some(v => v.trim() !== '')).map(r => {
+    const o = {}; head.forEach((h, i) => { if (h) o[h] = (r[i] || '').trim(); }); return o;
+  });
+}
+
+function renderImportReport(d, done) {
+  const errs = (d.errors || []).slice(0, 200).map(e =>
+    '<tr><td style="padding:4px 8px;">' + e.row + '</td><td style="padding:4px 8px;">' + esc(e.name || '') + '</td><td style="padding:4px 8px;color:var(--danger,#f87171);">' + esc(e.error) + '</td></tr>').join('');
+  const head = done
+    ? '<div style="margin-bottom:8px;"><strong style="color:var(--success,#4ade80);">' + d.created_count + ' item(s) imported.</strong>' + (d.error_count ? ' ' + d.error_count + ' row(s) skipped — see below.' : '') + '</div>'
+    : '<div style="margin-bottom:8px;"><strong>' + d.ok_count + '</strong> row(s) ready to import' + (d.opening_stock_rows ? ' (' + d.opening_stock_rows + ' with opening stock)' : '') + '. ' + (d.error_count ? '<strong style="color:var(--danger,#f87171);">' + d.error_count + '</strong> row(s) will be skipped:' : 'No problems found.') + '</div>';
+  document.getElementById('importResult').innerHTML = head + (errs ? '<div style="max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:8px;"><table style="width:100%;border-collapse:collapse;font-size:0.8rem;"><tr style="color:var(--text-muted);"><th style="text-align:left;padding:4px 8px;">Row</th><th style="text-align:left;padding:4px 8px;">Name</th><th style="text-align:left;padding:4px 8px;">Problem</th></tr>' + errs + '</table></div>' : '');
+}
+
+async function readImportFile(input) {
+  const file = input.files && input.files[0];
+  document.getElementById('importGoBtn').disabled = true;
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) { showToast('File is larger than 5 MB — split it', true); return; }
+  const rows = parseCsv(await file.text());
+  if (!rows.length) { document.getElementById('importResult').textContent = 'No rows found under the heading row.'; return; }
+  if (!('name' in rows[0])) { document.getElementById('importResult').textContent = 'The first row must contain the headings, including "name".'; return; }
+  document.getElementById('importResult').textContent = 'Checking ' + rows.length + ' row(s)…';
+  try {
+    const d = await apiFetch('/items/import', { method: 'POST', body: JSON.stringify({ rows, dry_run: true }) });
+    _importRows = rows;
+    renderImportReport(d, false);
+    document.getElementById('importGoBtn').disabled = !d.ok_count;
+  } catch (e) { document.getElementById('importResult').textContent = e.message; }
+}
+
+async function runImport() {
+  if (!_importRows) return;
+  await withSubmitGuard('importGoBtn', async () => {
+    try {
+      const d = await apiFetch('/items/import', { method: 'POST', body: JSON.stringify({ rows: _importRows, dry_run: false }) });
+      _importRows = null;
+      renderImportReport(d, true);
+      document.getElementById('importGoBtn').disabled = true;
+      showToast(d.created_count + ' item(s) imported');
+      await loadItems(true);
+    } catch (e) { showToast(e.message, true); }
+  });
+}
+
 function esc(s) {
   if (s == null) return '';
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');

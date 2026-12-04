@@ -34,6 +34,7 @@ const { adjustStockTx } = require('./services/stockMutationService');
 const reservationService = require('./services/reservationService');
 const warehouseTransferService = require('./services/warehouseTransferService');
 const { createWarehouseResolver } = require('./services/warehouseResolver');
+const { createItem, parseImportRows, MAX_IMPORT_ROWS } = require('./services/itemCreateService');
 const {
   getItemUomProfile,
   convertToBaseUnit,
@@ -438,54 +439,77 @@ router.get('/items/:id', requirePerm(PERM.VIEW), async (req, res) => {
 });
 
 router.post('/items', requirePerm(PERM.CONFIGURE), async (req, res) => {
-  const {
-    name, sku, description, category, unit,
-    cost_price, sell_price, current_stock, min_stock, warehouse_id,
-    // Manufacturing fields
-    item_type, barcode, track_lots, track_serials,
-    costing_method, lead_time_days,
-    // Codebox 10 — UOM fields
-    base_unit, default_purchase_unit, default_recipe_unit, default_output_unit
-  } = req.body;
-  if (!name) return res.status(400).json({ error: 'Item name is required' });
-
-  const validItemTypes = ['raw_material', 'finished_good', 'sub_assembly', 'consumable', 'service'];
-  if (item_type && !validItemTypes.includes(item_type)) {
-    return res.status(400).json({ error: `item_type must be one of: ${validItemTypes.join(', ')}` });
+  // 2026-12-04 (Stockton sellable): opening stock used to be written straight
+  // into inventory_items.current_stock — no stock movement, no valuation row,
+  // no warehouse row, no average cost. Creation now lives in
+  // services/itemCreateService.js (shared with the CSV import below): the item
+  // is created at 0 and the opening quantity goes in through adjustStockTx.
+  try {
+    const resolveWarehouse = await createWarehouseResolver(supabase, req.companyId);
+    const r = await createItem(supabase, { companyId: req.companyId, userId: req.user.userId, body: req.body, resolveWarehouse });
+    if (r.error) return res.status(r.status || 500).json({ error: r.error });
+    await auditFromReq(req, 'CREATE', 'inventory_item', r.item.id, { module: 'inventory', opening_stock: parseFloat(req.body.current_stock) || undefined });
+    res.status(201).json({ item: r.item });
+  } catch (err) {
+    console.error('[inventory] create item:', err.message);
+    res.status(500).json({ error: 'Could not create the item' });
   }
+});
 
-  const { data, error } = await supabase
-    .from('inventory_items')
-    .insert({
-      company_id:     req.companyId,
-      name,
-      sku:            sku || null,
-      description:    description || null,
-      category:       category || null,
-      unit:           unit || 'unit',
-      cost_price:     parseFloat(cost_price) || 0,
-      sell_price:     parseFloat(sell_price) || 0,
-      current_stock:  parseFloat(current_stock) || 0,
-      min_stock:      parseFloat(min_stock) || 0,
-      warehouse_id:   warehouse_id ? parseInt(warehouse_id) : null,
-      is_active:      true,
-      // Manufacturing fields
-      item_type:      item_type || 'finished_good',
-      barcode:        barcode || null,
-      track_lots:     track_lots === true || track_lots === 'true',
-      track_serials:  track_serials === true || track_serials === 'true',
-      costing_method: costing_method || 'average',
-      lead_time_days: parseInt(lead_time_days) || 0,
-      // Codebox 10 — UOM
-      base_unit:             base_unit             || null,
-      default_purchase_unit: default_purchase_unit || null,
-      default_recipe_unit:   default_recipe_unit   || null,
-      default_output_unit:   default_output_unit   || null
-    })
-    .select().single();
-  if (error) return res.status(500).json({ error: error.message });
-  await auditFromReq(req, 'CREATE', 'inventory_item', data.id, { module: 'inventory' });
-  res.status(201).json({ item: data });
+/**
+ * POST /api/inventory/items/import — CSV onboarding (2026-12-04).
+ * Body: { rows: [{ name, sku, barcode, category, description, unit, item_type,
+ *                  costing_method, cost_price, sell_price, min_stock,
+ *                  opening_stock, warehouse }], dry_run: true|false }
+ * The screen parses the CSV; headings are matched case-insensitively.
+ * dry_run (default true) only checks and reports — nothing is written.
+ * Rows that already exist (same SKU, or same name when there is no SKU) are
+ * refused, so importing the same file twice never doubles items.
+ */
+router.post('/items/import', requirePerm(PERM.CONFIGURE), async (req, res) => {
+  try {
+    const rawRows = Array.isArray(req.body && req.body.rows) ? req.body.rows : null;
+    if (!rawRows || !rawRows.length) return res.status(400).json({ error: 'No rows to import' });
+    if (rawRows.length > MAX_IMPORT_ROWS) return res.status(400).json({ error: `At most ${MAX_IMPORT_ROWS} rows per import — split the file` });
+    const dryRun = req.body.dry_run !== false;
+    const rows = rawRows.map(r => {
+      const o = {};
+      for (const [k, v] of Object.entries(r || {})) o[String(k).trim().toLowerCase().replace(/[\s-]+/g, '_')] = v;
+      return o;
+    });
+
+    const [{ data: whs, error: whErr }, { data: items, error: itErr }] = await Promise.all([
+      supabase.from('warehouses').select('id, name, warehouse_code, is_active').eq('company_id', req.companyId),
+      supabase.from('inventory_items').select('sku, name').eq('company_id', req.companyId).range(0, 49999),
+    ]);
+    if (whErr || itErr) return res.status(500).json({ error: 'Could not read existing items / warehouses' });
+    const existingSkus = new Set((items || []).filter(i => i.sku).map(i => String(i.sku).trim().toLowerCase()));
+    const existingNames = new Set((items || []).map(i => String(i.name || '').trim().toLowerCase()));
+    const { valid, errors } = parseImportRows(rows, {
+      warehouses: (whs || []).filter(w => w.is_active !== false), existingSkus, existingNames,
+    });
+
+    if (dryRun) {
+      return res.json({ dry_run: true, ok_count: valid.length, error_count: errors.length, errors,
+        opening_stock_rows: valid.filter(v => v.body.current_stock > 0).length });
+    }
+
+    const resolveWarehouse = await createWarehouseResolver(supabase, req.companyId);
+    const created = [];
+    for (const v of valid) {
+      const r = await createItem(supabase, { companyId: req.companyId, userId: req.user.userId, body: v.body, resolveWarehouse });
+      if (r.error) errors.push({ row: v.row, name: v.body.name, error: r.error });
+      else created.push({ row: v.row, id: r.item.id, name: r.item.name });
+    }
+    await auditFromReq(req, 'IMPORT', 'inventory_item', null, {
+      module: 'inventory', created: created.length, refused: errors.length,
+    });
+    res.status(created.length ? 201 : 400).json({ dry_run: false, created_count: created.length, error_count: errors.length,
+      created, errors: errors.sort((a, b) => a.row - b.row) });
+  } catch (err) {
+    console.error('[inventory] import items:', err.message);
+    res.status(500).json({ error: 'Could not import the items' });
+  }
 });
 
 router.put('/items/:id', requirePerm(PERM.CONFIGURE), async (req, res) => {

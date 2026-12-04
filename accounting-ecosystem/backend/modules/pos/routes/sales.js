@@ -28,6 +28,7 @@ const { hasPermission, MANAGEMENT_ROLES } = require('../../../config/permissions
 const { syncAccountSaleToLinkedBuyerPO } = require('../services/accountSaleToPOSync');
 const { getBusinessDayBounds, activeDiscountOrFilter } = require('../services/discountWindow');
 const { consumeManagerAuthorization } = require('../services/managerAuthConsumer');
+const { voidBlockReason } = require('../services/voidRules');
 
 const router = express.Router();
 
@@ -743,6 +744,37 @@ router.post('/', requirePermission('SALES.CREATE'), async (req, res) => {
 
     if (!items || items.length === 0) {
       return res.status(400).json({ error: 'At least one item is required' });
+    }
+
+    // Audit R3 (2026-12-04): a live sale may not land in a till session that is
+    // already closed / cashed up (e.g. a second tab or device still showing the
+    // old session) — it would change counted, signed-off figures. Offline-sync
+    // replays are exempt: those sales really happened while the session was
+    // open. A retry of a sale that was already committed (same idempotency key)
+    // is let through so the atomic RPC can replay it instead of erroring.
+    if (till_session_id && source !== 'offline_sync') {
+      const { data: sess, error: sessErr } = await supabase
+        .from('till_sessions').select('status')
+        .eq('id', till_session_id).eq('company_id', req.companyId)
+        .maybeSingle();
+      if (sessErr) return res.status(500).json({ error: 'Could not check the till session' });
+      if (!sess) return res.status(400).json({ error: 'Till session not found for this company' });
+      if (sess.status !== 'open') {
+        let alreadyCommitted = false;
+        if (clientIdempotencyKey) {
+          const { data: prior } = await supabase
+            .from('sales').select('id')
+            .eq('company_id', req.companyId).eq('idempotency_key', clientIdempotencyKey)
+            .maybeSingle();
+          alreadyCommitted = !!prior;
+        }
+        if (!alreadyCommitted) {
+          return res.status(409).json({
+            code: 'SESSION_CLOSED',
+            error: 'This till session is already closed or cashed up. Open a new till session before selling.',
+          });
+        }
+      }
     }
 
     // ── 1. Collect product IDs and look up prices from DB ─────────────────
@@ -1629,13 +1661,31 @@ router.post('/:id/void', async (req, res) => {
 
     const { data: old } = await supabase
       .from('sales')
-      .select('*, sale_payments(*)')
+      .select('*, sale_payments(*), sale_items(*)')
       .eq('id', req.params.id)
       .eq('company_id', req.companyId)
       .single();
 
     if (!old) return res.status(404).json({ error: 'Sale not found' });
     if (old.status === 'voided') return res.status(400).json({ error: 'Sale is already voided' });
+
+    // Audit R3 + R2 guard (2026-12-04) — see services/voidRules.js. Checked
+    // before the permission gate so a refused void never consumes a manager PIN.
+    let sessionStatus = null;
+    if (old.till_session_id) {
+      const { data: sess, error: sessErr } = await supabase
+        .from('till_sessions').select('status')
+        .eq('id', old.till_session_id).eq('company_id', req.companyId)
+        .maybeSingle();
+      if (sessErr) return res.status(500).json({ error: 'Could not check the till session' });
+      sessionStatus = sess ? sess.status : null;
+    }
+    const { count: returnsCount, error: retErr } = await supabase
+      .from('pos_returns').select('id', { count: 'exact', head: true })
+      .eq('company_id', req.companyId).eq('original_sale_id', old.id);
+    if (retErr) return res.status(500).json({ error: 'Could not check returns on this sale' });
+    const blocked = voidBlockReason({ saleStatus: old.status, sessionStatus, returnsCount });
+    if (blocked) return res.status(409).json({ error: blocked.error, code: blocked.code });
 
     const accountAmount = Math.round((old.sale_payments || [])
       .filter(p => p.payment_method === 'account')
@@ -1690,6 +1740,15 @@ router.post('/:id/void', async (req, res) => {
     if (error) return res.status(500).json({ error: error.message });
     if (!data) return res.status(400).json({ error: 'Sale is already voided' });
 
+    // Audit R2 (2026-12-04): a void used to flip the status only — the items
+    // stayed deducted from stock forever. Put every line back, write the
+    // stock ledger row and free any serials, exactly like a full return
+    // (same RPC + ledger shape as POST /:id/return and /:id/cancel-order).
+    // Runs after the CAS update, so a second concurrent void never gets here.
+    const stockRestore = await restoreStockForVoid({
+      companyId: req.companyId, userId: req.user.userId, sale: old,
+    });
+
     await auditFromReq(req, 'VOID', 'sale', req.params.id, {
       module:   'pos',
       oldValue: { status: old.status, total_amount: old.total_amount },
@@ -1705,7 +1764,7 @@ router.post('/:id/void', async (req, res) => {
       tillSessionId:  old.till_session_id || null,
       beforeSnapshot: { status: old.status, total_amount: old.total_amount, receipt_number: old.receipt_number },
       afterSnapshot:  { status: 'voided', void_reason: reason },
-      metadata:       { reason },
+      metadata:       { reason, stock_restored: stockRestore.restored, stock_restore_failed: stockRestore.failed },
     });
 
     let reversal = null;
@@ -1738,11 +1797,58 @@ router.post('/:id/void', async (req, res) => {
       }
     }
 
-    res.json({ sale: data, reversal });
+    res.json({ sale: data, reversal, stock_restored: stockRestore.restored, stock_restore_failed: stockRestore.failed });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
   }
 });
+
+/**
+ * Audit R2 (2026-12-04) — put a voided sale's items back into stock.
+ * Never throws: the sale is already voided when this runs, so a stock failure
+ * is logged + counted (and surfaced in the response / POS audit event) rather
+ * than rolling the void back.
+ */
+async function restoreStockForVoid({ companyId, userId, sale }) {
+  let restored = 0, failed = 0;
+  for (const item of (sale.sale_items || [])) {
+    if (!item.product_id || !item.quantity) continue;
+    try {
+      const { error: stockErr } = await supabase.rpc('restore_stock_for_return', {
+        p_product_id: item.product_id, p_quantity: item.quantity, p_company_id: companyId,
+      });
+      if (stockErr) {
+        failed++;
+        console.error('[Sales] void stock restore failed:', stockErr.message, '| sale:', sale.id, '| product_id:', item.product_id);
+        continue;
+      }
+      restored++;
+      const { data: prod } = await supabase
+        .from('products').select('stock_quantity').eq('id', item.product_id).eq('company_id', companyId).maybeSingle();
+      if (prod) {
+        const after = prod.stock_quantity;
+        const { error: ledgerErr } = await supabase.from('inventory_adjustments').insert({
+          company_id:      companyId,
+          product_id:      item.product_id,
+          adjusted_by:     userId,
+          quantity_before: after - item.quantity,
+          quantity_change: item.quantity,
+          quantity_after:  after,
+          reason:          'sale_void',
+          notes:           `Void of sale #${sale.id}${sale.sale_number ? ' (' + sale.sale_number + ')' : ''}`,
+        });
+        if (ledgerErr) console.error('[Sales] void stock ledger write failed:', ledgerErr.message, '| sale:', sale.id);
+      }
+      await releaseSerialsForReturn({
+        companyId, productId: item.product_id, saleItemId: item.id, quantity: item.quantity,
+      });
+    } catch (err) {
+      failed++;
+      console.error('[Sales] void stock restore threw:', err.message, '| sale:', sale.id, '| product_id:', item.product_id);
+    }
+  }
+  return { restored, failed };
+}
 
 /**
  * POST /api/pos/sales/:id/return
