@@ -1,12 +1,25 @@
 {
   "app": "firmflow",
-  "note": "Firmflow help articles, batch 1 (2026-12-03): Dividends Tax cycle. Every button/screen name was checked against frontend-practice/dividends.html + js/dividends.js. Firmflow has NO help bot yet (sean/help/knowledge.js APPS has only paytime/leo/insights) — these wait here until Firmflow gets one; then add the APPS entry and seed as DRAFT with: node scripts/seed-sevco-help.js firmflow --write. Free = how to use Firmflow; tax advice = paid Sean AI.",
+  "note": "Firmflow help articles for Felix (the Firmflow help bot, 2026-12-04), batch 1 (2026-12-03): Dividends Tax cycle. Every button/screen name was checked against frontend-practice/dividends.html + js/dividends.js (tests/firmflow-help-bot.test.js). Seed as DRAFT with: node scripts/seed-sevco-help.js firmflow --write — a super user approves each in SEVCO → App Help (Firmflow). Free = how to use Firmflow; tax advice = paid Sean AI.",
   "articles": [
     {
       "slug": "dividende/verklaar",
       "screen_url": "/practice/dividends.html",
       "screen_name": "Dividends Tax",
-      "tags": ["dividend", "dividende", "dividends tax", "dividendbelasting", "verklaar", "declare", "aandeelhouers", "shareholders", "exempt", "vrygestel", "DTA", "reduced"],
+      "tags": [
+        "dividend",
+        "dividende",
+        "dividends tax",
+        "dividendbelasting",
+        "verklaar",
+        "declare",
+        "aandeelhouers",
+        "shareholders",
+        "exempt",
+        "vrygestel",
+        "DTA",
+        "reduced"
+      ],
       "af": {
         "title": "'n Dividend verklaar en die dividendbelasting uitwerk",
         "body": "1. Gaan na Compliance & Tax → Dividends Tax en klik + Declare dividend.\n2. Kies die kliënt, tik die totale dividend, die verklaringsdatum en die betaaldatum, en (opsioneel) 'n beskrywing soos \"Interim dividend 2026\".\n3. Firmflow haal die aandeelhouers met hul persentasies uit die kliënt se Secretarial-register en verdeel die dividend. Is daar geen aandeelhouers nie, voeg hulle onder Secretarial by of tik hulle hier.\n4. Kyk by elke aandeelhouer na die tipe (Individual, Trust, SA resident company, Other) en die behandeling:\n   • Taxable — die standaardkoers (20% vir dividende betaal vanaf 22 Feb 2017).\n   • Exempt — bv. 'n SA-maatskappy; merk Written declaration received en gee die rede.\n   • Reduced — 'n laer koers volgens 'n belastingverdrag; tik die koers en die rede.\n5. Firmflow wys die belasting per aandeelhouer, die totale belasting, die netto bedrag aan die aandeelhouers en die sperdatum (die laaste dag van die maand ná betaling). Klik Save.\nSolank die dividend op Declared staan, kan jy dit met Change wysig. Watter behandeling op 'n aandeelhouer van toepassing is, is belastingadvies."
@@ -20,7 +33,22 @@
       "slug": "dividende/siklus",
       "screen_url": "/practice/dividends.html",
       "screen_name": "Dividends Tax",
-      "tags": ["dividend", "siklus", "cycle", "stappe", "steps", "DTR01", "resolusie", "resolution", "PRN", "eFiling", "step back", "cancel", "overdue", "agterstallig"],
+      "tags": [
+        "dividend",
+        "siklus",
+        "cycle",
+        "stappe",
+        "steps",
+        "DTR01",
+        "resolusie",
+        "resolution",
+        "PRN",
+        "eFiling",
+        "step back",
+        "cancel",
+        "overdue",
+        "agterstallig"
+      ],
       "af": {
         "title": "Die dividend-siklus: van resolusie tot belasting betaal",
         "body": "Elke dividend loop deur dieselfde stappe: Declared → Resolution signed → Paid to shareholders → DTR01 submitted → Tax paid to SARS → Completed.\n1. Maak die dividend oop in die lys (filter op kliënt of Open (not completed)).\n2. Klik die groen knoppie met die volgende stap (bv. Resolution signed →), vul die datum in, en waar gevra die verwysing (resolusie, eFiling-verwysing, of die bedrag en PRN van die SARS-betaling). Klik Save.\n3. By Paid to shareholders skuif die sperdatum vir die DTR01 en die belasting na die einde van die maand ná daardie datum.\n4. 'n Dividend waarvan die belasting ná die sperdatum nog nie betaal is nie, wys OVERDUE.\nFout gemaak? Step back gaan een stap terug — 'n rede is verpligtend en daardie stap se datum en verwysing word skoongemaak. Cancel dividend kanselleer dit met 'n rede. Alles staan onder History.\nFirmflow hou net die siklus by — die DTR01 self word steeds op eFiling ingedien."
@@ -34,7 +62,21 @@
       "slug": "dividende/leo-kontrole",
       "screen_url": "/practice/dividends.html",
       "screen_name": "Dividends Tax",
-      "tags": ["dividend", "ledger leo", "leo", "kontrole", "check", "rekon", "reconciliation", "agrees", "differs", "possible match", "not found", "not set up", "account roles"],
+      "tags": [
+        "dividend",
+        "ledger leo",
+        "leo",
+        "kontrole",
+        "check",
+        "rekon",
+        "reconciliation",
+        "agrees",
+        "differs",
+        "possible match",
+        "not found",
+        "not set up",
+        "account roles"
+      ],
       "af": {
         "title": "'n Dividend nagaan teen die kliënt se Ledger Leo-boeke",
         "body": "As die kliënt op Ledger Leo is, wys die dividend onderaan Check against Ledger Leo (read-only). Firmflow lees net — dit boek of verander niks in Leo nie.\nDit gaan drie dinge na:\n• Dividend declared in the books — die verklaring (Dividends Payable + Dividends Tax Payable) teen die totale dividend.\n• Paid to shareholders (net, from the bank) — bankbetalings na Dividends Payable teen die netto bedrag.\n• Dividends Tax paid to SARS (from the bank) — bankbetalings na Dividends Tax Payable teen die belasting.\nElke kontrole wys Agrees, Differs (met die verskil), Possible match, Not found, Not yet (stap nog nie bereik nie), Not needed (geen belasting nie) of Not set up, met die Leo-inskrywings daarby.\nPossible match of Not set up: die rekening is nog nie in die kliënt se Leo gekies nie. Gaan in die kliënt se Leo na Accounts → Chart of Accounts → Account roles en kies Dividends Payable en Dividends Tax Payable (withheld for SARS). Tot dan soek Firmflow bankreëls wat dividende noem.\nSien jy 'n boodskap dat jy nie genooi is nie? Die praktyk-eienaar kan jou op die ECO Hub (Users → client access) toegang tot die kliënt gee."

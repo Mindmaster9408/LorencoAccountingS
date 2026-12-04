@@ -24,7 +24,8 @@
 const APPS = {
   paytime: { domain: 'PAYTIME_HELP', module: 'payroll',    name: 'Paytime',    bot: 'Pip' },
   leo:     { domain: 'LEO_HELP',     module: 'accounting', name: 'Ledger Leo', bot: 'Lenny' }, // 2026-11-11
-  insights: { domain: 'INSIGHTS_HELP', module: 'insights', name: 'Insights', bot: 'Wolfie' } // 2026-12-02 (Ruan: pack leader)
+  insights: { domain: 'INSIGHTS_HELP', module: 'insights', name: 'Insights', bot: 'Wolfie' }, // 2026-12-02 (Ruan: pack leader)
+  firmflow: { domain: 'FIRMFLOW_HELP', module: 'practice', name: 'Firmflow', bot: 'Felix' } // 2026-12-04
 };
 
 const STOP = new Set((
@@ -53,7 +54,10 @@ const SYNONYMS = [
   ['ontvangs', 'ontvangste', 'receipt', 'receipts'], ['produk', 'produkte', 'product', 'products', 'diens', 'dienste', 'service', 'services'],
   ['wins', 'verlies', 'profit', 'loss', 'inkomstestaat'], ['balansstaat', 'balance'], ['proefbalans', 'trial'],
   ['ouderdom', 'aged', 'ageing', 'aging', 'uitstaande', 'outstanding'], ['openingsaldo', 'opening', 'openingsaldos'],
-  ['import', 'oplaai', 'upload'], ['epos', 'email', 'stuur', 'send']
+  ['import', 'oplaai', 'upload'], ['epos', 'email', 'stuur', 'send'],
+  // Firmflow (2026-12-04)
+  ['dividend', 'dividende', 'dividends', 'dwt', 'dtr01'], ['aandeelhouer', 'aandeelhouers', 'shareholder', 'shareholders'],
+  ['resolusie', 'besluit', 'resolution'], ['vrygestel', 'vrystelling', 'exempt', 'exemption']
 ];
 const SYN = new Map();
 SYNONYMS.forEach(group => group.forEach(w => SYN.set(w, group)));

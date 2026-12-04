@@ -623,6 +623,39 @@
         }
 
         _loadBellCount();
+        _loadHelpBot();
+    }
+
+    // ── Felix, the Firmflow help assistant (2026-12-04) ─────────────────────
+    // Shared SEVCO help widget (/dashboard/js/app-help-chat.js, like Lenny in Leo and
+    // Wolfie in Insights). It stays hidden until a super user has approved at least one
+    // Firmflow article in SEVCO → App Help. Nothing is written to browser storage.
+    function _loadHelpBot() {
+        if (document.getElementById('app-help-chat-script')) return;
+        window.APP_HELP_CHAT = {
+            app: 'firmflow',
+            tokenKey: 'token',
+            emoji: '🦊',
+            accent: '#7c3aed',
+            accentSoft: 'rgba(167,139,250,.55)',
+            bottom: 20,
+            text: {
+                AF: { title: 'FELIX — Firmflow se assistent', aria: 'Felix, jou Firmflow-assistent',
+                      explaining: 'Felix dink hoe om dit eenvoudiger te verduidelik…', disclaimer: 'Hulp met hoe Firmflow werk — nie belasting- of rekeningkundige advies nie.',
+                      thinking: 'Felix skryf ook \'n kort antwoord…', offline: 'Felix se AI-helper is tans af — hier is die hulpartikel wat die beste pas.',
+                      hint: 'Hallo! Ek is Felix, jou Firmflow-assistent.\nVra my hoe om iets in Firmflow te doen, bv. "Hoe verklaar ek \'n dividend?"',
+                      advice: 'Dit klink na \'n belasting- of adviesvraag. Ek help met hoe Firmflow werk — waar om te klik en wat die skerms wys.' },
+                EN: { title: "FELIX — Firmflow's assistant", aria: 'Felix, your Firmflow assistant',
+                      explaining: 'Felix is working out a simpler way to explain it…', disclaimer: 'Help with how Firmflow works — not tax or accounting advice.',
+                      thinking: 'Felix is also writing a short answer…', offline: "Felix's AI helper is offline right now — here is the help article that fits best.",
+                      hint: 'Hi! I\'m Felix, your Firmflow assistant.\nAsk me how to do something in Firmflow, e.g. "How do I declare a dividend?"\nJy kan ook in Afrikaans vra.',
+                      advice: 'That sounds like a tax or advice question. I help with how Firmflow works — where to click and what the screens show.' }
+            }
+        };
+        var script = document.createElement('script');
+        script.id = 'app-help-chat-script';
+        script.src = '/dashboard/js/app-help-chat.js?v=20261117a';
+        document.head.appendChild(script);
     }
 
     // onReady exists so page scripts can defer their own data-load boot logic
