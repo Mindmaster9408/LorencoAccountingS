@@ -26,6 +26,10 @@
     '/api/users',
     // SEVCO help chatbot (2026-11-11) — shared /api/help, not an accounting route.
     '/api/help/',
+    // Company links (customer ↔ supplier by client code) — shared route mounted
+    // at /api/client-links (backend/shared/routes/client-links.js). Rewritten,
+    // every Link / approve / reject click 404'd "Endpoint not found" (2026-12-04).
+    '/api/client-links/',
   ];
 
   function isEcoSharedRoute(u) {

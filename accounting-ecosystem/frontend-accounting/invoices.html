@@ -61,6 +61,8 @@
 
     .customer-name { font-weight: 600; cursor: pointer; color: #60a5fa !important; }
     .customer-name:hover { text-decoration: underline; }
+    .inv-number-link { cursor: pointer; }
+    .inv-number-link:hover { text-decoration: underline; color: #60a5fa; }
     .amount-cell   { font-family: 'Courier New', monospace; font-weight: 600; text-align: right !important; }
     .amount-neg    { color: #f87171 !important; }
     .overdue-row   td { color: #fca5a5 !important; }
@@ -997,8 +999,8 @@ function renderInvoices() {
         ? `<span class="plan-tag ask" title="Waiting for the client's choice">Annual or monthly?</span>`
         : (inv.billing_choice === 'annual' ? `<span class="plan-tag">Annual</span>` : '');
     return `<tr class="${isOverdue ? 'overdue-row' : ''}">
-      <td>${esc(inv.invoice_number)}${planTag}</td>
-      <td class="customer-name" onclick="alert('Invoice detail view — coming in next session')">${esc(inv.customer_name)}</td>
+      <td><span class="inv-number-link" onclick="openInvoicePdf(${inv.id})" title="Open the invoice PDF">${esc(inv.invoice_number)}</span>${planTag}</td>
+      <td class="customer-name" onclick="openCustomerStatement(${inv.customer_id ? parseInt(inv.customer_id) : 'null'})" title="Open this customer's statement and transactions">${esc(inv.customer_name)}</td>
       <td>${fmtDate(inv.invoice_date)}</td>
       <td>${inv.due_date ? fmtDate(inv.due_date) : '—'}${isOverdue ? ' <span style="color:#f87171;font-size:10px;">OVERDUE</span>' : ''}</td>
       <td class="amount-cell">${fmtR(inv.total_inc_vat)}</td>
@@ -1492,6 +1494,15 @@ async function sendInvoiceEmail(id) {
   } finally {
     _sendingInvoiceIds.delete(id);
   }
+}
+
+// ── Customer statement (click on the customer name) ─────────────────────────
+// Same drill-down as Aged Debtors / Sales Analysis: the customer's full
+// transaction history and statement (customer-transactions.html).
+function openCustomerStatement(customerId) {
+  if (!customerId) { alert('This invoice has no customer linked.'); return; }
+  const back = encodeURIComponent(window.location.pathname);
+  window.location.href = '/accounting/customer-transactions.html?customerId=' + customerId + '&back=' + back;
 }
 
 // ── Invoice PDF ─────────────────────────────────────────────────────────────

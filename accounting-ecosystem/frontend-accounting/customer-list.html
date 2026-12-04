@@ -827,7 +827,7 @@
             customers.forEach(customer => {
                 const row = `
                     <tr>
-                        <td><span class="customer-name" onclick="viewCustomer(${customer.id})">${customer.name}</span></td>
+                        <td><span class="customer-name" onclick="viewCustomer(${customer.id})" title="Open statement and transactions">${customer.name}</span></td>
                         <td>${customer.contactPerson}</td>
                         <td>${customer.email}</td>
                         <td>${customer.phone}</td>
@@ -837,7 +837,7 @@
                         <td>
                             <div class="actions">
                                 <button class="action-btn" onclick="editCustomer(${customer.id})">Edit</button>
-                                <button class="action-btn" onclick="viewCustomer(${customer.id})">View</button>
+                                <button class="action-btn" onclick="viewCustomer(${customer.id})" title="Statement and transactions">Statement</button>
                                 <button class="action-btn action-btn-danger" onclick="deleteCustomer(${customer.id}, '${customer.name.replace(/'/g, "\\'")}')">Deactivate</button>
                                 ${linkActionHtml(customer)}
                             </div>
@@ -959,9 +959,12 @@
             document.getElementById('customerModal').classList.add('active');
         }
 
+        // View = the customer's statement and transactions (customer-transactions.html),
+        // the same drill-down as the invoice list and Aged Debtors. Edit stays on the Edit button.
         function viewCustomer(id) {
-            // For now, just edit
-            editCustomer(id);
+            if (!id) return;
+            const back = encodeURIComponent(window.location.pathname);
+            window.location.href = '/accounting/customer-transactions.html?customerId=' + id + '&back=' + back;
         }
 
         function closeCustomerModal() {
