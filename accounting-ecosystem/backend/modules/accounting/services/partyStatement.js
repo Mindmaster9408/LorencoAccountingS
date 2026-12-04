@@ -13,6 +13,12 @@
  *                    draft never posted; supplier credit notes since migration 203)
  *   payment      −  (not reversed — a reversed payment never happened)
  *
+ *   historical   ± (migration 209, services/historicalPartyDocs.js): old invoices /
+ *                  receipts / credit notes / adjustments imported for a client that
+ *                  moved to Leo — sub-ledger history only, never in the GL (the TB
+ *                  opening carries the total). Own lines, flagged historical: true;
+ *                  a historical receipt shows as 'payment'.
+ *
  * Not included (tracked follow-ups, see SESSION_HANDOFF_2026-11-30-r8-r9.md):
  *   - manual journals on the AR/AP control account (write-offs etc.): journal
  *     lines carry no customer/supplier, so they cannot be itemized per party.
@@ -20,6 +26,7 @@
  * ============================================================================
  */
 const { supabase } = require('../../../config/database');
+const { loadActiveDocs } = require('./historicalPartyDocs');
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const EXCLUDED_INVOICE_STATUSES = '("draft","void","cancelled")';
@@ -47,8 +54,14 @@ async function rows(query) {
  * Pure: turn documents into { openingBalance, movements, closingBalance }.
  * Exported for tests.
  */
-function assembleStatement({ invoices, creditNotes, payments }, periodStart, periodEnd) {
+const HISTORICAL_TYPE = { invoice: 'invoice', receipt: 'payment', credit_note: 'credit_note', adjustment: 'adjustment' };
+
+function assembleStatement({ invoices, creditNotes, payments, historical }, periodStart, periodEnd) {
   const docs = [];
+  for (const h of historical || []) {
+    docs.push({ date: h.date, type: HISTORICAL_TYPE[h.type] || 'adjustment', reference: h.reference || h.description || 'Historical',
+      amount: parseFloat(h.amount) || 0, historical: true });
+  }
   for (const inv of invoices || []) {
     docs.push({ date: inv.date, type: 'invoice', reference: inv.invoice_number, amount: parseFloat(inv.total_amount) || 0 });
   }
@@ -69,8 +82,8 @@ function assembleStatement({ invoices, creditNotes, payments }, periodStart, per
   }
   openingBalance = round2(openingBalance);
 
-  // Same day: invoices first, then credit notes, then payments — stable reading order.
-  const order = { invoice: 0, credit_note: 1, payment: 2 };
+  // Same day: invoices first, then adjustments, credit notes, payments — stable reading order.
+  const order = { invoice: 0, adjustment: 1, credit_note: 2, payment: 3 };
   events.sort((a, b) => a.date.localeCompare(b.date) || order[a.type] - order[b.type]);
 
   let running = openingBalance;
@@ -100,7 +113,7 @@ async function buildPartyStatement(kind, companyId, partyId, periodStart, period
   if (partyErr) throw new Error(partyErr.message);
   if (!party) return null;
 
-  const [invoices, payments, creditNotes] = await Promise.all([
+  const [invoices, payments, creditNotes, historical] = await Promise.all([
     rows(supabase.from(cfg.invoiceTable)
       .select('id, invoice_number, date, total_amount, status')
       .eq('company_id', companyId)
@@ -118,14 +131,15 @@ async function buildPartyStatement(kind, companyId, partyId, periodStart, period
           .eq(cfg.partyColumn, partyId)
           .eq('status', 'posted'))
       : Promise.resolve([]),
+    loadActiveDocs(companyId, kind, partyId),
   ]);
 
-  return { party, ...assembleStatement({ invoices, creditNotes, payments }, periodStart, periodEnd) };
+  return { party, ...assembleStatement({ invoices, creditNotes, payments, historical }, periodStart, periodEnd) };
 }
 
 /** Label for a movement type — used by the statement PDF. */
 function movementLabel(type) {
-  return type === 'invoice' ? 'Invoice' : type === 'credit_note' ? 'Credit Note' : 'Payment';
+  return type === 'invoice' ? 'Invoice' : type === 'credit_note' ? 'Credit Note' : type === 'adjustment' ? 'Adjustment' : 'Payment';
 }
 
 module.exports = { buildPartyStatement, assembleStatement, movementLabel };

@@ -6,6 +6,7 @@ const { getBadge } = require('../services/reportTruthBadge');
 const { getRoleAccount } = require('../services/accountRoles'); // audit R9
 const { fetchAllRows } = require('../../payroll/services/fetchAllRows'); // shared paging helper (Supabase 1000-row cap), read-only use
 const { unappliedCreditBySupplier } = require('../services/supplierCreditNoteService'); // migration 203
+const { historicalOpenItemsByParty } = require('../services/historicalPartyDocs'); // migration 209
 const {
   classifyAccountBalance,
   buildProfitLossTotals,
@@ -1315,6 +1316,29 @@ router.get('/control-account-reconciliation', authenticate, hasPermission('repor
   }
 });
 
+// ─── Historical sub-ledger (migration 209) ───────────────────────────────────
+// Adds each party's historical open balance as at asAt (FIFO, incl. the unallocated
+// part of later live receipts — services/historicalPartyDocs.js) to the detail rows
+// and returns the total. No history → 0 and the rows are untouched.
+async function addHistoricalToRecon(companyId, partyType, asAt, details, { idKey, nameKey, table, unknown }) {
+  const hist = await historicalOpenItemsByParty(companyId, partyType, asAt);
+  let total = 0;
+  for (const [pid, oi] of hist) {
+    if (Math.abs(oi.balance) < 0.005) continue;
+    let d = details.find(x => x[idKey] === pid);
+    if (!d) {
+      const { rows } = await db.query(`SELECT name FROM ${table} WHERE id = $1 AND company_id = $2`, [pid, companyId]);
+      d = { [nameKey]: (rows[0] && rows[0].name) || unknown, [idKey]: pid, invoiceCount: 0, outstanding: 0 };
+      details.push(d);
+    }
+    d.historical = oi.balance;
+    d.invoiceCount += oi.open.length;
+    d.outstanding = Math.round((d.outstanding + oi.balance) * 100) / 100;
+    total += oi.balance;
+  }
+  return Math.round(total * 100) / 100;
+}
+
 // ─── AR helper: GL 1100 vs customer_invoices sub-ledger ──────────────────────
 async function buildARReconciliation(companyId, asAt) {
   const warnings = [];
@@ -1384,7 +1408,7 @@ async function buildARReconciliation(companyId, asAt) {
   );
   const creditByCustomer = new Map(cnRes.rows.map(r => [r.customer_id == null ? null : parseInt(r.customer_id), parseFloat(r.credit || 0)]));
   const creditTotal = [...creditByCustomer.values()].reduce((a, b) => a + b, 0);
-  const subledgerBalance = Math.round((parseFloat(slRes.rows[0].subledger_balance || 0) - creditTotal) * 100) / 100;
+  let subledgerBalance = Math.round((parseFloat(slRes.rows[0].subledger_balance || 0) - creditTotal) * 100) / 100;
   const invoiceCount     = parseInt(slRes.rows[0].invoice_count || 0);
 
   // 4. Warning: invoices posted (sent/part_paid) but journal_id missing
@@ -1448,6 +1472,12 @@ async function buildARReconciliation(companyId, asAt) {
     details.push({ customerName: customerId ? `Customer #${customerId}` : 'Credit notes without a customer',
       customerId, invoiceCount: 0, creditNotes: Math.round(credit * 100) / 100, outstanding: Math.round(-credit * 100) / 100 });
   }
+
+  // Migration 209: imported historical customer documents (no GL of their own — the
+  // TB opening carries them in the control account).
+  const historicalTotal = await addHistoricalToRecon(companyId, 'customer', asAt, details,
+    { idKey: 'customerId', nameKey: 'customerName', table: 'customers', unknown: 'Unknown Customer' });
+  subledgerBalance = Math.round((subledgerBalance + historicalTotal) * 100) / 100;
 
   const difference   = Math.round((glBalance - subledgerBalance) * 100) / 100;
   const isReconciled = Math.abs(difference) < 0.01;
@@ -1528,7 +1558,7 @@ async function buildAPReconciliation(companyId, asAt) {
   // its amount_paid; unapplied credit (posted, dated on/before asAt) reduces the sub-ledger.
   const unappliedCredit = await unappliedCreditBySupplier(companyId, { asAt });
   const unappliedTotal = [...unappliedCredit.values()].reduce((s, v) => s + v, 0);
-  const subledgerBalance = Math.round((parseFloat(slRes.rows[0].subledger_balance || 0) - unappliedTotal) * 100) / 100;
+  let subledgerBalance = Math.round((parseFloat(slRes.rows[0].subledger_balance || 0) - unappliedTotal) * 100) / 100;
   const invoiceCount     = parseInt(slRes.rows[0].invoice_count || 0);
 
   // 4. Warning: invoices posted (unpaid/part_paid) but journal_id missing
@@ -1591,6 +1621,12 @@ async function buildAPReconciliation(companyId, asAt) {
     d.unappliedCredit = credit;
     d.outstanding = Math.round((d.outstanding - credit) * 100) / 100;
   }
+
+  // Migration 209: imported historical supplier documents (no GL of their own — the
+  // TB opening carries them in the control account).
+  const historicalTotal = await addHistoricalToRecon(companyId, 'supplier', asAt, details,
+    { idKey: 'supplierId', nameKey: 'supplierName', table: 'suppliers', unknown: 'Unknown Supplier' });
+  subledgerBalance = Math.round((subledgerBalance + historicalTotal) * 100) / 100;
 
   const difference   = Math.round((glBalance - subledgerBalance) * 100) / 100;
   const isReconciled = Math.abs(difference) < 0.01;

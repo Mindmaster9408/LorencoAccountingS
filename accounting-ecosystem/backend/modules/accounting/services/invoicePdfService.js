@@ -341,7 +341,8 @@ function generateStatementPdf({ customer, company, periodStart, periodEnd, openi
       (movements || []).forEach((m, i) => {
         y = drawTableRow(doc, L, y, cols, [
           fmtDate(m.date),
-          m.type === 'invoice' ? 'Invoice' : m.type === 'credit_note' ? 'Credit Note' : 'Payment',
+          // same labels as partyStatement.movementLabel (adjustment = imported history, migration 209)
+          m.type === 'invoice' ? 'Invoice' : m.type === 'credit_note' ? 'Credit Note' : m.type === 'adjustment' ? 'Adjustment' : 'Payment',
           m.reference || '',
           fmtMoney(m.amount),
           fmtMoney(m.runningBalance),

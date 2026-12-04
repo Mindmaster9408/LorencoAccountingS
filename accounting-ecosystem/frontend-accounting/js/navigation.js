@@ -178,7 +178,7 @@ function createNavigation() {
         </div>
       </div>
 
-      <div class="nav-item ${currentPage === 'reports.html' || currentPage === 'balance-sheet.html' || currentPage === 'cashflow.html' || currentPage === 'division-pl.html' || currentPage === 'historical-comparatives.html' || currentPage === 'historical-comparatives-charts.html' || currentPage === 'control-account-reconciliation.html' ? 'active' : ''}">
+      <div class="nav-item ${currentPage === 'reports.html' || currentPage === 'balance-sheet.html' || currentPage === 'cashflow.html' || currentPage === 'division-pl.html' || currentPage === 'historical-comparatives.html' || currentPage === 'historical-comparatives-charts.html' || currentPage === 'control-account-reconciliation.html' || currentPage === 'opening-balances.html' || currentPage === 'historical-documents.html' ? 'active' : ''}">
         <a href="/accounting/reports.html">Reports</a>
         <div class="dropdown">
           <div class="dropdown-header">Financial</div>
@@ -198,6 +198,7 @@ function createNavigation() {
           <a href="/accounting/historical-comparatives.html">Historical Comparatives</a>
           <a href="/accounting/historical-comparatives-charts.html">Historical Charts</a>
           <a href="/accounting/opening-balances.html">Opening Balances</a>
+          <a href="/accounting/historical-documents.html">Historical Customer &amp; Supplier Docs</a>
         </div>
       </div>
 

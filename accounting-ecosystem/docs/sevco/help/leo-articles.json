@@ -1,6 +1,6 @@
 {
   "app": "leo",
-  "note": "Ledger Leo help articles, batches 1+2 (2026-11-11, full coverage). Every button/screen name was checked against frontend-accounting/*.html. Seed as DRAFT with: node scripts/seed-sevco-help.js leo --write — a super user approves each in SEVCO → App Help (Ledger Leo). Free = how to use Leo; VAT/tax/accounting advice = paid Sean AI. Batch 3 (2026-12-03): Getting started, Year-End Close + re-open + blocked, account roles, supplier credit notes + apply credit; updated eerste-stappe, maatskappy-profiel (logo), bank/dokumente, leer-sean (screen removed), verskaffers/regstel. 2026-12-03: account roles updated (dividend roles, optional) + rekeninge/dividende (book dividends so Firmflow can check them).",
+  "note": "Ledger Leo help articles, batches 1+2 (2026-11-11, full coverage). Every button/screen name was checked against frontend-accounting/*.html. Seed as DRAFT with: node scripts/seed-sevco-help.js leo --write — a super user approves each in SEVCO → App Help (Ledger Leo). Free = how to use Leo; VAT/tax/accounting advice = paid Sean AI. Batch 3 (2026-12-03): Getting started, Year-End Close + re-open + blocked, account roles, supplier credit notes + apply credit; updated eerste-stappe, maatskappy-profiel (logo), bank/dokumente, leer-sean (screen removed), verskaffers/regstel. 2026-12-03: account roles updated (dividend roles, optional) + rekeninge/dividende (book dividends so Firmflow can check them). 2026-12-04: rekeninge/historiese-dokumente (historical customer & supplier documents for statements, migration 209).",
   "articles": [
     {
       "slug": "begin/rekeningplan",
@@ -1980,6 +1980,44 @@
       "en": {
         "title": "Booking dividends in Leo so Firmflow can check them",
         "body": "If your accountant handles a dividend in Firmflow, Firmflow can check your Leo books against it. It only reads — Firmflow posts or changes nothing in Leo.\n1. First choose the accounts: go to Accounts → Chart of Accounts → Account roles. At Dividends Payable choose the account for dividends owed (standard 2600) and at Dividends Tax Payable (withheld for SARS) the account for the dividends tax you withhold. If there is no tax account yet, create one (Liability) and choose it. Click Save.\n2. Book the declaration with a journal (Accounts → Journal Entries) on the declaration date: Dr the equity account (e.g. Retained Earnings), Cr Dividends Payable with the net amount and Cr Dividends Tax Payable with the tax.\n3. Book the payment to the shareholders from the bank statement to Dividends Payable.\n4. Book the payment to SARS from the bank statement to Dividends Tax Payable.\nFirmflow then shows Agrees, Differs (with the difference), Possible match or Not found at each step, with the Leo entry next to it. Possible match means Firmflow found the bank payment only by its description (e.g. \"dividend\" or \"DTR01\") — choose the account in step 1 for an exact check.\nWhether you should book dividends this way, and how much tax applies, is advice — ask your accountant."
+      }
+    },
+    {
+      "slug": "rekeninge/historiese-dokumente",
+      "screen_url": "/accounting/historical-documents.html",
+      "screen_name": "Historical Customer & Supplier Docs",
+      "tags": [
+        "historiese dokumente",
+        "historical documents",
+        "ou fakture",
+        "old invoices",
+        "staat",
+        "statement",
+        "5 jaar staat",
+        "5 year statement",
+        "oorskakel",
+        "switching",
+        "openingsaldo",
+        "opening balance",
+        "sjabloon",
+        "template",
+        "excel",
+        "klante",
+        "customers",
+        "verskaffers",
+        "suppliers",
+        "terugrol",
+        "roll back",
+        "cutover",
+        "oorgangsdatum"
+      ],
+      "af": {
+        "title": "Ou fakture en ontvangstes invoer vir state (historiese klante- en verskaffersdokumente)",
+        "body": "As jy van 'n ander stelsel oorskakel, dra jou opening-proefbalans net die totaal van debiteure en krediteure. Om 'n kliënt se staat jare terug te kan trek, voer jy die ou fakture, ontvangstes, kredietnotas en aanpassings per klant en verskaffer in. Hulle word NOOIT in die grootboek of proefbalans geboek nie — die opening-TB dra reeds die bedrag. Hulle wys net op die state, Aged Debtors / Aged Creditors en die Control Reconciliation.\n1. Voer eers die opening-proefbalans in (Reports → Opening Balances). Sy datum is die oorgangsdatum.\n2. Gaan na Reports → Historical Customer & Supplier Docs (of die knoppie op Opening Balances) en klik Download Excel template.\n3. Vul die Customers- en / of Suppliers-blad in: een ry per dokument. Code (of Name), Date (op of voor die oorgangsdatum), Type (Invoice, Receipt / Payment, Credit note of Adjustment), Reference en Amount INSLUITEND BTW as 'n positiewe getal. Ontvangstes en kredietnotas word outomaties afgetrek. By Adjustment: positief = saldo gaan op, negatief = saldo gaan af.\n4. Kies die Cutover date (Leo vul dit in uit jou opening-TB), kies die lêer en klik Check file. Merk Create customers / suppliers that are not in Leo yet as daar nuwes is. Niks word nog gestoor nie.\n5. Leo wys foute per Excel-ry, elke klant se saldo en die totaal teenoor die debiteure- / krediteure-kontrolerekening (groen = klop). Maak foute in die lêer reg en klik weer Check file.\n6. Klik Confirm import. As die totaal nie met die kontrolerekening klop nie, moet jy eers I accept the difference to the control account shown above merk.\nNa die invoer wys die kliëntstaat die ou lyne met 'n Historical-kenteken in een lopende saldo, en ou oop fakture wys in Aged Debtors. 'n Ontvangste wat jy later in Leo vaslê en nie aan 'n Leo-faktuur toewys nie, betaal outomaties die oudste ou faktuur af.\nFoute regmaak: die dokumente kan nie gewysig word nie. Klik Roll back by die invoer onder Imports (gee 'n rede), maak die lêer reg en voer die hele lêer weer in. Die teruggerolde invoer bly sigbaar met wie, wanneer en hoekom. Net 'n admin of rekenmeester kan invoer of terugrol."
+      },
+      "en": {
+        "title": "Import old invoices and receipts for statements (historical customer & supplier documents)",
+        "body": "When you switch from another system, your opening trial balance only carries the total of debtors and creditors. To pull a customer statement years back, import the old invoices, receipts, credit notes and adjustments per customer and supplier. They are NEVER posted to the ledger or trial balance — the opening TB already carries the amount. They only show on statements, Aged Debtors / Aged Creditors and the Control Reconciliation.\n1. First import the opening trial balance (Reports → Opening Balances). Its date is the cutover date.\n2. Go to Reports → Historical Customer & Supplier Docs (or the button on Opening Balances) and click Download Excel template.\n3. Fill in the Customers and / or Suppliers sheet: one row per document. Code (or Name), Date (on or before the cutover date), Type (Invoice, Receipt / Payment, Credit note or Adjustment), Reference and Amount INCLUDING VAT as a positive number. Receipts and credit notes are subtracted automatically. For Adjustment: positive = balance goes up, negative = balance goes down.\n4. Choose the Cutover date (Leo fills it in from your opening TB), choose the file and click Check file. Tick Create customers / suppliers that are not in Leo yet if there are new ones. Nothing is saved yet.\n5. Leo shows errors per Excel row, each customer's balance and the total against the debtors / creditors control account (green = it matches). Fix errors in the file and click Check file again.\n6. Click Confirm import. If the total does not match the control account, first tick I accept the difference to the control account shown above.\nAfter the import the customer statement shows the old lines with a Historical badge in one running balance, and old open invoices show in Aged Debtors. A receipt you capture in Leo later and do not allocate to a Leo invoice automatically pays off the oldest old invoice.\nFixing mistakes: the documents cannot be changed. Click Roll back next to the import under Imports (give a reason), fix the file and import the whole file again. The rolled-back import stays visible with who, when and why. Only an admin or accountant can import or roll back."
       }
     }
   ]

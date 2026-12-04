@@ -25,6 +25,8 @@ const AuditLogger        = require('../services/auditLogger');
 const { generateAgingPdf, generateAnalysisPdf } = require('../services/reportPdfService');
 // Supplier credit notes (migration 203): unapplied credit reduces what is owed to a supplier
 const { unappliedCreditBySupplier } = require('../services/supplierCreditNoteService');
+// Historical supplier documents (migration 209): sub-ledger history, never in the GL
+const { historicalOpenItemsByParty, ageBucket } = require('../services/historicalPartyDocs');
 
 // ── Multer: in-memory file upload for OCR invoice scanning ────────────────────
 const invoiceUpload = multer({
@@ -2516,6 +2518,38 @@ async function computeAgedCreditors(companyId) {
         supplierMap[sid].current -= credit;
         supplierMap[sid].total -= credit;
         supplierMap[sid].unapplied_credit = Math.round(credit * 100) / 100;
+      }
+    }
+
+    // Migration 209: historical open items (sub-ledger history imported for a client
+    // that moved to Leo). FIFO, same rule as aged debtors. No history → nothing changes.
+    const asAtIso = new Date().toISOString().slice(0, 10);
+    const hist = await historicalOpenItemsByParty(companyId, 'supplier', asAtIso);
+    if (hist.size) {
+      const missingIds = [...hist.keys()].filter(id => !supplierMap[id]);
+      let supNames = {};
+      if (missingIds.length) {
+        const { data: sups, error: sErr } = await supabase.from('suppliers').select('id, name, supplier_code').eq('company_id', companyId).in('id', missingIds);
+        if (sErr) throw new Error(sErr.message);
+        supNames = Object.fromEntries((sups || []).map(x => [x.id, x]));
+      }
+      for (const [sid, oi] of hist) {
+        if (!oi.open.length && oi.unappliedCredit <= 0.005) continue;
+        if (!supplierMap[sid]) {
+          const sup = supNames[sid] || {};
+          supplierMap[sid] = { supplier_id: sid, supplier_name: sup.name || 'Unknown supplier', supplier_code: sup.supplier_code || null,
+            current: 0, days30: 0, days60: 0, days90: 0, days90plus: 0, total: 0 };
+        }
+        for (const item of oi.open) {
+          const bucket = ageBucket(item.dueDate || item.date, asAtIso);
+          supplierMap[sid][bucket] += item.remaining;
+          supplierMap[sid].total += item.remaining;
+        }
+        if (oi.unappliedCredit > 0.005) {
+          supplierMap[sid].current -= oi.unappliedCredit;
+          supplierMap[sid].total -= oi.unappliedCredit;
+        }
+        supplierMap[sid].historical_balance = oi.balance;
       }
     }
 

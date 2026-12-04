@@ -24,6 +24,7 @@ const JournalService = require('../services/journalService');
 const AuditLogger = require('../services/auditLogger');
 const { authenticate, hasPermission } = require('../middleware/auth');
 const { generateAgingPdf, generateAnalysisPdf } = require('../services/reportPdfService');
+const { historicalOpenItemsByParty, ageBucket } = require('../services/historicalPartyDocs');
 
 const {
   calcLineVAT, userId,
@@ -1799,6 +1800,44 @@ async function computeAgedDebtors(companyId, asAt, customerIdFilter, includeZero
       entry.unappliedCredit = u.amount;
       entry.current = round2(entry.current - u.amount);
       entry.total   = round2(entry.total - u.amount);
+    }
+
+    // Migration 209: historical open items (sub-ledger history imported for a client
+    // that moved to Leo; the TB opening carries their total in the control account).
+    // FIFO: historical receipts + the unallocated part of later live receipts settle
+    // the oldest historical invoice first. No history → empty Map, nothing changes.
+    const hist = await historicalOpenItemsByParty(companyId, 'customer', asAt, customerIdFilter);
+    if (hist.size) {
+      const missing = [...hist.keys()].filter(id => !byCustomer[`id:${id}`]);
+      const names = {};
+      if (missing.length) {
+        const { data: cs, error: cErr } = await supabase.from('customers').select('id, name').eq('company_id', companyId).in('id', missing);
+        if (cErr) throw new Error(cErr.message);
+        for (const c of cs || []) names[c.id] = c.name;
+      }
+      for (const [customerId, oi] of hist) {
+        if (!oi.open.length && oi.unappliedCredit <= 0.005) continue;
+        const groupKey = `id:${customerId}`;
+        if (!byCustomer[groupKey]) {
+          byCustomer[groupKey] = {
+            customerId, customerName: names[customerId] || `Customer #${customerId}`,
+            current: 0, days30: 0, days60: 0, days90: 0, days90plus: 0,
+            total: 0, invoiceCount: 0, noDueDateCount: 0,
+          };
+        }
+        const entry = byCustomer[groupKey];
+        for (const item of oi.open) {
+          const bucket = ageBucket(item.dueDate || item.date, asAt);
+          entry[bucket] = round2(entry[bucket] + item.remaining);
+          entry.total   = round2(entry.total + item.remaining);
+          entry.invoiceCount++;
+        }
+        if (oi.unappliedCredit > 0.005) {
+          entry.current = round2(entry.current - oi.unappliedCredit);
+          entry.total   = round2(entry.total - oi.unappliedCredit);
+        }
+        entry.historicalBalance = oi.balance;
+      }
     }
 
     const customers = Object.values(byCustomer).sort((a, b) =>

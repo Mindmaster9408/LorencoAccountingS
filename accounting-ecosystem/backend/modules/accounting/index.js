@@ -119,6 +119,9 @@ router.use('/historical-comparatives', require('./routes/historicalComparatives'
 // Opening Balance / Prior Year Trial Balance Import Engine
 router.use('/opening-balances', require('./routes/openingBalances'));
 
+// Historical customer / supplier documents — sub-ledger history only, never the GL (migration 209)
+router.use('/historical-party-documents', require('./routes/historicalPartyDocs'));
+
 // QA — Pilot Smoke Test Pack
 router.use('/pilot-smoke-tests', require('./routes/pilot-smoke-tests'));
 

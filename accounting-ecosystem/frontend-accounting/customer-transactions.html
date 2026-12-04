@@ -69,6 +69,8 @@
         }
         .type-badge.invoice { background: rgba(16,185,129,0.2); color: #6ee7b7; }
         .type-badge.payment { background: rgba(59,130,246,0.2); color: #93c5fd; }
+        .type-badge.adjustment { background: rgba(148,163,184,0.2); color: #cbd5e1; }
+        .type-badge.historical { background: rgba(245,179,53,0.12); color: #fcd34d; }
         .type-badge.credit-note { background: rgba(168,85,247,0.2); color: #d8b4fe; }
 
         .row-opening, .row-closing { font-weight: 600; }
@@ -203,11 +205,14 @@
             html += '<tr><td colspan="5" class="gl-empty" style="padding:24px">No movements in this period.</td></tr>';
         } else {
             movements.forEach(m => {
-                const badge = m.type === 'invoice'
+                const badge = (m.type === 'invoice'
                     ? '<span class="type-badge invoice">Invoice</span>'
                     : m.type === 'credit_note'
                         ? '<span class="type-badge credit-note">Credit Note</span>'
-                        : '<span class="type-badge payment">Payment</span>';
+                        : m.type === 'adjustment'
+                            ? '<span class="type-badge adjustment">Adjustment</span>'
+                            : '<span class="type-badge payment">Payment</span>')
+                    + (m.historical ? ' <span class="type-badge historical" title="Imported history from before Ledger Leo (not in the ledger)">Historical</span>' : '');
                 html += `<tr>
                     <td class="date-col">${m.date}</td>
                     <td>${badge}</td>

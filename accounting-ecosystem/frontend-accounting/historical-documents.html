@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ledger Leo — Historical customer &amp; supplier documents</title>
+  <script src="js/navigation.js"></script>
+  <script src="js/theme-guard.js"></script>
+  <link rel="stylesheet" href="css/dark-theme.css">
+  <link rel="stylesheet" href="css/cosmic-bg.css">
+  <style>
+    /* Dark-native from the first line (no light colours anywhere). */
+    .hd-wrap { max-width: 1200px; margin: 28px auto 60px; padding: 0 24px; color: #e5e7eb; }
+    .hd-head h1 { font-size: 26px; font-weight: 700; color: #f8fafc; }
+    .hd-head p { color: #9ca3af; font-size: 14px; margin-top: 6px; line-height: 1.6; max-width: 820px; }
+    .hd-card { background: rgba(17, 24, 39, .72); border: 1px solid rgba(255,255,255,.08); border-radius: 14px; padding: 18px 20px; margin-top: 18px; }
+    .hd-card h2 { font-size: 16px; font-weight: 600; color: #f1f5f9; margin-bottom: 10px; }
+    .hd-card h3 { font-size: 14px; font-weight: 600; color: #f1f5f9; margin: 18px 0 8px; }
+    .hd-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px; font-size: 13px; font-weight: 600;
+              cursor: pointer; border: 1px solid transparent; font-family: inherit; text-decoration: none; }
+    .hd-btn-primary { background: #f5b335; color: #111827; }
+    .hd-btn-primary:hover:not([disabled]) { background: #fbbf24; }
+    .hd-btn-ghost { background: rgba(255,255,255,.06); color: #e5e7eb; border-color: rgba(255,255,255,.12); }
+    .hd-btn-danger { background: rgba(239,68,68,.15); color: #fca5a5; border-color: rgba(239,68,68,.4); }
+    .hd-btn-sm { padding: 5px 10px; font-size: 12px; }
+    .hd-btn[disabled] { opacity: .45; cursor: not-allowed; }
+    .hd-input { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.14); color: #f1f5f9;
+                border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit; }
+    .hd-input:focus { outline: none; border-color: rgba(245,179,53,.6); }
+    .hd-input::file-selector-button { background: rgba(255,255,255,.08); color: #e5e7eb; border: 1px solid rgba(255,255,255,.14);
+                border-radius: 6px; padding: 5px 10px; margin-right: 10px; cursor: pointer; }
+    .hd-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+    .hd-field label { display: block; font-size: 12px; color: #9ca3af; margin-bottom: 5px; }
+    .hd-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #e5e7eb; }
+    .hd-muted { color: #9ca3af; font-size: 13px; line-height: 1.6; }
+    .hd-steps { color: #cbd5e1; font-size: 13px; line-height: 1.7; padding-left: 18px; }
+    .hd-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 8px; }
+    .hd-stat { background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07); border-radius: 10px; padding: 10px 12px; }
+    .hd-stat .k { font-size: 11px; color: #9ca3af; text-transform: uppercase; letter-spacing: .04em; }
+    .hd-stat .v { font-size: 17px; font-weight: 700; color: #f8fafc; margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .hd-stat .v.ok { color: #4ade80; } .hd-stat .v.bad { color: #fca5a5; }
+    .hd-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+    .hd-table th { text-align: left; color: #9ca3af; font-weight: 600; padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.1); white-space: nowrap; }
+    .hd-table td { padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.05); color: #e5e7eb; vertical-align: middle; }
+    .hd-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .hd-scroll { max-height: 360px; overflow: auto; }
+    .hd-pill { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 99px; white-space: nowrap; }
+    .pill-active { background: rgba(34,197,94,.15); color: #4ade80; }
+    .pill-rolled { background: rgba(148,163,184,.15); color: #cbd5e1; }
+    .pill-new { background: rgba(59,130,246,.15); color: #93c5fd; }
+    .hd-alert { padding: 11px 15px; border-radius: 10px; font-size: 13px; margin-top: 12px; line-height: 1.5; }
+    .hd-alert ul { margin: 6px 0 0 18px; }
+    .hd-alert-error { background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; }
+    .hd-alert-warn { background: rgba(245,179,53,.1); border: 1px solid rgba(245,179,53,.35); color: #fcd34d; }
+    .hd-alert-ok { background: rgba(34,197,94,.08); border: 1px solid rgba(34,197,94,.3); color: #86efac; }
+    .hd-alert-info { background: rgba(59,130,246,.1); border: 1px solid rgba(59,130,246,.3); color: #bfdbfe; }
+    .hd-section { border-top: 1px solid rgba(255,255,255,.08); margin-top: 18px; padding-top: 14px; }
+    .hd-section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .hd-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; align-items: center; }
+  </style>
+</head>
+<body>
+  <div id="pt-cosmic-bg" aria-hidden="true">
+    <div class="pt-bg-glow g1"></div>
+    <div class="pt-bg-glow g2"></div>
+    <div class="pt-bg-glow g3"></div>
+    <canvas id="pt-bgCanvas"></canvas>
+  </div>
+
+  <div class="hd-wrap">
+    <div class="hd-head">
+      <h1>Historical customer &amp; supplier documents</h1>
+      <p>Bring in a client's old invoices, receipts, credit notes and adjustments so customer and supplier statements can go back years.
+         These documents <strong>never post to the general ledger or trial balance</strong> — the opening trial balance already carries the
+         debtors and creditors totals. They feed only the statements, the aged debtors / creditors and the control-account reconciliation.</p>
+    </div>
+
+    <div class="hd-card">
+      <h2>1. Download the template</h2>
+      <ol class="hd-steps">
+        <li>Bring in the opening trial balance first (<a href="opening-balances.html" style="color:#fbbf24">Opening Balances</a>) — its date is the cutover date.</li>
+        <li>Fill in the <strong>Customers</strong> and / or <strong>Suppliers</strong> sheet: one row per document, dated on or before the cutover date, amounts including VAT.</li>
+        <li>Each customer's / supplier's rows must add up to its balance on the cutover date; the total must equal the control account. Leo checks this before anything is saved.</li>
+      </ol>
+      <div class="hd-actions"><button class="hd-btn hd-btn-ghost" id="hdTemplate">⬇ Download Excel template</button></div>
+    </div>
+
+    <div class="hd-card">
+      <h2>2. Upload and check</h2>
+      <div class="hd-row">
+        <div class="hd-field">
+          <label for="hdCutover">Cutover date (opening TB date)</label>
+          <input type="date" class="hd-input" id="hdCutover">
+        </div>
+        <div class="hd-field">
+          <label for="hdFile">Completed template (.xlsx)</label>
+          <input type="file" class="hd-input" id="hdFile" accept=".xlsx,.xls,.csv">
+        </div>
+        <label class="hd-check"><input type="checkbox" id="hdCreateMissing"> Create customers / suppliers that are not in Leo yet</label>
+        <button class="hd-btn hd-btn-primary" id="hdPreview">Check file</button>
+      </div>
+      <div id="hdCutoverHint" class="hd-muted" style="margin-top:8px"></div>
+      <div id="hdAlert"></div>
+      <div id="hdPreviewOut"></div>
+    </div>
+
+    <div class="hd-card">
+      <h2>Imports</h2>
+      <p class="hd-muted">One active import per customers / suppliers. To correct an import, roll it back (nothing is deleted — it stays here as rolled back) and import the full file again.</p>
+      <div id="hdBatches"><p class="hd-muted">Loading…</p></div>
+      <div id="hdDocs"></div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    const API = '/api/accounting/historical-party-documents';
+    const token = localStorage.getItem('token'); // auth token only (CLAUDE.md Part D)
+    if (!token) { window.location.href = '/'; return; }
+
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const money = n => (n == null ? '—' : (Number(n) || 0).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    const LABEL = { customer: 'Customers', supplier: 'Suppliers' };
+    let lastPreview = null, lastFile = null, busy = false;
+
+    async function api(path, opts = {}) {
+      const headers = { 'Authorization': 'Bearer ' + token };
+      if (opts.json !== undefined) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.json); }
+      const res = await fetch(API + path, { method: opts.method || 'GET', headers, body: opts.body });
+      if (res.status === 401) { window.location.href = '/'; throw new Error('Signed out'); }
+      let body = {};
+      try { body = await res.json(); } catch (e) { /* empty */ }
+      if (!res.ok) { const err = new Error(body.error || ('Request failed (' + res.status + ')')); err.preview = body.preview; throw err; }
+      return body;
+    }
+    function alertBox(msg, kind) {
+      $('hdAlert').innerHTML = msg ? `<div class="hd-alert hd-alert-${kind || 'error'}">${esc(msg)}</div>` : '';
+    }
+
+    // ── Template ──────────────────────────────────────────────────────────
+    $('hdTemplate').addEventListener('click', async () => {
+      try {
+        const res = await fetch(API + '/template', { headers: { 'Authorization': 'Bearer ' + token } });
+        if (!res.ok) throw new Error('Could not download the template (' + res.status + ')');
+        const url = URL.createObjectURL(await res.blob());
+        const a = document.createElement('a');
+        a.href = url; a.download = 'leo-historical-documents-template.xlsx';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      } catch (err) { alertBox(err.message); }
+    });
+
+    // ── Context + batches ─────────────────────────────────────────────────
+    async function loadContext() {
+      try {
+        const ctx = await api('/context');
+        if (ctx.suggestedCutoverDate && !$('hdCutover').value) $('hdCutover').value = ctx.suggestedCutoverDate;
+        $('hdCutoverHint').textContent = ctx.suggestedCutoverDate
+          ? `Your finalized opening trial balance ("${ctx.openingBalanceSource || 'opening balances'}") is dated ${ctx.suggestedCutoverDate}.`
+          : 'No finalized opening trial balance found — bring it in first, or enter the cutover date yourself.';
+        renderBatches(ctx.batches || []);
+      } catch (err) { $('hdBatches').innerHTML = `<div class="hd-alert hd-alert-error">${esc(err.message)}</div>`; }
+    }
+
+    function renderBatches(batches) {
+      if (!batches.length) { $('hdBatches').innerHTML = '<p class="hd-muted">No imports yet.</p>'; return; }
+      $('hdBatches').innerHTML = `<div class="hd-scroll"><table class="hd-table"><thead><tr>
+          <th>Type</th><th>Cutover</th><th>File</th><th class="num">Documents</th><th class="num">Parties</th>
+          <th class="num">Total</th><th class="num">Control diff.</th><th>Imported</th><th>Status</th><th></th></tr></thead><tbody>
+        ${batches.map(b => `<tr>
+          <td>${LABEL[b.party_type]}</td><td>${esc(b.cutover_date)}</td><td>${esc(b.source_file_name)}</td>
+          <td class="num">${b.document_count}</td><td class="num">${b.party_count}</td><td class="num">${money(b.total_balance)}</td>
+          <td class="num">${b.control_difference == null ? 'not checked' : money(b.control_difference)}${b.difference_acknowledged ? ' ✓' : ''}</td>
+          <td>${esc(String(b.created_at).slice(0, 16).replace('T', ' '))}<br><span class="hd-muted">${esc(b.created_by_name || '')}</span></td>
+          <td>${b.status === 'active' ? '<span class="hd-pill pill-active">Active</span>'
+              : `<span class="hd-pill pill-rolled" title="${esc(b.rollback_reason || '')}">Rolled back</span><br><span class="hd-muted">${esc(String(b.rolled_back_at || '').slice(0, 10))} ${esc(b.rolled_back_by_name || '')}</span>`}</td>
+          <td style="white-space:nowrap">
+            <button class="hd-btn hd-btn-ghost hd-btn-sm" data-view="${b.id}">View</button>
+            ${b.status === 'active' ? `<button class="hd-btn hd-btn-danger hd-btn-sm" data-rollback="${b.id}">Roll back</button>` : ''}
+          </td></tr>`).join('')}
+        </tbody></table></div>`;
+    }
+
+    $('hdBatches').addEventListener('click', async (e) => {
+      const view = e.target.closest('[data-view]'), rb = e.target.closest('[data-rollback]');
+      if (view) {
+        try {
+          const out = await api('/batches/' + view.dataset.view + '/documents');
+          $('hdDocs').innerHTML = `<h3>${LABEL[out.partyType]} — ${out.documents.length} documents</h3><div class="hd-scroll"><table class="hd-table"><thead><tr>
+              <th>Code</th><th>Name</th><th>Date</th><th>Type</th><th>Reference</th><th>Description</th><th class="num">Amount</th><th>Row</th></tr></thead><tbody>
+            ${out.documents.map(d => `<tr><td>${esc(d.party_code)}</td><td>${esc(d.party_name)}</td><td>${esc(d.date)}</td>
+              <td>${esc(d.type.replace('_', ' '))}</td><td>${esc(d.reference)}</td><td>${esc(d.description)}</td>
+              <td class="num">${money(d.amount)}</td><td>${d.source_row || ''}</td></tr>`).join('')}
+            </tbody></table></div>`;
+        } catch (err) { $('hdDocs').innerHTML = `<div class="hd-alert hd-alert-error">${esc(err.message)}</div>`; }
+      }
+      if (rb) {
+        const reason = window.prompt('Why are you rolling this import back? (kept in the audit trail)');
+        if (reason == null) return;
+        try {
+          await api('/batches/' + rb.dataset.rollback + '/rollback', { method: 'POST', json: { reason } });
+          $('hdDocs').innerHTML = '';
+          alertBox('Import rolled back. Statements and age analyses no longer include it.', 'ok');
+          await loadContext();
+        } catch (err) { alertBox(err.message); }
+      }
+    });
+
+    // ── Preview ───────────────────────────────────────────────────────────
+    function formData(extra) {
+      const fd = new FormData();
+      fd.append('file', lastFile);
+      fd.append('cutoverDate', $('hdCutover').value);
+      fd.append('createMissing', $('hdCreateMissing').checked ? 'true' : 'false');
+      for (const [k, v] of Object.entries(extra || {})) fd.append(k, v);
+      return fd;
+    }
+
+    $('hdPreview').addEventListener('click', async () => {
+      if (busy) return;
+      alertBox('');
+      $('hdPreviewOut').innerHTML = '';
+      lastFile = $('hdFile').files[0] || null;
+      if (!$('hdCutover').value) return alertBox('Enter the cutover date.');
+      if (!lastFile) return alertBox('Choose the completed template.');
+      busy = true; $('hdPreview').disabled = true; $('hdPreview').textContent = 'Checking…';
+      try {
+        lastPreview = await api('/preview', { method: 'POST', body: formData() });
+        renderPreview(lastPreview);
+      } catch (err) { alertBox(err.message); }
+      finally { busy = false; $('hdPreview').disabled = false; $('hdPreview').textContent = 'Check file'; }
+    });
+
+    const list = (items, max) => {
+      const shown = items.slice(0, max);
+      return `<ul>${shown.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${items.length > max ? `<div>… and ${items.length - max} more</div>` : ''}`;
+    };
+
+    function renderPreview(p) {
+      let html = '';
+      if (p.fileErrors && p.fileErrors.length) html += `<div class="hd-alert hd-alert-error">${list(p.fileErrors, 10)}</div>`;
+      for (const t of ['customer', 'supplier']) {
+        const a = p.parties[t];
+        if (!a || !a.present) continue;
+        const diffOk = a.controlDifference != null && Math.abs(a.controlDifference) < 0.01;
+        html += `<div class="hd-section"><div class="hd-section-head"><h3 style="margin:0">${LABEL[t]}</h3>
+            <label class="hd-check"><input type="checkbox" data-import="${t}" ${a.canConfirm ? 'checked' : 'disabled'}> Import ${LABEL[t].toLowerCase()}</label></div>
+          <div class="hd-stats">
+            <div class="hd-stat"><div class="k">Documents</div><div class="v">${a.documentCount}</div></div>
+            <div class="hd-stat"><div class="k">${LABEL[t]}</div><div class="v">${a.partyCount}</div></div>
+            <div class="hd-stat"><div class="k">Total on cutover</div><div class="v">${money(a.totalBalance)}</div></div>
+            <div class="hd-stat"><div class="k">Control ${esc(a.controlAccount ? a.controlAccount.code : '')} in GL</div><div class="v">${money(a.controlBalance)}</div></div>
+            <div class="hd-stat"><div class="k">Difference</div><div class="v ${diffOk ? 'ok' : 'bad'}">${a.controlDifference == null ? 'not checked' : money(a.controlDifference)}${diffOk ? ' ✓' : ''}</div></div>
+          </div>`;
+        if (a.errors.length) html += `<div class="hd-alert hd-alert-error"><strong>${a.errors.length} row error(s) — fix them in the file and check again:</strong>${list(a.errors.map(e => `Row ${e.row}: ${e.message}`), 30)}</div>`;
+        if (a.blocking.length) html += `<div class="hd-alert hd-alert-error"><strong>Cannot import yet:</strong>${list(a.blocking, 20)}</div>`;
+        if (a.warnings.length) html += `<div class="hd-alert hd-alert-warn"><strong>Check:</strong>${list(a.warnings, 20)}</div>`;
+        if (!diffOk && a.controlDifference != null) html += `<div class="hd-alert hd-alert-warn">The file's total differs from the control account on ${esc(p.cutoverDate)} by ${money(a.controlDifference)}. Normally each balance should match the age analysis behind the opening TB.</div>`;
+        if (a.parties.length) {
+          html += `<div class="hd-scroll"><table class="hd-table"><thead><tr><th>Code</th><th>Name</th><th class="num">Documents</th><th>From</th>
+              <th class="num">Open items</th><th class="num">Balance on cutover</th><th></th></tr></thead><tbody>
+            ${a.parties.map(x => `<tr><td>${esc(x.code)}</td><td>${esc(x.name)}</td><td class="num">${x.documents}</td><td>${esc(x.firstDate)}</td>
+              <td class="num">${x.openInvoices}${x.unappliedCredit > 0 ? ' + credit' : ''}</td><td class="num">${money(x.balance)}</td>
+              <td>${x.isNew ? '<span class="hd-pill pill-new">New</span>' : ''}${x.liveDocsOnOrBeforeCutover ? ' <span class="hd-pill pill-rolled">has Leo documents</span>' : ''}</td></tr>`).join('')}
+            </tbody></table></div>`;
+        }
+        html += '</div>';
+      }
+      const anyOk = ['customer', 'supplier'].some(t => p.parties[t] && p.parties[t].canConfirm);
+      if (anyOk) {
+        html += `<div class="hd-actions">
+            <label class="hd-check" id="hdAckWrap"><input type="checkbox" id="hdAck"> I accept the difference to the control account shown above</label>
+            <button class="hd-btn hd-btn-primary" id="hdConfirm">Confirm import</button></div>
+          <p class="hd-muted" style="margin-top:8px">Confirming saves the documents permanently with your name, the time and the file's fingerprint. Nothing is posted to the ledger.</p>`;
+      } else if (!html) {
+        html = '<div class="hd-alert hd-alert-info">The Customers and Suppliers sheets are empty.</div>';
+      }
+      $('hdPreviewOut').innerHTML = html;
+      syncAck();
+    }
+
+    function selectedTypes() { return [...document.querySelectorAll('[data-import]:checked')].map(x => x.dataset.import); }
+    function syncAck() {
+      const wrap = $('hdAckWrap');
+      if (!wrap || !lastPreview) return;
+      const needs = selectedTypes().some(t => lastPreview.parties[t].needsAcknowledgement);
+      wrap.style.display = needs ? 'flex' : 'none';
+      if ($('hdConfirm')) $('hdConfirm').disabled = !selectedTypes().length;
+    }
+
+    $('hdPreviewOut').addEventListener('change', (e) => { if (e.target.matches('[data-import]')) syncAck(); });
+    $('hdPreviewOut').addEventListener('click', async (e) => {
+      if (!e.target.matches('#hdConfirm') || busy) return;
+      const types = selectedTypes();
+      if (!types.length) return;
+      const summary = types.map(t => `${LABEL[t]}: ${lastPreview.parties[t].documentCount} documents, total ${money(lastPreview.parties[t].totalBalance)}`).join('\n');
+      if (!window.confirm('Import these historical documents?\n\n' + summary + '\n\nThey will not post to the ledger.')) return;
+      busy = true; e.target.disabled = true; e.target.textContent = 'Importing…';
+      try {
+        const out = await api('/confirm', { method: 'POST', body: formData({
+          partyTypes: types.join(','), expectedSha256: lastPreview.sha256,
+          acknowledgeDifference: $('hdAck') && $('hdAck').checked ? 'true' : 'false',
+        }) });
+        $('hdPreviewOut').innerHTML = '';
+        $('hdFile').value = ''; lastPreview = null; lastFile = null;
+        alertBox('Imported: ' + out.batches.map(b => `${LABEL[b.partyType]} — ${b.documentCount} documents for ${b.partyCount} parties${b.newParties ? ` (${b.newParties} created)` : ''}`).join('; ')
+          + '. Statements and age analyses now include them.', 'ok');
+        await loadContext();
+      } catch (err) {
+        alertBox(err.message);
+        e.target.disabled = false; e.target.textContent = 'Confirm import';
+      } finally { busy = false; }
+    });
+
+    loadContext();
+  })();
+  </script>
+  <script src="js/cosmic-bg.js"></script>
+</body>
+</html>

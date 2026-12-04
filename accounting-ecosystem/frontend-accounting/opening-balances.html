@@ -411,7 +411,10 @@
         <h1>Opening Balances</h1>
         <div class="subtitle">Import prior-year trial balances to establish your accounting starting point.</div>
       </div>
-      <button class="btn btn-primary" id="btnCreateBatch" onclick="openCreateBatchModal()">+ New Import Batch</button>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <a class="btn" href="historical-documents.html" title="Old invoices / receipts per customer and supplier for statements — never posted to the ledger">Historical customer &amp; supplier docs →</a>
+        <button class="btn btn-primary" id="btnCreateBatch" onclick="openCreateBatchModal()">+ New Import Batch</button>
+      </div>
     </div>
 
     <!-- ── BATCH LIST VIEW ──────────────────────────────────────────── -->
