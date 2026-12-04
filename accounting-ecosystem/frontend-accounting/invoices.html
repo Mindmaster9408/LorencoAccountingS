@@ -1167,7 +1167,7 @@ function addInvLine(line) {
       </div>
     </td>
     <td class="line-num-col"><input type="number" class="line-qty"   value="${line?.quantity  || 1}"  step="0.01" min="0" oninput="updateInvTotals()"></td>
-    <td class="line-num-col"><input type="number" class="line-price" value="${line?.unit_price || ''}" step="0.01" min="0" placeholder="0.00" oninput="updateInvTotals()"></td>
+    <td class="line-num-col"><input type="number" class="line-price" value="${line?.unit_price || ''}" step="0.01" placeholder="0.00" title="Use a negative price for a discount line" oninput="updateInvTotals()"></td>
     <td class="line-vat-col"><input type="number" class="line-vat"   value="${line?.vat_rate != null ? line.vat_rate : 15}" step="0.01" min="0" max="100" oninput="updateInvTotals()"></td>
     <td class="line-amt-col" data-subex>—</td>
     <td class="line-amt-col" data-vat>—</td>
@@ -1474,6 +1474,7 @@ async function sendInvoiceEmail(id) {
         if (override && override.trim()) {
           const r2 = await apiPost(`${BASE}/${id}/send`, { email: override.trim() });
           if (!r2.ok) { alert(r2.data?.error || 'Failed to send invoice.'); return false; }
+          if (r2.data?.copyError) alert('The invoice was emailed, but your own copy was not sent: ' + r2.data.copyError);
           await loadInvoices();
           return true;
         }
@@ -1482,6 +1483,7 @@ async function sendInvoiceEmail(id) {
       alert(r.data?.error || 'Failed to send invoice.');
       return false;
     }
+    if (r.data?.copyError) alert('The invoice was emailed to the customer, but your own copy was not sent: ' + r.data.copyError);
     await loadInvoices();
     return true;
   } catch (err) {

@@ -69,6 +69,8 @@ function mapCompanyRow(row) {
     phone:           row.contact_phone || row.phone,
     email:           row.contact_email || row.email,
     website:         row.website,
+    // Leo invoice emails: also send the company its own separate copy (migration 210)
+    invoiceCopyToSelf: row.invoice_copy_to_self === true,
     // Banking (2026-12-01): the canonical bank_* columns — the ones invoices,
     // quotes, statements (customerInvoiceCore / invoicePdfService), Paytime and
     // the ECO Hub (shared/routes/companies.js) read. This page used to write
@@ -279,6 +281,8 @@ router.put('/:id', authenticate, authorize('admin', 'accountant'), async (req, r
     if (d.phone)           updates.contact_phone       = d.phone;
     if (d.email)           updates.contact_email       = d.email;
     if (d.website)         updates.website             = d.website;
+    // Boolean — explicit false must switch it off (migration 210)
+    if (d.invoiceCopyToSelf !== undefined) updates.invoice_copy_to_self = d.invoiceCopyToSelf === true;
     // Banking details (2026-12-04): unlike the fields above, a banking field that
     // is SENT empty is cleared — "not filled in = not on the invoice" (Ruan). The
     // Company page always sends all five; callers that leave a key out keep it.

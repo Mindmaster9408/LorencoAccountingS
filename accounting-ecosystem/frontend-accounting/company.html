@@ -412,6 +412,16 @@
             </div>
           </div>
           <div class="form-group">
+            <label>Send me a copy of every invoice I email</label>
+            <div style="display:flex;align-items:center;gap:10px;padding-top:6px;">
+              <label class="toggle-switch" style="margin:0;">
+                <input type="checkbox" id="invoiceCopyToSelf">
+                <span class="toggle-slider"></span>
+              </label>
+              <span style="font-size:13px;color:#94a3b8;">A separate email (not cc/bcc) to the email address above.</span>
+            </div>
+          </div>
+          <div class="form-group">
             <label>Website</label>
             <input type="url" id="website" placeholder="https://www.example.com">
           </div>
@@ -725,6 +735,7 @@
       document.getElementById('postalAddress').value = data.postalAddress || '';
       document.getElementById('phone').value = data.phone || '';
       document.getElementById('email').value = data.email || '';
+      document.getElementById('invoiceCopyToSelf').checked = data.invoiceCopyToSelf === true;
       document.getElementById('website').value = data.website || '';
       document.getElementById('branchCode').value = data.branchCode || '';
       setBankValue(data.bankName);
@@ -786,6 +797,7 @@
         postalAddress: document.getElementById('postalAddress').value,
         phone: document.getElementById('phone').value,
         email: document.getElementById('email').value,
+        invoiceCopyToSelf: document.getElementById('invoiceCopyToSelf').checked,
         website: document.getElementById('website').value,
         bankName: bankNameForSave(),
         branchCode: document.getElementById('branchCode').value,

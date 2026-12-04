@@ -399,6 +399,17 @@ async function postCustomerInvoice(ctx) {
     };
   }
 
+  // Discount lines may reduce an invoice, but not below zero — that is a credit note.
+  if (!(parseFloat(invoice.total_amount) > 0)) {
+    return {
+      status: 422,
+      body: {
+        error: 'The invoice total must be more than zero. Discounts can reduce an invoice, but to give the customer money back use a credit note.',
+        errorCode: 'INVOICE_TOTAL_NOT_POSITIVE',
+      },
+    };
+  }
+
   // Keep the stored lines in step with the journal about to be posted.
   for (const [lineId, accountId] of resolvedAccounts.updates) {
     const { error: lnErr } = await supabase
@@ -419,21 +430,26 @@ async function postCustomerInvoice(ctx) {
     description: `AR: ${invoice.customer_name} ${invoice.invoice_number}`,
   });
 
-  // CR Revenue lines (line_total is the ex-VAT extended amount)
+  // CR Revenue lines (line_total is the ex-VAT extended amount).
+  // A negative line (discount) is a DEBIT on its account — it reduces revenue.
+  // Before 2026-12-04 negative lines were skipped, which left the journal
+  // unbalanced and the post failed.
   for (const l of (lines || [])) {
-    if (l && l.account_id && parseFloat(l.line_total) > 0) {
-      glLines.push({
-        accountId:   l.account_id,
-        debit:       0,
-        credit:      parseFloat(l.line_total),
-        description: l.description || 'Revenue',
-      });
-    }
+    const amt = l ? Math.round((parseFloat(l.line_total) || 0) * 100) / 100 : 0;
+    if (!l || !l.account_id || amt === 0) continue;
+    glLines.push({
+      accountId:   l.account_id,
+      debit:       amt < 0 ? -amt : 0,
+      credit:      amt > 0 ? amt : 0,
+      description: l.description || (amt < 0 ? 'Discount' : 'Revenue'),
+    });
   }
 
-  // CR VAT Output (2300) if any VAT — account must exist; missing account is an explicit error
-  const totalVat = parseFloat(invoice.vat_amount) || 0;
-  if (totalVat > 0) {
+  // VAT Output (2300) on the NET invoice VAT — account must exist; missing account is an explicit error.
+  // Net VAT is normally positive (credit). It can only be negative if the
+  // discounts carry more VAT than the sales; then it is a debit.
+  const totalVat = Math.round((parseFloat(invoice.vat_amount) || 0) * 100) / 100;
+  if (totalVat !== 0) {
     const vatOutputId = await roleAccountId(companyId, 'vat_output');
     if (!vatOutputId) {
       return {
@@ -443,8 +459,8 @@ async function postCustomerInvoice(ctx) {
     }
     glLines.push({
       accountId:   vatOutputId,
-      debit:       0,
-      credit:      totalVat,
+      debit:       totalVat < 0 ? -totalVat : 0,
+      credit:      totalVat > 0 ? totalVat : 0,
       description: 'VAT Output (Payable)',
     });
   }
@@ -578,6 +594,15 @@ async function buildInvoicePdf(companyId, invoice) {
 // allowed any number of times (re-send is a normal, expected action).
 // ctx = { companyId, invoiceId, recipientOverride, actorId, actorType, ipAddress, userAgent }
 
+// The company's "send me a copy" switch (migration 210). Any read error —
+// including the column not existing yet — means OFF.
+async function invoiceCopyEnabled(companyId) {
+  const { data, error } = await supabase
+    .from('companies').select('invoice_copy_to_self').eq('id', companyId).maybeSingle();
+  if (error) return false;
+  return data?.invoice_copy_to_self === true;
+}
+
 async function emailCustomerInvoice(ctx) {
   const { companyId, invoiceId, recipientOverride = null, actorId = null, actorType = 'USER', ipAddress = null, userAgent = null } = ctx;
 
@@ -626,6 +651,27 @@ async function emailCustomerInvoice(ctx) {
     return { status: 502, body: { error: emailResult.message || 'Failed to send email.' } };
   }
 
+  // Own copy (Ruan 2026-12-04): a SEPARATE email to the company's own address
+  // (Company Profile → contact email) — not cc/bcc, so the customer never sees
+  // it. Only when the company switched it on (companies.invoice_copy_to_self,
+  // migration 210, default off) and only after the customer send succeeded; a
+  // failed copy never fails the send, it is reported back and audited.
+  const copyTo = (company?.contact_email || '').trim();
+  let copy = { sent: false, to: null, error: null };
+  if (copyTo && copyTo.toLowerCase() !== recipientEmail.toLowerCase() && await invoiceCopyEnabled(companyId)) {
+    const copyResult = await sendEmail({
+      to: copyTo,
+      subject: `Copy: Invoice ${invoice.invoice_number} sent to ${customer.name}`,
+      html: `<p>This is your copy of invoice ${escapeHtml(invoice.invoice_number)} for ${escapeHtml(String(invoice.total_amount))}, ` +
+            `emailed to ${escapeHtml(customer.name)} at ${escapeHtml(recipientEmail)}.</p>`,
+      body: `This is your copy of invoice ${invoice.invoice_number}, emailed to ${customer.name} at ${recipientEmail}.`,
+      attachments: [{ filename: `Invoice-${invoice.invoice_number}.pdf`, content: pdfBuffer }],
+      fromName: company?.trading_name || company?.company_name || undefined,
+    }).catch(e => ({ success: false, message: e.message }));
+    copy = { sent: !!copyResult.success, to: copyTo, error: copyResult.success ? null : (copyResult.message || 'Copy failed') };
+    if (!copyResult.success) console.error('[CustomerAR] Invoice copy to company email failed (customer email was sent):', copy.error);
+  }
+
   const { data: updated, error: updErr } = await supabase
     .from('customer_invoices')
     .update({
@@ -645,14 +691,21 @@ async function emailCustomerInvoice(ctx) {
     actionType: 'CUSTOMER_INVOICE_EMAILED',
     entityType: 'CUSTOMER_INVOICE', entityId: invoiceId,
     beforeJson: null,
-    afterJson: { invoiceId, recipientEmail, emailCount: (invoice.email_count || 0) + 1 },
+    afterJson: { invoiceId, recipientEmail, emailCount: (invoice.email_count || 0) + 1, copySentTo: copy.sent ? copy.to : null, copyError: copy.error },
     reason: actorType === 'SYSTEM' ? 'Invoice emailed to customer automatically (monthly billing plan)' : 'Invoice emailed to customer',
     ipAddress, userAgent,
   });
 
   return {
     status: 200,
-    body: { message: `Invoice emailed to ${recipientEmail}`, emailedAt: updated?.emailed_at || new Date().toISOString(), emailedTo: recipientEmail },
+    body: {
+      message: `Invoice emailed to ${recipientEmail}` +
+               (copy.sent ? ` (copy sent to ${copy.to})` : copy.error ? ` (your copy to ${copy.to} failed: ${copy.error})` : ''),
+      emailedAt: updated?.emailed_at || new Date().toISOString(),
+      emailedTo: recipientEmail,
+      copySentTo: copy.sent ? copy.to : null,
+      copyError: copy.error,
+    },
   };
 }
 
