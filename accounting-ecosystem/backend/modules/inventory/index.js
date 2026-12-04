@@ -28,6 +28,7 @@ const periodSnapshotsRoutes   = require('./routes/period-snapshots');
 const routingsRoutes          = require('./routes/routings');
 const oversightRoutes         = require('./routes/oversight');
 const proofPackRoutes         = require('./routes/proof-pack');
+const leoLinkRoutes           = require('./routes/leo-link'); // Stockton → Leo stock journal (migration 212)
 const costingService = require('./services/costingService');
 const { adjustStockTx } = require('./services/stockMutationService');
 const reservationService = require('./services/reservationService');
@@ -76,6 +77,7 @@ router.use('/period-snapshots', periodSnapshotsRoutes);
 router.use('/routings', routingsRoutes);
 router.use('/oversight', oversightRoutes);
 router.use('/proof-pack', proofPackRoutes);
+router.use('/leo-link', leoLinkRoutes);
 
 // ─── Health ──────────────────────────────────────────────────────────────────
 router.get('/status', (req, res) => {

@@ -130,11 +130,26 @@ async function generateCountLines(supabase, companyId, sessionId, {
 } = {}) {
   let query = supabase
     .from('inventory_items')
-    .select('id, name, sku, current_stock, min_stock, average_cost, unit, costing_method, item_type')
+    .select('id, name, sku, current_stock, min_stock, average_cost, unit, costing_method, item_type, warehouse_id')
     .eq('company_id', companyId)
     .eq('is_active', true);
 
-  if (warehouseId) query = query.eq('warehouse_id', parseInt(warehouseId));
+  // 2026-12-04 (migration 213): a WAREHOUSE count covers the items that are in that
+  // warehouse (per-warehouse ledger) or belong to it, and its system quantity is
+  // the quantity IN THAT WAREHOUSE — not the company total. Applying the variance
+  // then adjusts that warehouse (adjust_inventory_stock gets session.warehouse_id).
+  let whQty = null;
+  const whId = warehouseId ? parseInt(warehouseId, 10) : null;
+  if (whId) {
+    const { data: locRows, error: locErr } = await supabase
+      .from('inventory_stock_locations')
+      .select('item_id, quantity_on_hand')
+      .eq('company_id', companyId)
+      .eq('warehouse_id', whId);
+    if (locErr) return { success: false, error: locErr.message };
+    whQty = new Map();
+    for (const r of locRows || []) whQty.set(r.item_id, (whQty.get(r.item_id) || 0) + (parseFloat(r.quantity_on_hand) || 0));
+  }
   if (mode === 'category' && category)   query = query.eq('category', category);
   if (mode === 'items' && Array.isArray(itemIds) && itemIds.length > 0) {
     query = query.in('id', itemIds.map(Number));
@@ -148,10 +163,13 @@ async function generateCountLines(supabase, companyId, sessionId, {
     return { success: false, error: 'No active items found matching the count criteria' };
   }
 
-  let filteredItems = items;
+  let filteredItems = whQty ? items.filter(i => whQty.has(i.id) || i.warehouse_id === whId) : items;
+  if (whQty && filteredItems.length === 0) {
+    return { success: false, error: 'No items in this warehouse match the count criteria' };
+  }
   if (mode === 'low_stock') {
     // Filter items at or below min_stock
-    filteredItems = items.filter(i =>
+    filteredItems = filteredItems.filter(i =>
       (parseFloat(i.current_stock) || 0) <= (parseFloat(i.min_stock) || 0)
     );
     if (filteredItems.length === 0) {
@@ -163,7 +181,7 @@ async function generateCountLines(supabase, companyId, sessionId, {
     company_id:       companyId,
     session_id:       sessionId,
     item_id:          item.id,
-    system_quantity:  parseFloat(item.current_stock) || 0,
+    system_quantity:  whQty ? Math.round((whQty.get(item.id) || 0) * 10000) / 10000 : (parseFloat(item.current_stock) || 0),
     counted_quantity: null,
     variance_quantity: null,
     average_cost:     parseFloat(item.average_cost) || 0,

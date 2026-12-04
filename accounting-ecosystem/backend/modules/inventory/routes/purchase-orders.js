@@ -24,6 +24,7 @@ const router  = express.Router();
 const { adjustStockTx }           = require('../services/stockMutationService');
 const { updateSupplierItemHistory } = require('../services/procurementService');
 const { createWarehouseResolver }   = require('../services/warehouseResolver');
+const { computePoTotals, defaultVatRate } = require('../services/poVat');
 const { auditFromReq }            = require('../../../middleware/audit');
 const {
   convertToBaseUnit,
@@ -166,7 +167,7 @@ router.get('/:id', requirePerm(PERM.VIEW), async (req, res) => {
     const { data: lines, error: lineErr } = await supabase
       .from('purchase_order_items')
       .select(`
-        id, description, quantity, unit_cost, received_qty,
+        id, description, quantity, unit_cost, received_qty, vat_rate, vat_amount,
         supplier_sku, expected_date, notes,
         inventory_items:item_id(id, name, sku, unit, current_stock)
       `)
@@ -243,7 +244,7 @@ router.post('/', requirePerm(PERM.PO_CREATE), async (req, res) => {
     // unless a company has actually been switched to a different currency.
     const [{ data: supplier, error: supErr }, { data: companyRow }] = await Promise.all([
       supabase.from('suppliers').select('id, name').eq('company_id', companyId).eq('id', supplier_id).single(),
-      supabase.from('companies').select('currency_code').eq('id', companyId).maybeSingle(),
+      supabase.from('companies').select('currency_code, is_vat_registered, jurisdiction').eq('id', companyId).maybeSingle(),
     ]);
     if (supErr || !supplier) return res.status(400).json({ error: 'Supplier not found for this company' });
 
@@ -258,13 +259,13 @@ router.post('/', requirePerm(PERM.PO_CREATE), async (req, res) => {
     const seqVal   = (!seqErr && seqData) ? seqData : Date.now(); // fallback only if RPC genuinely unavailable
     const poNumber = makePONumber(companyId, seqVal);
 
-    // Compute totals
-    let subtotal = 0;
-    for (const l of lines) {
-      subtotal += (parseFloat(l.quantity) || 0) * (parseFloat(l.unit_cost) || 0);
-    }
-    const taxAmount   = parseFloat(req.body.tax_amount) || 0;
-    const totalAmount = subtotal + taxAmount;
+    // Totals incl. VAT (2026-12-04, migration 213) — computed here from each line's
+    // rate; prices are excl. VAT. A tax_amount sent by a caller is ignored.
+    const totals = computePoTotals(lines, defaultVatRate(companyRow));
+    if (totals.error) return res.status(400).json({ error: totals.error });
+    const subtotal    = totals.subtotal;
+    const taxAmount   = totals.vat;
+    const totalAmount = totals.total;
 
     // Create PO header
     const { data: po, error: poErr } = await supabase
@@ -281,6 +282,10 @@ router.post('/', requirePerm(PERM.PO_CREATE), async (req, res) => {
         subtotal,
         tax_amount:          taxAmount,
         total_inc_vat:       totalAmount,
+        // the older column names, kept in step so nothing reading them sees 0
+        subtotal_ex_vat:     subtotal,
+        vat_amount:          taxAmount,
+        vat_inclusive:       false,
         created_by_user_id:  userId,
       })
       .select()
@@ -289,7 +294,9 @@ router.post('/', requirePerm(PERM.PO_CREATE), async (req, res) => {
     if (poErr) throw poErr;
 
     // Create PO lines
-    const lineRows = lines.map(l => ({
+    const lineRows = lines.map((l, idx) => ({
+      vat_rate:      totals.lines[idx].vat_rate,
+      vat_amount:    totals.lines[idx].vat_amount,
       po_id:         po.id,
       purchase_order_id: po.id,   // backfill both column names for compat
       item_id:       l.item_id,
@@ -344,13 +351,13 @@ router.put('/:id', requirePerm(PERM.PO_CREATE), async (req, res) => {
       });
     }
 
-    const { expected_date, notes, supplier_id, currency_code, tax_amount } = req.body;
+    // tax_amount is no longer editable here (2026-12-04): VAT comes from the lines' rates.
+    const { expected_date, notes, supplier_id, currency_code } = req.body;
     const updates = {};
     if (expected_date !== undefined) updates.expected_date = expected_date;
     if (notes !== undefined)         updates.notes = notes;
     if (supplier_id !== undefined)   updates.supplier_id = supplier_id;
     if (currency_code !== undefined) updates.currency_code = currency_code;
-    if (tax_amount !== undefined)    updates.tax_amount = parseFloat(tax_amount) || 0;
     updates.updated_at = new Date().toISOString();
 
     const { data: updated, error: updateErr } = await supabase

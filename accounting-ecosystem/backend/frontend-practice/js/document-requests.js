@@ -200,7 +200,7 @@
             return '<tr class="' + rowCls + '">' +
                 '<td><span class="docreq-cat-badge">' + esc(catLabel) + '</span></td>' +
                 '<td>' +
-                    '<div class="docreq-title-cell">' + esc(r.request_title) + '</div>' +
+                    '<div class="docreq-title-cell">' + esc(r.request_title) + (window.ClientPortal ? window.ClientPortal.badge(r.id) : '') + '</div>' +
                     (r.document_type ? '<div class="docreq-type-cell">' + esc(r.document_type) + '</div>' : '') +
                 '</td>' +
                 '<td class="docreq-client-cell">' + esc(clientName) + '</td>' +
@@ -307,6 +307,7 @@
 
         document.getElementById('drViewFooter').innerHTML = footerHtml;
         showEl('drViewModal');
+        if (window.ClientPortal) window.ClientPortal.onView(r);   // Client Portal add-on: files from the client
     }
 
     function closeDrViewModal() { hideEl('drViewModal'); _viewingReq = null; }
@@ -501,13 +502,16 @@
     // ── Init ──────────────────────────────────────────────────────────────────
 
     function init() {
-        PracticeAuth.requireAuth().then(function () {
-            LAYOUT.init('documents');
-            Promise.all([loadClients(), loadMembers()])
-                .then(function () {
-                    return Promise.all([loadSummary(), loadRequests()]);
-                });
-        });
+        // 2026-12-04: this called PracticeAuth.requireAuth().then(...), but no PracticeAuth
+        // exists in Firmflow — the page threw on load and stayed on "Loading…". Same guard
+        // as communications.js now.
+        var token = localStorage.getItem('token') || localStorage.getItem('practice_token');   // auth token only (same keys as api.js)
+        if (!token) { window.location.href = '/'; return; }
+        LAYOUT.init('documents');
+        Promise.all([loadClients(), loadMembers()])
+            .then(function () {
+                return Promise.all([loadSummary(), loadRequests()]);
+            });
     }
 
     document.addEventListener('DOMContentLoaded', init);
@@ -515,6 +519,7 @@
     // ── Exports ───────────────────────────────────────────────────────────────
 
     window.applyDrFilters          = applyDrFilters;
+    window.drReload                = function () { loadSummary(); loadRequests(); };   // used by client-portal.js
     window.openDrCreateModal       = openDrCreateModal;
     window.closeDrCreateModal      = closeDrCreateModal;
     window.submitDrCreate          = submitDrCreate;

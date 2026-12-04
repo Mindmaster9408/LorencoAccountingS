@@ -13,6 +13,7 @@
 
 const express = require('express');
 const { buildDisplayConfig } = require('../../../shared/services/jurisdiction');
+const { defaultVatRate } = require('../services/poVat');
 
 const router = express.Router();
 
@@ -21,13 +22,14 @@ router.get('/', async (req, res) => {
     const supabase = req.supabase;
     const { data: company, error } = await supabase
       .from('companies')
-      .select('jurisdiction, currency_code')
+      .select('jurisdiction, currency_code, is_vat_registered')
       .eq('id', req.companyId)
       .maybeSingle();
 
     if (error) return res.status(500).json({ error: error.message });
 
-    res.json({ settings: buildDisplayConfig(company) });
+    // 2026-12-04: PO lines default to this VAT rate (0 when not VAT-registered).
+    res.json({ settings: { ...buildDisplayConfig(company), vat_registered: company?.is_vat_registered === true, default_vat_rate: defaultVatRate(company) } });
   } catch (err) {
     console.error('[inventory settings] GET error:', err.message);
     // Fail safe to the South African defaults rather than erroring — a

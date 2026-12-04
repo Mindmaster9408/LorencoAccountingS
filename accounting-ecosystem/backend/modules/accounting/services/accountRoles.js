@@ -34,6 +34,15 @@ const ROLES = Object.freeze({
   // OPTIONAL — Leo itself never posts with them, so a company without them gets no warning.
   dividends_payable:     { code: '2600', type: 'liability', label: 'Dividends Payable', optional: true },
   dividends_tax_payable: { code: '2610', type: 'liability', label: 'Dividends Tax Payable (withheld for SARS)', optional: true },
+  // 2026-12-04 (migration 212): Stockton → Leo daily stock journal
+  // (modules/inventory/services/leoLinkService.js). OPTIONAL — only a company that
+  // switches the Stockton link on needs them, so nobody else gets a warning.
+  inventory:        { code: '1200', type: 'asset',     label: 'Inventory (Stockton stock value)', optional: true },
+  grni:             { code: '2060', type: 'liability', label: 'Goods Received Not Invoiced (Stockton receipts)', optional: true },
+  cogs:             { code: '5000', type: 'expense',   label: 'Cost of Sales (Stockton sales + production)', optional: true },
+  stock_adjustment: { code: '5400', type: 'expense',   label: 'Stock Adjustments / Write-offs (Stockton counts)', optional: true },
+  // 2026-12-04 (migration 213): when set, production runs through WIP instead of cost of sales.
+  inventory_wip:    { code: '1210', type: 'asset',     label: 'Work in Progress (Stockton production)', optional: true },
 });
 const ROLE_KEYS = Object.keys(ROLES);
 

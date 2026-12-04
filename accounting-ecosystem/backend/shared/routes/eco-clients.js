@@ -1173,15 +1173,17 @@ async function applyEcoClientUpdate(req, old, body) {
       }
     }
 
-    // 5. Sync Serial Number Tracking addon toggle → companies.modules_enabled
-    //    (POS add-on — see Control Panel APP_REGISTRY 'pos' entry's seanAddonKey)
+    // 5. Sync add-on toggles that live in companies.modules_enabled:
+    //    serial_tracking (POS) and client_portal (Firmflow, 2026-12-04 migration 214)
+    //    — see Control Panel APP_REGISTRY seanAddonKey.
     if (changedFields.includes('addons') && updated.client_company_id) {
       try {
         const newAddons = updated.addons || [];
         const oldAddons = old.addons || [];
-        const serialAdded   = newAddons.includes('serial_tracking') && !oldAddons.includes('serial_tracking');
-        const serialRemoved = !newAddons.includes('serial_tracking') && oldAddons.includes('serial_tracking');
-        if (serialAdded || serialRemoved) {
+        const MIRRORED = ['serial_tracking', 'client_portal'];
+        const added   = MIRRORED.filter(k => newAddons.includes(k) && !oldAddons.includes(k));
+        const removed = MIRRORED.filter(k => !newAddons.includes(k) && oldAddons.includes(k));
+        if (added.length || removed.length) {
           const { data: coData } = await supabase
             .from('companies')
             .select('modules_enabled')
@@ -1189,8 +1191,8 @@ async function applyEcoClientUpdate(req, old, body) {
             .single();
           if (coData) {
             let mods = coData.modules_enabled || [];
-            if (serialAdded   && !mods.includes('serial_tracking')) mods = [...mods, 'serial_tracking'];
-            if (serialRemoved) mods = mods.filter(m => m !== 'serial_tracking');
+            for (const k of added) if (!mods.includes(k)) mods = [...mods, k];
+            mods = mods.filter(m => !removed.includes(m));
             await supabase
               .from('companies')
               .update({ modules_enabled: mods })
@@ -1198,7 +1200,7 @@ async function applyEcoClientUpdate(req, old, body) {
           }
         }
       } catch (syncErr) {
-        console.error('[eco-clients] Serial tracking addon sync to companies failed:', syncErr.message);
+        console.error('[eco-clients] Add-on sync (serial_tracking/client_portal) to companies failed:', syncErr.message);
       }
     }
 

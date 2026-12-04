@@ -349,6 +349,21 @@ async function shipTransfer(supabase, companyId, transferId, shippedBy, shipLine
     const qty = shipQtyByLine[line.id] ?? parseQty(line.quantity_requested);
     if (qty <= 0) continue;
 
+    // 2026-12-04 (migration 213): the source WAREHOUSE must hold the stock, not
+    // just the company as a whole — the per-warehouse ledger is now complete.
+    const { data: whRows, error: whErr } = await supabase
+      .from('inventory_stock_locations')
+      .select('quantity_on_hand')
+      .eq('company_id', companyId)
+      .eq('item_id', line.item_id)
+      .eq('warehouse_id', transfer.from_warehouse_id);
+    if (whErr) { errors.push({ item_id: line.item_id, error: whErr.message }); continue; }
+    const inWarehouse = (whRows || []).reduce((t, r) => t + parseQty(r.quantity_on_hand), 0);
+    if (inWarehouse + 0.0001 < qty) {
+      errors.push({ item_id: line.item_id, error: `Only ${inWarehouse} in the source warehouse`, available: inWarehouse });
+      continue;
+    }
+
     // Create OUT movement from source warehouse
     const result = await adjustStockTx(supabase, {
       companyId,
@@ -369,14 +384,8 @@ async function shipTransfer(supabase, companyId, transferId, shippedBy, shipLine
       continue;
     }
 
-    // Update stock location ledger
-    await upsertStockLocation(supabase, {
-      companyId,
-      itemId:      line.item_id,
-      warehouseId: transfer.from_warehouse_id,
-      locationId:  line.from_location_id || transfer.from_location_id || null,
-      delta:       -qty
-    });
+    // Per-warehouse ledger: adjust_inventory_stock updates inventory_stock_locations
+    // itself since migration 213 — writing it here too would count the move twice.
 
     // Update line with shipped qty
     await supabase
@@ -468,14 +477,7 @@ async function receiveTransfer(supabase, companyId, transferId, receivedBy, rece
       continue;
     }
 
-    // Update destination stock location ledger
-    await upsertStockLocation(supabase, {
-      companyId,
-      itemId:      line.item_id,
-      warehouseId: transfer.to_warehouse_id,
-      locationId:  line.to_location_id || transfer.to_location_id || null,
-      delta:       qty
-    });
+    // Destination ledger: updated by adjust_inventory_stock (migration 213).
 
     // Update line
     await supabase

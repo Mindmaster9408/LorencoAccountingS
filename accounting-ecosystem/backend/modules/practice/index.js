@@ -3382,6 +3382,9 @@ router.use('/communications', communicationsRouter);
 // Document Request Tracker (Codebox 23)
 router.use('/document-requests', documentRequestsRouter);
 
+// Client Portal add-on (2026-12-04, migration 214) — client upload link + files on top of document requests
+router.use('/client-portal', require('./client-portal/routes'));
+
 // Compliance Pack Readiness Tracker (Codebox 24)
 router.use('/compliance-packs', compliancePacksRouter);
 

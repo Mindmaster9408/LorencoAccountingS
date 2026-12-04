@@ -457,6 +457,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
   <div class="nav-tab teal" onclick="switchTab('procurement')">🧾 Procurement</div>
   <div class="nav-tab" style="color:#818cf8" onclick="switchTab('transfers')">🔄 Transfers</div>
   <div class="nav-tab" style="color:#f472b6" onclick="switchTab('salesorders')">🧾 Sales Orders</div>
+  <div class="nav-tab" style="color:#fbbf24" data-perm="COST_VIEW" onclick="switchTab('leolink')">📒 Ledger Leo</div>
 </div>
 
 <div class="main">
@@ -985,6 +986,20 @@ tr:hover td { background: rgba(255,255,255,0.02); }
   <div class="table-wrap" id="countSessionsTable">
     <div class="empty"><div class="empty-icon">📦</div><p>No count sessions yet. Click <strong>Start Count</strong> to begin.</p></div>
   </div>
+</div>
+
+<!-- ── LEDGER LEO LINK (migration 212, 2026-12-04) ─────────────────────── -->
+<div class="section" id="tab-leolink">
+  <div class="section-header">
+    <div>
+      <div class="section-title">📒 Ledger Leo link</div>
+      <div class="section-subtitle">Once a day Stockton's stock movements become one <strong>draft</strong> journal in Ledger Leo. Your accountant checks and posts it there.</div>
+    </div>
+    <div class="toolbar">
+      <button class="btn btn-ghost btn-sm" onclick="loadLeoLink()">↺ Refresh</button>
+    </div>
+  </div>
+  <div id="leoLinkBody"><div class="loading">Loading…</div></div>
 </div>
 
 <!-- ── RESERVATIONS ──────────────────────────────────────────────────────── -->
@@ -1662,8 +1677,9 @@ tr:hover td { background: rgba(255,255,255,0.02); }
           </div>
           <div id="poLinesContainer"></div>
           <div id="poLinesEmpty" style="font-size:0.82rem;color:var(--text-muted);padding:8px 0;">No lines yet — click + Add Line.</div>
-          <div style="text-align:right;margin-top:10px;font-size:0.88rem;color:var(--text-muted);">
-            Subtotal: <strong id="poLineTotal">R 0.00</strong>
+          <div style="text-align:right;margin-top:10px;font-size:0.88rem;color:var(--text-muted);line-height:1.7;">
+            Prices are excl. VAT.<br>
+            Excl. VAT: <strong id="poLineTotal">R 0.00</strong> &nbsp; VAT: <strong id="poLineVat">R 0.00</strong> &nbsp; Incl. VAT: <strong id="poLineIncl" style="color:var(--eco-cyan);">R 0.00</strong>
           </div>
         </div>
 
@@ -2033,6 +2049,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     const cfg = await apiFetch('/settings');
     if (cfg?.settings?.currency_symbol) window.CURRENCY_SYMBOL = cfg.settings.currency_symbol;
     if (cfg?.settings?.locale) window.APP_LOCALE = cfg.settings.locale;
+    // PO lines default to this VAT rate (2026-12-04); 0 when not VAT-registered
+    if (cfg?.settings?.default_vat_rate != null) window.DEFAULT_VAT_RATE = parseFloat(cfg.settings.default_vat_rate) || 0;
   } catch (e) { /* keep SA defaults */ }
 
   // Load user permissions first (Codebox 11) so UI governs correctly
@@ -2072,7 +2090,147 @@ async function switchTab(name) {
     if (name === 'reservations') await loadReservations();
     if (name === 'procurement') await loadProcurementSuggestions();
     if (name === 'production') await loadProductionDashboard();
+    if (name === 'leolink') await loadLeoLink();
   }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// LEDGER LEO LINK (migration 212, 2026-12-04) — daily DRAFT stock journal
+// All state comes from /leo-link; nothing is kept in browser storage.
+// ════════════════════════════════════════════════════════════════════════════
+const LEO_ROLE_LABEL = { inventory: 'Inventory', grni: 'Goods Received Not Invoiced (GRNI)', cogs: 'Cost of sales', stock_adjustment: 'Stock adjustments / write-offs', inventory_wip: 'Work in progress (optional)' };
+const LEO_RUN_BADGE = { draft: 'badge-warning', posted: 'badge-success', reversed: 'badge-neutral', cancelled: 'badge-neutral', failed: 'badge-danger', no_value: 'badge-info', running: 'badge-info' };
+
+async function loadLeoLink() {
+  const body = document.getElementById('leoLinkBody');
+  body.innerHTML = '<div class="loading">Loading…</div>';
+  let d;
+  try { d = await apiFetch('/leo-link'); }
+  catch (e) { body.innerHTML = `<div class="empty"><p style="color:var(--danger)">${esc(e.message)}</p></div>`; return; }
+  const s = d.settings || {};
+  const card = 'background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:14px;';
+  const roleRows = Object.keys(LEO_ROLE_LABEL).map(k => {
+    const a = d.accounts[k];
+    const unset = k === 'inventory_wip' ? '<span style="color:var(--text-muted)">not set — production goes to cost of sales</span>' : '<span style="color:var(--danger)">not set</span>';
+    return `<tr><td>${LEO_ROLE_LABEL[k]}</td><td>${a ? esc(a.code + ' ' + a.name) : unset}</td></tr>`;
+  }).join('');
+  const grniMissing = (d.missing || []).includes('grni');
+  const diff = d.leo.difference;
+  const runs = (d.runs || []).map(r => `<tr>
+      <td>${fmtDate(r.journal_date)}</td>
+      <td><span class="badge ${LEO_RUN_BADGE[r.status] || 'badge-neutral'}">${esc(r.status)}</span></td>
+      <td>${r.movement_count}</td>
+      <td>${fmtR(r.total_value)}</td>
+      <td>${r.journal_id ? '#' + r.journal_id : '—'}</td>
+      <td style="font-size:0.78rem;color:var(--text-muted)">${esc(r.error || '')}</td>
+    </tr>`).join('');
+  body.innerHTML = `
+    <div style="${card}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div>
+          <div style="font-weight:700;font-size:1rem;">${s.enabled ? '🟢 Switched on' : '⚪ Switched off'}</div>
+          <div style="font-size:0.8rem;color:var(--text-muted);margin-top:4px;">${s.start_at
+            ? 'Movements from ' + esc(s.start_at.replace('T', ' ').slice(0, 16)) + ' onwards go to Leo.'
+            : 'Nothing has been sent to Leo yet. Only movements after you switch on are sent.'}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${s.enabled
+            ? '<button class="btn btn-primary btn-sm" onclick="runLeoLinkNow()">Create journals now</button><button class="btn btn-ghost btn-sm" onclick="setLeoLink(false)">Switch off</button>'
+            : `<button class="btn btn-success btn-sm" onclick="setLeoLink(true)" ${(d.missing || []).length || !d.hasLeo ? 'disabled' : ''}>Switch on</button>`}
+        </div>
+      </div>
+      ${!d.hasLeo ? '<div style="margin-top:10px;color:var(--danger);font-size:0.85rem;">Ledger Leo is not switched on for this company.</div>' : ''}
+      ${d.missingMessage ? `<div style="margin-top:10px;color:var(--warning,#f59e0b);font-size:0.85rem;">${esc(d.missingMessage)}</div>` : ''}
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;">
+      <div style="${card}">
+        <div style="font-weight:700;margin-bottom:8px;">Accounts in Leo</div>
+        <table><tbody>${roleRows}</tbody></table>
+        <div style="font-size:0.78rem;color:var(--text-muted);margin-top:8px;">Change them in Ledger Leo → Chart of Accounts → Account roles.</div>
+        ${grniMissing ? '<button class="btn btn-ghost btn-sm" style="margin-top:8px;" onclick="createLeoGrniAccount()">Add account 2060 Goods Received Not Invoiced</button>' : ''}
+      </div>
+      <div style="${card}">
+        <div style="font-weight:700;margin-bottom:8px;">Stockton vs Leo</div>
+        <table><tbody>
+          <tr><td>Stockton stock value</td><td style="text-align:right">${fmtR(d.stocktonValue)}</td></tr>
+          <tr><td>Inventory in Leo (posted)</td><td style="text-align:right">${d.leo.inventory == null ? '—' : fmtR(d.leo.inventory)}</td></tr>
+          <tr><td>Difference</td><td style="text-align:right;font-weight:700;color:${diff ? 'var(--warning,#f59e0b)' : 'var(--success)'}">${diff == null ? '—' : fmtR(diff)}</td></tr>
+          <tr><td>GRNI in Leo (received, not invoiced)</td><td style="text-align:right">${d.leo.grni == null ? '—' : fmtR(d.leo.grni)}</td></tr>
+          ${d.leo.wip != null ? `<tr><td>Work in progress in Leo (posted)</td><td style="text-align:right">${fmtR(d.leo.wip)}</td></tr><tr><td>WIP of unfinished work orders (in journals)</td><td style="text-align:right">${fmtR(d.wipOpenInRuns || 0)}</td></tr>` : ''}
+          <tr><td>Waiting for the next journal</td><td style="text-align:right">${d.pending.count} movements · ${fmtR(d.pending.value)}</td></tr>
+        </tbody></table>
+        <div style="font-size:0.78rem;color:var(--text-muted);margin-top:8px;">A difference is normal while journals are still drafts or waiting. It should be zero once everything is posted (and the opening journal, if needed).</div>
+      </div>
+    </div>
+
+    ${s.start_at && parseFloat(s.opening_value) > 0 ? `
+    <div style="${card}">
+      <div style="font-weight:700;margin-bottom:6px;">Opening stock value</div>
+      <div style="font-size:0.85rem;color:var(--text-muted);margin-bottom:10px;">When the link was switched on Stockton held ${fmtR(s.opening_value)} of stock. If that value is not in Leo yet, create one draft opening journal: Dr Inventory / Cr the account you choose (usually the account the stock purchases were expensed to, or an opening-balance account — ask your accountant).</div>
+      ${s.opening_journal_id
+        ? `<div style="font-size:0.85rem;">Opening journal created in Leo: <strong>#${s.opening_journal_id}</strong>.</div>`
+        : '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><select id="leoOpeningContra" class="filter-select" style="min-width:260px;"><option value="">— Loading accounts… —</option></select><button class="btn btn-primary btn-sm" onclick="createLeoOpening()">Create opening journal</button></div>'}
+    </div>` : ''}
+
+    <div style="${card}">
+      <div style="font-weight:700;margin-bottom:6px;">How to book supplier invoices for stock</div>
+      <div style="font-size:0.85rem;color:var(--text-muted);">When stock is received, Stockton books it to Inventory and to <strong>Goods Received Not Invoiced</strong>. Capture the supplier's invoice in Leo against that same GRNI account (not Purchases or Cost of sales), otherwise the stock is counted twice. The GRNI balance above shows deliveries still waiting for an invoice.</div>
+    </div>
+
+    <div style="${card}">
+      <div style="font-weight:700;margin-bottom:8px;">Journals</div>
+      ${runs ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Status</th><th>Movements</th><th>Value</th><th>Leo journal</th><th></th></tr></thead><tbody>${runs}</tbody></table></div>`
+        : '<div class="empty"><p>No journals yet.</p></div>'}
+      <div style="font-size:0.78rem;color:var(--text-muted);margin-top:8px;">Draft = waiting for your accountant in Leo. Delete a draft in Leo (or reverse a posted one) and its movements go into the next journal again.</div>
+    </div>`;
+  if (s.start_at && parseFloat(s.opening_value) > 0 && !s.opening_journal_id) loadLeoOpeningAccounts();
+}
+
+async function loadLeoOpeningAccounts() {
+  const sel = document.getElementById('leoOpeningContra');
+  if (!sel) return;
+  try {
+    const d = await apiFetch('/leo-link/accounts');
+    sel.innerHTML = '<option value="">— Choose the other account —</option>' + (d.accounts || [])
+      .map(a => `<option value="${a.id}">${esc(a.code + ' ' + a.name)} (${esc(a.type)})</option>`).join('');
+  } catch (e) { sel.innerHTML = '<option value="">Could not load accounts</option>'; }
+}
+
+async function setLeoLink(on) {
+  if (on && !confirm('Switch on the Ledger Leo link? From now on Stockton creates one draft journal per day in Leo.')) return;
+  if (!on && !confirm('Switch off? No new journals are created. Movements made while off are sent when you switch on again.')) return;
+  try {
+    await apiFetch('/leo-link', { method: 'PUT', body: JSON.stringify({ enabled: on }) });
+    showToast(on ? 'Ledger Leo link switched on.' : 'Ledger Leo link switched off.');
+  } catch (e) { showToast(e.message, true); }
+  await loadLeoLink();
+}
+
+async function runLeoLinkNow() {
+  try {
+    const r = await apiFetch('/leo-link/run', { method: 'POST', body: '{}' });
+    showToast(r.created ? `${r.created} draft journal(s) created in Leo.` + (r.failed ? ` ${r.failed} failed — see the list.` : '') : (r.failed ? 'The journal could not be created — see the list.' : 'Nothing new to send.'), !!r.failed && !r.created);
+  } catch (e) { showToast(e.message, true); }
+  await loadLeoLink();
+}
+
+async function createLeoOpening() {
+  const id = document.getElementById('leoOpeningContra')?.value;
+  if (!id) { showToast('Choose the other account first.', true); return; }
+  try {
+    const r = await apiFetch('/leo-link/opening', { method: 'POST', body: JSON.stringify({ contraAccountId: parseInt(id, 10) }) });
+    showToast(`Opening journal #${r.journal.id} created as a draft in Leo.`);
+  } catch (e) { showToast(e.message, true); }
+  await loadLeoLink();
+}
+
+async function createLeoGrniAccount() {
+  try {
+    await apiFetch('/leo-link/create-grni-account', { method: 'POST', body: '{}' });
+    showToast('Account 2060 Goods Received Not Invoiced added to Leo.');
+  } catch (e) { showToast(e.message, true); }
+  await loadLeoLink();
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -3278,7 +3436,7 @@ async function openReceivePoModal(poId) {
           <div style="font-size:0.75rem;color:var(--text-muted);">Ordered: ${l.quantity} | Received: ${l.received_qty||0} | Remaining: ${remaining.toFixed(3)}</div>
         </div>
         <div style="font-size:0.8rem;color:var(--text-muted);">${esc(l.inventory_items?.unit || '')}</div>
-        <input type="number" step="0.01" min="0" placeholder="Unit Cost"
+        <input type="number" step="0.01" min="0" placeholder="Unit Cost" title="Unit cost excl. VAT"
           id="rcvCost_${l.id}" value="${l.unit_cost ?? ''}"
           style="width:100px;padding:6px 8px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:0.9rem;"
           ${remaining <= 0 ? 'disabled' : ''}>
@@ -3377,6 +3535,8 @@ async function viewPoDetail(id) {
       <td>${fmtQty(l.received_qty||0, l.inventory_items?.unit||'')}</td>
       <td>${fmtR(l.unit_cost)}</td>
       <td>${fmtR((parseFloat(l.unit_cost) || 0) * (parseFloat(l.quantity) || 0))}</td>
+      <td>${parseFloat(l.vat_rate) ? parseFloat(l.vat_rate) + '%' : '0%'}</td>
+      <td>${fmtR(l.vat_amount || 0)}</td>
     </tr>`).join('');
 
     const rcptsHtml = await _buildReceiptHistoryHtml(id);
@@ -3386,12 +3546,12 @@ async function viewPoDetail(id) {
         <div><span style="color:var(--text-muted);">Supplier</span><br><strong>${esc(po.suppliers?.name||'—')}</strong></div>
         <div><span style="color:var(--text-muted);">Status</span><br>${statusBadge(po.status)}</div>
         <div><span style="color:var(--text-muted);">Expected</span><br>${fmtDate(po.expected_date)}</div>
-        <div><span style="color:var(--text-muted);">Total</span><br><strong>${fmtR(po.total_inc_vat)}</strong></div>
+        <div><span style="color:var(--text-muted);">Total</span><br><strong>${fmtR(po.total_inc_vat)}</strong><div style="font-size:0.75rem;color:var(--text-muted);">Excl. ${fmtR(po.subtotal)} + VAT ${fmtR(po.tax_amount || 0)}</div></div>
         <div><span style="color:var(--text-muted);">Created</span><br>${fmtDate(po.created_at)}</div>
         <div><span style="color:var(--text-muted);">Notes</span><br>${esc(po.notes||'—')}</div>
       </div>
       <strong>Order Lines</strong>
-      <table style="margin-top:8px;"><thead><tr><th>Item</th><th>Ordered</th><th>Received</th><th>Unit Price</th><th>Line Total</th></tr></thead>
+      <table style="margin-top:8px;"><thead><tr><th>Item</th><th>Ordered</th><th>Received</th><th>Unit Price (excl.)</th><th>Line Total (excl.)</th><th>VAT %</th><th>VAT</th></tr></thead>
       <tbody>${linesHtml}</tbody></table>
       <strong style="display:block;margin-top:20px;">Receipt History</strong>
       ${rcptsHtml}`;
@@ -3460,7 +3620,9 @@ function addPoLine(prefill) {
   document.getElementById('poLinesEmpty').style.display = 'none';
   const row = document.createElement('div');
   row.id = 'po-line-'+id;
-  row.style.cssText = 'display:grid;grid-template-columns:1fr 100px 110px auto;gap:8px;align-items:center;margin-bottom:8px;';
+  row.style.cssText = 'display:grid;grid-template-columns:1fr 100px 110px 110px auto;gap:8px;align-items:center;margin-bottom:8px;';
+  const stdRate = window.DEFAULT_VAT_RATE || 0;
+  const vatOpts = [...new Set([stdRate, 0])].map(r => `<option value="${r}">${r ? r + '% VAT' : 'No VAT (0%)'}</option>`).join('');
   const itemOpts = allItems.map(i=>`<option value="${i.id}" ${prefill&&prefill.item_id==i.id?'selected':''}>${esc(i.name)}${i.sku?' ('+esc(i.sku)+')':''}</option>`).join('');
   row.innerHTML = `
     <select class="form-control" id="poLineItem_${id}" onchange="recalcPoTotal()">
@@ -3468,7 +3630,8 @@ function addPoLine(prefill) {
     <input class="form-control" type="number" step="0.001" min="0.001" placeholder="Qty"
       id="poLineQty_${id}" value="${prefill?.qty||''}" oninput="recalcPoTotal()">
     <input class="form-control" type="number" step="0.01" min="0" placeholder="Unit Price"
-      id="poLinePrice_${id}" value="${prefill?.unit_price||''}" oninput="recalcPoTotal()">
+      id="poLinePrice_${id}" value="${prefill?.unit_price||''}" oninput="recalcPoTotal()" title="Unit price excl. VAT">
+    <select class="form-control" id="poLineVat_${id}" onchange="recalcPoTotal()" title="VAT rate for this line">${vatOpts}</select>
     <button type="button" class="btn btn-danger btn-xs" onclick="removePoLine(${id})">✕</button>`;
   document.getElementById('poLinesContainer').appendChild(row);
 }
@@ -3483,13 +3646,20 @@ function removePoLine(id) {
 }
 
 function recalcPoTotal() {
-  let total = 0;
+  // Same rounding as the server (poVat.js): each line's net and VAT to the cent.
+  const r2 = v => Math.round((v + Number.EPSILON) * 100) / 100;
+  let total = 0, vat = 0;
   for (let i = 1; i <= _poLineCount; i++) {
+    if (!document.getElementById('po-line-'+i)) continue;
     const qty = parseFloat(document.getElementById('poLineQty_'+i)?.value)||0;
     const price = parseFloat(document.getElementById('poLinePrice_'+i)?.value)||0;
-    total += qty * price;
+    const rate = parseFloat(document.getElementById('poLineVat_'+i)?.value)||0;
+    const net = r2(qty * price);
+    total += net; vat += r2(net * rate / 100);
   }
   document.getElementById('poLineTotal').textContent = fmtR(total);
+  document.getElementById('poLineVat').textContent = fmtR(vat);
+  document.getElementById('poLineIncl').textContent = fmtR(total + vat);
 }
 
 async function submitCreatePo(e) {
@@ -3505,7 +3675,8 @@ async function submitCreatePo(e) {
     const quantity = parseFloat(document.getElementById('poLineQty_'+i)?.value);
     const unit_price = parseFloat(document.getElementById('poLinePrice_'+i)?.value)||0;
     if (!item_id || !quantity || quantity <= 0) continue;
-    lines.push({ item_id: parseInt(item_id), quantity, unit_cost: unit_price }); // API field is unit_cost (2026-12-04)
+    const vat_rate = parseFloat(document.getElementById('poLineVat_'+i)?.value)||0;
+    lines.push({ item_id: parseInt(item_id), quantity, unit_cost: unit_price, vat_rate }); // API field is unit_cost; server recomputes VAT (2026-12-04)
   }
   if (!lines.length) { showToast('Add at least one line item', true); return false; }
 

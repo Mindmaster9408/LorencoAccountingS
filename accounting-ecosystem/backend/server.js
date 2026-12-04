@@ -460,6 +460,11 @@ if (practiceRoutes) {
     practiceRoutes
   );
   console.log('  ✅ Practice module (Lorenco Practice) — ACTIVE');
+  // Firmflow Client Portal add-on (2026-12-04) — PUBLIC, token-gated, NO authenticateToken,
+  // own rate limits. Company + client come only from the token; add-on checked per request.
+  const { portalViewLimiter, portalUploadLimiter } = require('./modules/practice/client-portal/rateLimits');
+  app.use('/api/portal/public/:token/upload', portalUploadLimiter);
+  app.use('/api/portal/public', portalViewLimiter, require('./modules/practice/client-portal/public'));
 } else {
   console.log('  ⬜ Practice module (Lorenco Practice) — disabled');
 }
@@ -859,6 +864,19 @@ app.get('/collect/:token', (req, res) => {
   });
 });
 
+// Firmflow Client Portal — PUBLIC client upload page (2026-12-04). No auth at the static
+// layer (the token in the URL is checked by the API); per CLAUDE.md Part D the page keeps
+// nothing in browser storage.
+const portalPublicFrontendPath = path.join(__dirname, 'frontend-portal');
+app.use('/portal', express.static(portalPublicFrontendPath, staticOptions));
+app.get('/portal/:token', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.sendFile(path.join(portalPublicFrontendPath, 'index.html'), err => {
+    if (err) { console.error('[client-portal] GET /portal/:token sendFile error:', err.message); res.status(500).end(); }
+  });
+});
+
 // Slip Capture — single-page, installable PWA. Auth lives at the API layer
 // (/api/slips); the page has its own login so it also works when opened
 // from a phone's home screen, where the dashboard's SSO token isn't present.
@@ -1125,6 +1143,16 @@ async function start() {
   // disposals to Ledger Leo (advisory-locked per company, unique run/entry
   // indexes as backstop; ASSET_DEPRECIATION_SCHEDULER=off disables it), and the
   // opt-in expiry reminder e-mails from 07:00 SAST (EXPIRY_REMINDER_SCHEDULER=off).
+  // 4j-bis. Stockton → Leo (migration 212) — hourly: one DRAFT journal per finished
+  // day per company that switched the link on (STOCKTON_LEO_SCHEDULER=off disables it).
+  if (inventoryRoutes && connected) {
+    try {
+      require('./modules/inventory/services/leoLinkService').startLeoLinkScheduler();
+    } catch (schedErr) {
+      console.warn('  ⚠️  Stockton → Leo scheduler not started:', schedErr.message);
+    }
+  }
+
   if (assetsRoutes && connected) {
     try {
       require('./modules/assets/services/depreciationRunner').startDepreciationScheduler();

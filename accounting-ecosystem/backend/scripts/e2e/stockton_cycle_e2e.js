@@ -26,6 +26,8 @@ const created = { warehouses: [], items: [], supplier: null, pos: [], transfers:
   const call = (method, path, body, token = T_MAIN) => fetch(base + path, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
     .then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }));
   const stock = async id => (await supabase.from('inventory_items').select('current_stock, average_cost').eq('id', id).single()).data;
+  // stock per warehouse (2026-12-04, migration 213)
+  const whQty = async (item, wh) => { const { data } = await supabase.from('inventory_stock_locations').select('quantity_on_hand').eq('company_id', CO).eq('item_id', item).eq('warehouse_id', wh).is('location_id', null); return (data || []).reduce((t, x) => t + parseFloat(x.quantity_on_hand), 0); };
   try {
     console.log('0. setup (warehouses, supplier, items)');
     let r = await call('POST', '/warehouses', { name: TAG + ' Warehouse A', warehouse_code: 'E2EA' + Date.now() % 10000 });
@@ -53,6 +55,17 @@ const created = { warehouses: [], items: [], supplier: null, pos: [], transfers:
     r = await call('POST', '/purchase-orders', { supplier_id: sup, lines: [{ item_id: salt, quantity: 1, unit_price: 9.99 }] });
     if (r.body.purchase_order) created.pos.push(r.body.purchase_order.id);
     ok(r.status === 201 && near(r.body.purchase_order.subtotal, 9.99), 'older callers sending unit_price still get their price', r.body);
+    ok(near(po.tax_amount, 0) && near(po.total_inc_vat, 2350), 'company 51 is not VAT-registered → no VAT by default', po);
+    r = await call('GET', '/settings');
+    ok(r.body.settings && r.body.settings.default_vat_rate === 0 && r.body.settings.vat_registered === false, 'settings tell the screen: default VAT 0 %', r.body.settings);
+    r = await call('POST', '/purchase-orders', { supplier_id: sup, tax_amount: 999, lines: [{ item_id: flour, quantity: 10, unit_cost: 12.5, vat_rate: 15 }, { item_id: sugar, quantity: 3, unit_cost: 100, vat_rate: 0 }] });
+    const vpo = r.body.purchase_order; if (vpo) created.pos.push(vpo.id);
+    ok(r.status === 201 && near(vpo.subtotal, 425) && near(vpo.tax_amount, 18.75) && near(vpo.total_inc_vat, 443.75), 'PO with a 15 % and a 0 % line: R425 + VAT R18.75 = R443.75 (tax_amount 999 sent is ignored)', r.body);
+    r = await call('GET', '/purchase-orders/' + vpo.id);
+    const vl = r.body.purchase_order.lines || [];
+    ok(vl.some(l => near(l.vat_rate, 15) && near(l.vat_amount, 18.75)) && vl.some(l => near(l.vat_rate, 0) && near(l.vat_amount, 0)), 'detail lines carry vat_rate + vat_amount', vl);
+    r = await call('POST', '/purchase-orders', { supplier_id: sup, lines: [{ item_id: flour, quantity: 1, unit_cost: 1, vat_rate: 150 }] });
+    ok(r.status === 400, 'VAT rate 150 % refused', r.body);
     r = await call('GET', '/purchase-orders/' + po.id);
     const lines = r.body.purchase_order.lines;
     ok(r.body.purchase_order.suppliers?.name === TAG + ' Supplier', 'detail returns the supplier (screen reads suppliers.name)');
@@ -104,6 +117,21 @@ const created = { warehouses: [], items: [], supplier: null, pos: [], transfers:
     r = await call('GET', `/transfers/${tr.id}`);
     ok(r.body.transfer?.transfer_status === 'received', 'status = received');
     ok(near((await stock(flour)).current_stock, 100), 'company total for flour unchanged (100 kg) after the move');
+    ok(near(await whQty(flour, whA), 80) && near(await whQty(flour, whB), 20), 'per warehouse: A 80 kg, B 20 kg', { a: await whQty(flour, whA), b: await whQty(flour, whB) });
+    r = await call('POST', '/transfers', { from_warehouse_id: whB, to_warehouse_id: whA, notes: TAG + ' B short', lines: [{ item_id: flour, quantity_requested: 30 }] });
+    const short = r.body.transfer; if (short) created.transfers.push(short.id);
+    await call('PUT', `/transfers/${short.id}/approve`, {});
+    r = await call('PUT', `/transfers/${short.id}/ship`, {});
+    ok(r.status >= 400 || (r.body.errors || []).length > 0, 'shipping 30 kg from B (only 20 there, 100 company-wide) is refused', r.body);
+    ok(near(await whQty(flour, whB), 20) && near(await whQty(flour, whA), 80), 'warehouses unchanged after the refusal');
+    const shortAfter = (await call('GET', `/transfers/${short.id}`)).body.transfer;
+    if (shortAfter && ['draft', 'approved'].includes(shortAfter.transfer_status)) await call('PUT', `/transfers/${short.id}/cancel`, {});
+    r = await call('POST', '/stock-counts', { count_type: 'cycle', blind_count: false, notes: TAG + ' B', mode: 'items', item_ids: [flour], warehouse_id: whB });
+    const sessB = r.body.session; if (sessB) created.counts.push(sessB.id);
+    r = sessB ? await call('GET', `/stock-counts/${sessB.id}`) : { body: {} };
+    const lineB = (r.body.lines || r.body.session?.lines || [])[0];
+    ok(lineB && near(lineB.system_quantity, 20), 'a count of warehouse B expects 20 kg (not the company 100)', lineB);
+    if (sessB) await call('POST', `/stock-counts/${sessB.id}/cancel`, {});
     r = await call('POST', '/transfers', { from_warehouse_id: whA, to_warehouse_id: whB, notes: TAG + ' too much', lines: [{ item_id: flour, quantity_requested: 500 }] });
     const big = r.body.transfer; if (big) created.transfers.push(big.id);
     r = await call('PUT', `/transfers/${big.id}/ship`, {});
@@ -135,6 +163,7 @@ const created = { warehouses: [], items: [], supplier: null, pos: [], transfers:
     r = await call('POST', `/stock-counts/${sess.id}/apply`);
     ok(r.status === 200 && r.body.success === true && r.body.applied === 1, 'variance applied (1 movement)', r.body);
     ok(near((await stock(flour)).current_stock, 98), 'flour now 98 kg');
+    ok(near(await whQty(flour, whA) + await whQty(flour, whB), 98), 'warehouses still add up to the company total (98)');
 
     console.log('E. manufacture — BOM, work order, release, issue, complete');
     r = await call('POST', '/boms', { item_id: bread, name: TAG + ' Bread recipe', version: '1', output_qty: 100, lines: [{ item_id: flour, quantity: 50 }, { item_id: sugar, quantity: 5 }] });
@@ -164,6 +193,7 @@ const created = { warehouses: [], items: [], supplier: null, pos: [], transfers:
     ok(near(sb.current_stock, 100), 'bread: 100 loaves on hand', sb);
     ok(near(sf.current_stock, 48) && near(ss.current_stock, 45), 'flour 48 kg, sugar 45 kg left', { sf, ss });
     ok(near(sb.average_cost, 7.35), 'loaf cost R7.35 (R735 recipe ÷ 100)', sb);
+    ok(near(await whQty(flour, whA) + await whQty(flour, whB), 48) && near(await whQty(bread, whA), 100), 'after production: flour warehouses = 48, bread 100 in A');
   } catch (e) { fail++; console.error('ERROR', e); }
   finally {
     console.log('cleanup');
