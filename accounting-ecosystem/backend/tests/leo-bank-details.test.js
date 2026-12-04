@@ -66,6 +66,62 @@ describe('invoice BANKING DETAILS line', () => {
   });
 });
 
+describe('BANKING DETAILS on invoices, quotes and statements', () => {
+  const PDFDocument = require('pdfkit');
+  const pdf = require('../modules/accounting/services/invoicePdfService');
+  const company = { company_name: 'Test Co (Pty) Ltd', trading_name: 'Test Co', bank_name: 'Capitec Business', bank_account_holder: 'Test Co (Pty) Ltd', bank_account_number: '1234567890', bank_branch_code: '450105' };
+  const noBank = { company_name: 'Test Co (Pty) Ltd', trading_name: 'Test Co' };
+  const customer = { name: 'Test Customer', email: 'customer@example.com' };
+  let texts, spy;
+  beforeEach(() => { texts = []; spy = jest.spyOn(PDFDocument.prototype, 'text').mockImplementation(function (t) { texts.push(String(t)); return this; }); });
+  afterEach(() => spy.mockRestore());
+  const printed = () => texts.join('\n');
+  const make = {
+    invoice: c => pdf.generateInvoicePdf({ invoice_number: 'INV-0001', date: '2026-12-01', due_date: '2026-12-31', subtotal: 100, vat_amount: 15, total_amount: 115, status: 'sent' },
+      [{ description: 'Item', quantity: 1, unit_price: 100, vat_rate: 15, line_total: 115 }], c, customer),
+    quote: c => pdf.generateQuotePdf({ quote_number: 'QUO-0001', quote_date: '2026-12-01', expiry_date: '2026-12-31', subtotal_ex_vat: 100, vat_amount: 15, total_inc_vat: 115 },
+      [{ description: 'Item', quantity: 1, unit_price: 100, vat_rate: 15, total_inc_vat: 115 }], c, customer),
+    statement: c => pdf.generateStatementPdf({ customer, company: c, periodStart: '2026-11-01', periodEnd: '2026-11-30', openingBalance: 0,
+      movements: [{ date: '2026-11-05', type: 'invoice', reference: 'INV-0001', amount: 115, runningBalance: 115 }] }),
+  };
+  const refs = { invoice: 'Reference: INV-0001', quote: 'Reference: QUO-0001', statement: 'Reference: Test Customer' };
+  for (const kind of Object.keys(make)) {
+    test(`${kind}: printed with its reference when filled in`, async () => {
+      await make[kind](company);
+      expect(printed()).toContain('BANKING DETAILS');
+      expect(printed()).toContain('Capitec Business   |   Test Co (Pty) Ltd   |   Acc: 1234567890   |   Branch: 450105');
+      expect(printed()).toContain(refs[kind]);
+    });
+    test(`${kind}: not printed when not filled in`, async () => {
+      await make[kind](noBank);
+      expect(printed()).not.toContain('BANKING DETAILS');
+    });
+  }
+  test('a long statement still gets the block (new page when needed)', async () => {
+    const movements = Array.from({ length: 60 }, (_, i) => ({ date: '2026-11-05', type: 'invoice', reference: 'INV-' + i, amount: 10, runningBalance: 10 * (i + 1) }));
+    await pdf.generateStatementPdf({ customer, company, periodStart: '2026-11-01', periodEnd: '2026-11-30', openingBalance: 0, movements });
+    expect(printed()).toContain('BANKING DETAILS');
+  });
+});
+
+describe('long PDFs (page breaks)', () => {
+  const pdf = require('../modules/accounting/services/invoicePdfService');
+  const pages = b => (b.toString('latin1').match(/\/Type \/Page\b/g) || []).length;
+  const company = { company_name: 'Test Co', bank_name: 'ABSA', bank_account_number: '123', bank_branch_code: '632005' };
+  test('a 60-line statement is 2 pages, not one page per line', async () => {
+    const movements = Array.from({ length: 60 }, (_, i) => ({ date: '2026-11-05', type: 'invoice', reference: 'INV-' + i, amount: 10, runningBalance: 10 * (i + 1) }));
+    const b = await pdf.generateStatementPdf({ customer: { name: 'Test Customer' }, company, periodStart: '2026-11-01', periodEnd: '2026-11-30', openingBalance: 0, movements });
+    expect(pages(b)).toBe(2);
+  });
+  test('a 90-line invoice and quote are 3 pages', async () => {
+    const lines = Array.from({ length: 90 }, (_, i) => ({ description: 'Item ' + i, quantity: 1, unit_price: 10, vat_rate: 15, line_total: 11.5, total_inc_vat: 11.5 }));
+    const inv = await pdf.generateInvoicePdf({ invoice_number: 'INV-1', date: '2026-12-01', due_date: '2026-12-31', subtotal: 900, vat_amount: 135, total_amount: 1035 }, lines, company, { name: 'Test Customer' });
+    const quo = await pdf.generateQuotePdf({ quote_number: 'QUO-1', quote_date: '2026-12-01', expiry_date: '2026-12-31', subtotal_ex_vat: 900, vat_amount: 135, total_inc_vat: 1035 }, lines, company, { name: 'Test Customer' });
+    expect(pages(inv)).toBe(3);
+    expect(pages(quo)).toBe(3);
+  });
+});
+
 describe('Company page', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend-accounting', 'company.html'), 'utf8');
   test('inline scripts compile', () => {

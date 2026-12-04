@@ -33,6 +33,24 @@ function bankingLine(company) {
   ].filter(Boolean).join('   |   ');
 }
 
+/**
+ * The BANKING DETAILS block — invoices, quotes and statements (2026-12-04, Ruan:
+ * "sit dit ook op kwotasies en state"). Draws nothing when the details are
+ * incomplete. Starts a new page when the block would not fit.
+ * @returns {{ y:number, drawn:boolean }} y = top of the block when drawn, else unchanged
+ */
+function drawBankingBlock(doc, L, W, y, company, reference) {
+  const line = bankingLine(company);
+  if (!line) return { y, drawn: false };
+  y += 16;
+  if (y + 60 > doc.page.height - doc.page.margins.bottom) { doc.addPage(); y = doc.page.margins.top; }
+  doc.rect(L, y, W, 56).fill('#f9fafb').strokeColor(BORDER).lineWidth(0.5).stroke();
+  doc.fontSize(7).font('Helvetica-Bold').fillColor(MUTED).text('BANKING DETAILS', L + 10, y + 8);
+  doc.fontSize(8).font('Helvetica').fillColor(DARKTEXT).text(line, L + 10, y + 22, { width: W - 20 });
+  if (reference) doc.fontSize(8).font('Helvetica-Bold').fillColor(ACCENT).text(`Reference: ${reference}`, L + 10, y + 38, { width: W - 20, lineBreak: false });
+  return { y, drawn: true };
+}
+
 const ACCENT   = '#1d4ed8'; // Leo blue — distinct from Practice's purple report-pack branding
 const DARKTEXT = '#111827';
 const MUTED    = '#6b7280';
@@ -113,8 +131,23 @@ function drawTableHeader(doc, L, W, y, cols) {
   return y + 20;
 }
 
+/**
+ * New page when `needed` points no longer fit (2026-12-04). Without it, every
+ * text call below the bottom margin made pdfkit add a page of its own: a
+ * statement with 60 lines came out as 143 pages.
+ */
+function ensureSpace(doc, y, needed) {
+  if (y + needed <= doc.page.height - doc.page.margins.bottom) return y;
+  doc.addPage();
+  return doc.page.margins.top;
+}
+
 function drawTableRow(doc, L, y, cols, values, opts = {}) {
   const rh = 18;
+  if (y + rh > doc.page.height - doc.page.margins.bottom) {
+    // continue the table on a new page, with its column headings again
+    y = drawTableHeader(doc, L, cols.reduce((s, c) => s + c.width, 0), ensureSpace(doc, y, Infinity), cols);
+  }
   if (opts.zebra) { doc.rect(L, y, cols.reduce((s, c) => s + c.width, 0), rh).fill('#f9fafb'); }
   let x = L;
   for (let i = 0; i < cols.length; i++) {
@@ -225,7 +258,7 @@ function generateInvoicePdf(invoice, lines, company, customer, opts = {}) {
         ], { zebra: i % 2 === 1 });
       });
 
-      y += 8;
+      y = ensureSpace(doc, y + 8, 110);
       const totalsX = L + W - 200;
       const totalRow = (label, value, bold) => {
         doc.fontSize(9).font(bold ? 'Helvetica-Bold' : 'Helvetica').fillColor(bold ? ACCENT : DARKTEXT)
@@ -251,17 +284,7 @@ function generateInvoicePdf(invoice, lines, company, customer, opts = {}) {
         y = drawPaymentOptions(doc, L, W, y, invoice.total_amount);
       }
 
-      const bankLine = bankingLine(company);
-      if (bankLine) {
-        y += 16;
-        doc.rect(L, y, W, 56).fill('#f9fafb').strokeColor(BORDER).lineWidth(0.5).stroke();
-        doc.fontSize(7).font('Helvetica-Bold').fillColor(MUTED).text('BANKING DETAILS', L + 10, y + 8);
-        doc.fontSize(8).font('Helvetica').fillColor(DARKTEXT).text(
-          bankLine,
-          L + 10, y + 22, { width: W - 20 }
-        );
-        doc.fontSize(8).font('Helvetica-Bold').fillColor(ACCENT).text(`Reference: ${invoice.invoice_number}`, L + 10, y + 38);
-      }
+      y = drawBankingBlock(doc, L, W, y, company, invoice.invoice_number).y;
 
       if (invoice.notes) {
         y += 70;
@@ -326,11 +349,13 @@ function generateStatementPdf({ customer, company, periodStart, periodEnd, openi
       });
 
       const closing = movements && movements.length ? movements[movements.length - 1].runningBalance : openingBalance;
-      y += 12;
+      y = ensureSpace(doc, y + 12, 30);
       doc.fontSize(11).font('Helvetica-Bold').fillColor(ACCENT)
         .text('Amount Due', L + W - 200, y, { width: 100 });
       doc.fontSize(11).font('Helvetica-Bold').fillColor(ACCENT)
         .text(fmtMoney(closing), L + W - 100, y, { width: 100, align: 'right' });
+      y += 16;
+      drawBankingBlock(doc, L, W, y, company, customer && customer.name);
 
       doc.end();
     } catch (err) {
@@ -403,7 +428,7 @@ function generateQuotePdf(quote, lines, company, customer) {
         ], { zebra: i % 2 === 1 });
       });
 
-      y += 8;
+      y = ensureSpace(doc, y + 8, 110);
       const totalsX = L + W - 200;
       const totalRow = (label, value, bold) => {
         doc.fontSize(9).font(bold ? 'Helvetica-Bold' : 'Helvetica').fillColor(bold ? ACCENT : DARKTEXT)
@@ -420,6 +445,9 @@ function generateQuotePdf(quote, lines, company, customer) {
         y += 10;
         y = drawPaymentOptions(doc, L, W, y, quote.total_inc_vat);
       }
+
+      const bank = drawBankingBlock(doc, L, W, y, company, quote.quote_number);
+      if (bank.drawn) y = bank.y + 56;
 
       const extra = [quote.notes, quote.terms].filter(Boolean).join('\n\n');
       if (extra) {
