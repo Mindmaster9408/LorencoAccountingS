@@ -13,6 +13,7 @@ const companyIdentitySync = require('../../../shared/services/companyIdentitySyn
 const vatCycleService = require('../services/vatCycleService');
 const { parseLogoDataUri } = require('../services/companyLogo');
 const AuditLogger = require('../services/auditLogger');
+const saBanks = require('../services/saBanks');
 
 // ── field mapping helpers ─────────────────────────────────────────────────────
 
@@ -86,6 +87,13 @@ function mapCompanyRow(row) {
     isActive:        row.is_active,
   };
 }
+
+// ── GET /api/accounting/company/banks — SA banks + universal branch codes ─────
+// (services/saBanks.js) for the Banking Details form: picking a bank fills in its
+// universal branch code. Must stay above GET /:id.
+router.get('/banks', authenticate, (req, res) => {
+  res.json({ banks: saBanks.BANKS });
+});
 
 // ── GET /api/accounting/company/list — companies scoped to this practice ──────
 // ISOLATION RULE: only returns client companies managed by the same practice that
@@ -271,11 +279,21 @@ router.put('/:id', authenticate, authorize('admin', 'accountant'), async (req, r
     if (d.phone)           updates.contact_phone       = d.phone;
     if (d.email)           updates.contact_email       = d.email;
     if (d.website)         updates.website             = d.website;
-    if (d.bankName)        updates.bank_name           = d.bankName;
-    if (d.branchCode)      updates.bank_branch_code    = d.branchCode;
-    if (d.accountNumber)   updates.bank_account_number = d.accountNumber;
-    if (d.accountType)     updates.bank_account_type   = d.accountType;
-    if (d.accountHolder)   updates.bank_account_holder = d.accountHolder;
+    // Banking details (2026-12-04): unlike the fields above, a banking field that
+    // is SENT empty is cleared — "not filled in = not on the invoice" (Ruan). The
+    // Company page always sends all five; callers that leave a key out keep it.
+    // Same columns Paytime and the ECO Hub read: one bank account per company.
+    const BANK_FIELDS = { bankName: 'bank_name', branchCode: 'bank_branch_code', accountNumber: 'bank_account_number',
+                          accountType: 'bank_account_type', accountHolder: 'bank_account_holder' };
+    for (const [key, col] of Object.entries(BANK_FIELDS)) {
+      if (d[key] === undefined) continue;
+      const v = d[key] == null ? '' : String(d[key]).trim();
+      updates[col] = v === '' ? null : v.slice(0, 120);
+    }
+    // With the bank cleared, a leftover account type alone means nothing.
+    if (updates.bank_name === null && updates.bank_account_number === null) updates.bank_account_type = null;
+    const bankWarning = (d.bankName !== undefined || d.accountNumber !== undefined)
+      ? saBanks.incompleteWarning(updates.bank_name, updates.bank_account_number) : null;
     // Logo (2026-12-02): companies.logo_data, the same column Paytime uses — one
     // logo per company. Validated (PNG/JPEG bytes, ≤ 500 KB) before it is stored.
     let logoChange = null;
@@ -330,7 +348,7 @@ router.put('/:id', authenticate, authorize('admin', 'accountant'), async (req, r
         parseInt(companyId, 10), null, { logo: logoChange }, `Company logo ${logoChange} (Ledger Leo)`);
     }
 
-    res.json({ success: true, logo: logoChange });
+    res.json({ success: true, logo: logoChange, warnings: bankWarning ? [bankWarning] : [] });
   } catch (err) {
     console.error('[Accounting] Update company error:', err.message);
     res.status(500).json({ error: 'Failed to update company details', detail: err.message });

@@ -76,6 +76,7 @@
     .alert-success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
     .alert-error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
     .alert-info { background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+    .alert-warning { background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.35); }
 
     /* Teach Sean Section */
     .teach-sean-section { background: #fff; padding: 20px; margin-top: 20px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
@@ -430,6 +431,7 @@
               <option value="nedbank">Nedbank</option>
               <option value="standard">Standard Bank</option>
               <option value="capitec">Capitec</option>
+              <option value="capitec_business">Capitec Business</option>
               <option value="investec">Investec</option>
               <option value="african">African Bank</option>
               <option value="other">Other</option>
@@ -439,6 +441,7 @@
             <div class="form-group">
               <label>Branch Code</label>
               <input type="text" id="branchCode" placeholder="e.g. 632005">
+              <div id="branchCodeNote" style="font-size:12px;opacity:0.7;margin-top:4px;"></div>
             </div>
             <div class="form-group">
               <label>Account Number</label>
@@ -451,6 +454,7 @@
               <option value="cheque">Cheque Account</option>
               <option value="savings">Savings Account</option>
               <option value="transmission">Transmission Account</option>
+              <option value="business">Business Account</option>
             </select>
           </div>
           <div class="form-group">
@@ -510,7 +514,88 @@
     let currentCompany = null;
 
     async function init() {
+      await loadBanks();
       loadCurrentCompany();
+    }
+
+    // ── Banks + universal branch codes (2026-12-04) ─────────────────────────
+    // The list comes from the server (backend/modules/accounting/services/saBanks.js);
+    // the options already in the HTML stay if that call fails. Picking a bank fills in
+    // its universal branch code — unless the box holds a code that is not a universal
+    // one: that is the company's own account's code and is kept.
+    let BANKS = [];
+    const bankNorm = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+    function findBank(v) {
+      const n = bankNorm(v);
+      if (!n) return null;
+      return BANKS.find(b => bankNorm(b.value) === n || bankNorm(b.label) === n) ||
+             BANKS.find(b => b.value !== 'other' && bankNorm(b.label.replace(/\s*\(.*\)$/, '')) === n) || null;
+    }
+    async function loadBanks() {
+      const sel = document.getElementById('bankName');
+      sel.addEventListener('change', onBankChange);
+      document.getElementById('branchCode').addEventListener('input', updateBranchNote);
+      try {
+        const res = await fetch('/api/accounting/company/banks', { headers: { 'Authorization': 'Bearer ' + localStorage.getItem('token') } });
+        if (!res.ok) return;
+        const out = await res.json();
+        if (!Array.isArray(out.banks) || !out.banks.length) return;
+        BANKS = out.banks;
+        sel.innerHTML = '<option value="">Select Bank</option>' +
+          BANKS.map(b => `<option value="${escAttr(b.value)}">${escAttr(b.label)}</option>`).join('');
+      } catch (e) { console.warn('Bank list not loaded:', e.message); }
+    }
+    function escAttr(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    // A bank name typed elsewhere (Paytime / ECO Hub) that is not in the list is kept as typed.
+    function setBankValue(v) {
+      const sel = document.getElementById('bankName');
+      const typed = String(v || '').trim();
+      const b = findBank(typed);
+      if (!typed) sel.value = '';
+      else if (b) sel.value = b.value;
+      else {
+        if (![...sel.options].some(o => o.value === typed)) {
+          const o = document.createElement('option');
+          o.value = typed; o.textContent = typed + ' (as entered)';
+          sel.appendChild(o);
+        }
+        sel.value = typed;
+      }
+      updateBranchNote();
+    }
+    // What is stored: the bank's name ("Capitec Business"), so Paytime and the ECO Hub show it as is.
+    function bankNameForSave() {
+      const v = document.getElementById('bankName').value;
+      const b = findBank(v);
+      return b ? b.label : v;
+    }
+    function onBankChange() {
+      const b = BANKS.find(x => x.value === document.getElementById('bankName').value);
+      const input = document.getElementById('branchCode');
+      const current = input.value.trim();
+      const isUniversal = BANKS.some(x => x.code && x.code === current);
+      if (b && b.code && (current === '' || isUniversal)) input.value = b.code;
+      if (b && b.accountType) document.getElementById('accountType').value = b.accountType;
+      updateBranchNote();
+    }
+    function updateBranchNote() {
+      const note = document.getElementById('branchCodeNote');
+      const b = findBank(document.getElementById('bankName').value);
+      const current = document.getElementById('branchCode').value.trim();
+      if (!b || !b.code || !current) { note.textContent = ''; return; }
+      note.textContent = current === b.code
+        ? `Universal branch code for ${b.label}.`
+        : `${b.label}'s universal branch code is ${b.code}. Yours is kept — it may be your account's own branch code.`;
+    }
+    function bankingWarning() {
+      const hasBank = document.getElementById('bankName').value !== '';
+      const hasAcc = document.getElementById('accountNumber').value.trim() !== '';
+      if (hasBank === hasAcc) return '';
+      return hasBank
+        ? 'Saved — but add the account number: banking details only print on invoices when the bank and the account number are both filled in.'
+        : 'Saved — but choose the bank: banking details only print on invoices when the bank and the account number are both filled in.';
     }
 
     async function loadCompanies() {
@@ -641,10 +726,21 @@
       document.getElementById('phone').value = data.phone || '';
       document.getElementById('email').value = data.email || '';
       document.getElementById('website').value = data.website || '';
-      document.getElementById('bankName').value = data.bankName || '';
       document.getElementById('branchCode').value = data.branchCode || '';
+      setBankValue(data.bankName);
       document.getElementById('accountNumber').value = data.accountNumber || '';
-      document.getElementById('accountType').value = data.accountType || 'cheque';
+      // An account type typed elsewhere (Paytime) that is not in the list is kept as entered.
+      const typeSel = document.getElementById('accountType');
+      const typeVal = String(data.accountType || '').trim();
+      const typeMatch = [...typeSel.options].find(o => bankNorm(o.value) === bankNorm(typeVal) || bankNorm(o.textContent) === bankNorm(typeVal));
+      if (!typeVal) typeSel.value = 'cheque';
+      else if (typeMatch) typeSel.value = typeMatch.value;
+      else {
+        const o = document.createElement('option');
+        o.value = typeVal; o.textContent = typeVal + ' (as entered)';
+        typeSel.appendChild(o);
+        typeSel.value = typeVal;
+      }
       document.getElementById('accountHolder').value = data.accountHolder || '';
       loadLogoPreview(!!data.hasLogo);
     }
@@ -691,7 +787,7 @@
         phone: document.getElementById('phone').value,
         email: document.getElementById('email').value,
         website: document.getElementById('website').value,
-        bankName: document.getElementById('bankName').value,
+        bankName: bankNameForSave(),
         branchCode: document.getElementById('branchCode').value,
         accountNumber: document.getElementById('accountNumber').value,
         accountType: document.getElementById('accountType').value,
@@ -714,7 +810,10 @@
         });
 
         if (res.ok) {
-          showAlert('Company profile saved successfully!', 'success');
+          const saved = await res.json().catch(() => ({}));
+          const warn = (saved.warnings && saved.warnings[0]) ? 'Saved — but ' + saved.warnings[0].charAt(0).toLowerCase() + saved.warnings[0].slice(1) : bankingWarning();
+          if (warn) showAlert(warn, 'warning');
+          else showAlert('Company profile saved successfully!', 'success');
         } else {
           const out = await res.json().catch(() => ({}));
           throw new Error(out.error || 'Failed to save');

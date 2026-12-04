@@ -16,6 +16,22 @@
  */
 const { logoBufferFromDataUri } = require('./companyLogo');
 const PDFDocument = require('pdfkit');
+const saBanks = require('./saBanks');
+
+/**
+ * The BANKING DETAILS line (2026-12-04): the bank's real name (companies.bank_name
+ * holds a key like "standard" or free text typed in Paytime), and empty parts left
+ * out. Null when the details are incomplete — then nothing prints.
+ */
+function bankingLine(company) {
+  if (!company || !String(company.bank_name || '').trim() || !String(company.bank_account_number || '').trim()) return null;
+  return [
+    saBanks.label(company.bank_name),
+    company.bank_account_holder || company.trading_name || '',
+    'Acc: ' + String(company.bank_account_number).trim(),
+    company.bank_branch_code ? 'Branch: ' + company.bank_branch_code : '',
+  ].filter(Boolean).join('   |   ');
+}
 
 const ACCENT   = '#1d4ed8'; // Leo blue — distinct from Practice's purple report-pack branding
 const DARKTEXT = '#111827';
@@ -235,12 +251,13 @@ function generateInvoicePdf(invoice, lines, company, customer, opts = {}) {
         y = drawPaymentOptions(doc, L, W, y, invoice.total_amount);
       }
 
-      if (company.bank_name && company.bank_account_number) {
+      const bankLine = bankingLine(company);
+      if (bankLine) {
         y += 16;
         doc.rect(L, y, W, 56).fill('#f9fafb').strokeColor(BORDER).lineWidth(0.5).stroke();
         doc.fontSize(7).font('Helvetica-Bold').fillColor(MUTED).text('BANKING DETAILS', L + 10, y + 8);
         doc.fontSize(8).font('Helvetica').fillColor(DARKTEXT).text(
-          `${company.bank_name}   |   ${company.bank_account_holder || company.trading_name || ''}   |   Acc: ${company.bank_account_number}   |   Branch: ${company.bank_branch_code || ''}`,
+          bankLine,
           L + 10, y + 22, { width: W - 20 }
         );
         doc.fontSize(8).font('Helvetica-Bold').fillColor(ACCENT).text(`Reference: ${invoice.invoice_number}`, L + 10, y + 38);
@@ -417,4 +434,4 @@ function generateQuotePdf(quote, lines, company, customer) {
   });
 }
 
-module.exports = { generateInvoicePdf, generateQuotePdf, generateStatementPdf, fmtMoney, fmtDate };
+module.exports = { generateInvoicePdf, generateQuotePdf, generateStatementPdf, fmtMoney, fmtDate, bankingLine };

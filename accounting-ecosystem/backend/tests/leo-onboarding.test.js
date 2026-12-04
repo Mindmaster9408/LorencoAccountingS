@@ -148,9 +148,10 @@ describe('wiring', () => {
 
   test('Leo company page writes banking to the columns invoices read', () => {
     const src = read('backend/modules/accounting/routes/company.js');
-    expect(src).toMatch(/updates\.bank_account_number = d\.accountNumber/);
-    expect(src).toMatch(/updates\.bank_branch_code\s+= d\.branchCode/);
-    expect(src).toMatch(/updates\.bank_account_holder = d\.accountHolder/);
+    // 2026-12-04: one BANK_FIELDS map (sent empty = cleared) — see tests/leo-bank-details.test.js
+    expect(src).toMatch(/accountNumber: 'bank_account_number'/);
+    expect(src).toMatch(/branchCode: 'bank_branch_code'/);
+    expect(src).toMatch(/accountHolder: 'bank_account_holder'/);
     expect(src).not.toMatch(/updates\.account_number\s*=/);
     expect(read('backend/modules/accounting/services/invoicePdfService.js')).toMatch(/company\.bank_account_number/);
   });
