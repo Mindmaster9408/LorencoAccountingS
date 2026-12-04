@@ -270,6 +270,37 @@ async function attachCustomerNames(companyId, rows) {
 // ctx = { companyId, invoiceId, actorId, actorType ('USER'|'SYSTEM'), ipAddress, userAgent }
 // Returns { status, body }.
 
+/**
+ * Fill account_id on item lines that have none, from the item's current
+ * income_account_id (tenant-checked: the item must belong to companyId).
+ * Mutates the line objects in place; returns { updates: [[lineId, accountId]] }
+ * so the caller can persist them, or { error } on a database failure.
+ * Lines that already have an account are never changed.
+ */
+async function resolveItemLineAccounts(companyId, lines) {
+  const updates = [];
+  const need = lines.filter(l => l && !l.account_id && l.item_id);
+  if (!need.length) return { updates };
+
+  const itemIds = [...new Set(need.map(l => parseInt(l.item_id)))];
+  const { data: items, error } = await supabase
+    .from('accounting_items')
+    .select('id, income_account_id')
+    .eq('company_id', companyId)
+    .in('id', itemIds);
+  if (error) return { error: error.message };
+
+  const acctByItem = new Map((items || []).map(i => [i.id, i.income_account_id]));
+  for (const l of need) {
+    const acct = acctByItem.get(parseInt(l.item_id));
+    if (acct) {
+      l.account_id = acct;
+      updates.push([l.id, acct]);
+    }
+  }
+  return { updates };
+}
+
 async function postCustomerInvoice(ctx) {
   const { companyId, invoiceId, actorId = null, actorType = 'USER', ipAddress = null, userAgent = null } = ctx;
   const audit = (fields) => AuditLogger.log({ companyId, actorType, actorId, ipAddress, userAgent, ...fields });
@@ -341,6 +372,41 @@ async function postCustomerInvoice(ctx) {
       status: 422,
       body: { error: missingRoleMessage('ar_control') },
     };
+  }
+
+  // Item lines carry their income account on the ITEM. A line saved before the
+  // item had an income account (or from a stale item list in the browser) has
+  // account_id = null. Resolve it from the item's CURRENT income account, so the
+  // revenue line is never silently dropped (2026-12-04: co 40 INV-0001..3 failed
+  // with "Journal must have at least two lines").
+  const resolvedAccounts = await resolveItemLineAccounts(companyId, lines || []);
+  if (resolvedAccounts.error) {
+    return { status: 500, body: { error: resolvedAccounts.error } };
+  }
+
+  // Every line with an amount must have an account — otherwise the journal
+  // would be unbalanced or one-sided. Say exactly which line, in plain words.
+  const missingAcct = (lines || []).filter(l => l && !l.account_id && parseFloat(l.line_total) !== 0);
+  if (missingAcct.length) {
+    const list = missingAcct.map(l => `"${l.description || 'line ' + l.id}"`).join(', ');
+    return {
+      status: 422,
+      body: {
+        error: `These invoice lines have no income account: ${list}. ` +
+               'Edit the invoice and choose an account for each line (or set an income account on the item), then post again.',
+        errorCode: 'LINE_ACCOUNT_MISSING',
+      },
+    };
+  }
+
+  // Keep the stored lines in step with the journal about to be posted.
+  for (const [lineId, accountId] of resolvedAccounts.updates) {
+    const { error: lnErr } = await supabase
+      .from('customer_invoice_lines')
+      .update({ account_id: accountId })
+      .eq('id', lineId)
+      .eq('invoice_id', invoiceId);
+    if (lnErr) throw new Error(lnErr.message);
   }
 
   const glLines = [];
@@ -692,6 +758,7 @@ module.exports = {
   pushInvoiceToLinkedSupplier,
   attachCustomerNames,
   postCustomerInvoice,
+  resolveItemLineAccounts,
   emailCustomerInvoice,
   buildInvoicePdf,
 };

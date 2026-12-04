@@ -1142,7 +1142,9 @@ function addInvLine(line) {
   ).join('');
 
   // For item lines loaded from DB: account_id holds the resolved income account
-  const resolvedItemAcct = lineType === 'item' ? (line?.account_id || '') : '';
+  // Fallback: a line saved before the item had an income account — use the item's current one.
+  const cachedItem       = lineType === 'item' && line ? cachedItems.find(i => i.id === parseInt(line.item_id)) : null;
+  const resolvedItemAcct = lineType === 'item' ? (line?.account_id || cachedItem?.income_account_id || '') : '';
   const resolvedItemId   = lineType === 'item' ? (line?.item_id   || '') : '';
 
   const tr = document.createElement('tr');
@@ -1216,12 +1218,15 @@ function collectLines() {
     const acctSel   = tr.querySelector('.line-acct');
     const itemAcctH = tr.querySelector('.line-item-acct');
     const itemIdH   = tr.querySelector('.line-item-id');
+    const itemSel   = tr.querySelector('.line-item');
+    const itemOptAcct = itemSel?.options[itemSel.selectedIndex]?.dataset?.acct || '';
+    const itemAcct  = itemAcctH?.value || itemOptAcct;
     const vatRaw    = parseFloat(tr.querySelector('.line-vat')?.value);
     return {
       lineType,
       description: tr.querySelector('.line-desc')?.value || '',
       accountId:   isItem
-                     ? (itemAcctH?.value ? parseInt(itemAcctH.value) : null)
+                     ? (itemAcct ? parseInt(itemAcct) : null)
                      : (acctSel?.value   ? parseInt(acctSel.value)   : null),
       itemId:      isItem && itemIdH?.value ? parseInt(itemIdH.value) : null,
       quantity:    parseFloat(tr.querySelector('.line-qty')?.value)   || 1,

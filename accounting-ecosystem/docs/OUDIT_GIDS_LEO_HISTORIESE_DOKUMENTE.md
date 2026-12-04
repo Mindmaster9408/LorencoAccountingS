@@ -18,7 +18,7 @@
 
 | Deel | Status | Commit | Migrasie |
 |---|---|---|---|
-| Fase 1 (invoer, voorskou, bevestig, terugrol, staat, aging, recon, sjabloon) | **Gebou, 20 eenheidstoetse + volle suite (2043) groen, E2E 57/57 (co 51 + 61), nog nie gecommit nie** | — | 209 (**gelaai 2026-12-04**) |
+| Fase 1 (invoer, voorskou, bevestig, terugrol, staat, aging, recon, sjabloon) | **Gebou, 20 eenheidstoetse + volle suite (2043) groen, E2E 57/57 (co 51 + 61), live** | `303f42a` | 209 (**gelaai 2026-12-04**) |
 
 E2E: `node scripts/e2e/historical_party_docs_e2e.js` — co 51; isolasie met gebruiker 1 in co 61 (gebruiker 36 het geen toegang tot 61 nie → 403 by die deur). Ruim self op: batches teruggerol (bly bewaar), betaling gevoid, fiktiewe partye gedeaktiveer.
 
