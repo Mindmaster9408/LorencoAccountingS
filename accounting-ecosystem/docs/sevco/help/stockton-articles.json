@@ -1,0 +1,104 @@
+{
+  "app": "stockton",
+  "note": "Stockton help articles for Hazel (the Stockton help bot, 2026-12-04, name chosen by Claude — Ruan may rename), batch 1. Every button/tab name was checked against backend/frontend-inventory/index.html (tests/stockton-help-bot.test.js). Seed as DRAFT with: node scripts/seed-sevco-help.js stockton --write — a super user approves each in SEVCO → App Help (Stockton). Free = how to use Stockton; accounting/tax advice = paid Sean AI.",
+  "articles": [
+    {
+      "slug": "items/nuut",
+      "screen_url": "/inventory/index.html",
+      "screen_name": "Items",
+      "tags": ["item", "items", "produk", "product", "nuwe item", "new item", "beginvoorraad", "opening stock", "kosprys", "cost price", "sku"],
+      "af": {
+        "title": "'n Nuwe voorraaditem byvoeg (met beginvoorraad)",
+        "body": "1. Gaan na die Items-oortjie en klik + Add Item.\n2. Tik die naam (verpligtend) en, as jy het, die SKU en strepieskode. Kies die tipe (bv. Raw Material of Finished Good) en die eenheid.\n3. Cost Price is wat een eenheid jou kos. Dit waardeer die beginvoorraad; daarna volg die gemiddelde koste wat jy werklik op ontvangstes betaal.\n4. Tik by Opening Stock hoeveel jy nou het en kies die Location (pakhuis). Laat jy dit leeg, gaan dit na die verstekpakhuis.\n5. Klik Save Item. Die beginvoorraad verskyn as 'n beweging onder Movements, so jou syfers per pakhuis en jou verslae klop van die eerste dag af."
+      },
+      "en": {
+        "title": "Adding a new stock item (with opening stock)",
+        "body": "1. Go to the Items tab and click + Add Item.\n2. Type the name (required) and, if you have them, the SKU and barcode. Choose the type (e.g. Raw Material or Finished Good) and the unit.\n3. Cost Price is what one unit costs you. It values the opening stock; after that the average cost follows what you actually pay on receipts.\n4. Under Opening Stock type how many you have now and choose the Location (warehouse). Leave it empty and it goes to the default warehouse.\n5. Click Save Item. The opening stock shows as a movement under Movements, so your per-warehouse figures and reports agree from day one."
+      }
+    },
+    {
+      "slug": "items/invoer",
+      "screen_url": "/inventory/index.html",
+      "screen_name": "Items → Import CSV",
+      "tags": ["invoer", "import", "csv", "excel", "oplaai", "upload", "baie items", "many items", "sjabloon", "template", "begin"],
+      "af": {
+        "title": "Al jou items in een slag invoer (CSV)",
+        "body": "1. Gaan na Items en klik ⬆ Import CSV.\n2. Klik ⬇ Download template en maak dit in Excel oop. Een item per ry; net die name-kolom is verpligtend. Jy kan ook sku, category, unit, item_type, cost_price, sell_price, min_stock, opening_stock en warehouse (die pakhuis se kode of naam) invul.\n3. Stoor as CSV en kies die lêer. Stockton kyk eers alles na en wys hoeveel rye reg is en watter rye oorgeslaan sal word, met die rynommer en die rede.\n4. Klik Import. Beginvoorraad word teen die kosprys in die regte pakhuis geboek.\nItems wat reeds bestaan (dieselfde SKU, of dieselfde naam sonder SKU) word oorgeslaan — dieselfde lêer twee keer invoer maak dus geen duplikate nie."
+      },
+      "en": {
+        "title": "Importing all your items at once (CSV)",
+        "body": "1. Go to Items and click ⬆ Import CSV.\n2. Click ⬇ Download template and open it in Excel. One item per row; only the name column is required. You can also fill in sku, category, unit, item_type, cost_price, sell_price, min_stock, opening_stock and warehouse (the warehouse code or name).\n3. Save as CSV and choose the file. Stockton checks everything first and shows how many rows are fine and which rows will be skipped, with the row number and the reason.\n4. Click Import. Opening stock is booked at the cost price into the right warehouse.\nItems that already exist (same SKU, or same name without a SKU) are skipped — importing the same file twice never creates duplicates."
+      }
+    },
+    {
+      "slug": "aankope/bestel-en-ontvang",
+      "screen_url": "/inventory/index.html",
+      "screen_name": "Purchase Orders",
+      "tags": ["po", "aankoopbestelling", "purchase order", "bestel", "order", "ontvang", "receive", "lewering", "delivery", "verskaffer", "supplier", "btw", "vat"],
+      "af": {
+        "title": "Voorraad bestel en ontvang (aankoopbestelling)",
+        "body": "1. Gaan na Purchase Orders en klik + Create PO. Kies die verskaffer en voeg reëls by met hoeveelheid en eenheidsprys. Is jou maatskappy BTW-geregistreer, word die BTW per reël bygetel.\n2. Klik Approve wanneer die bestelling reg is.\n3. Wanneer die goedere aankom, klik Receive. Tik by elke reël hoeveel werklik afgelewer is — 'n gedeeltelike lewering is reg; die res bly oop op die bestelling.\n4. Klik Receive Stock. Die voorraad en gemiddelde koste word dadelik opgedateer, en die Received %-kolom wys hoe ver die bestelling is.\nWys Stockton dat net sommige reëls ontvang is, het een reël misluk. Die res staan nog oop op die bestelling — probeer net weer; niks word dubbel getel nie."
+      },
+      "en": {
+        "title": "Ordering and receiving stock (purchase order)",
+        "body": "1. Go to Purchase Orders and click + Create PO. Choose the supplier and add lines with quantity and unit price. If your company is VAT-registered, VAT is added per line.\n2. Click Approve when the order is right.\n3. When the goods arrive, click Receive. On each line type how many were actually delivered — a partial delivery is fine; the rest stays open on the order.\n4. Click Receive Stock. Stock and average cost update straight away, and the Received % column shows how far the order is.\nIf Stockton says only some lines were received, one line failed. The rest is still open on the order — just try again; nothing is counted twice."
+      }
+    },
+    {
+      "slug": "pakhuise/oordrag",
+      "screen_url": "/inventory/index.html",
+      "screen_name": "Transfers",
+      "tags": ["oordrag", "transfer", "pakhuis", "warehouse", "skuif", "move", "stoor", "store", "tak", "branch"],
+      "af": {
+        "title": "Voorraad tussen pakhuise skuif",
+        "body": "1. Gaan na 🔄 Transfers en klik + New Transfer.\n2. Kies die pakhuis waarvandaan en waarheen, en voeg die items en hoeveelhede by. Stockton laat nie toe dat jy meer skuif as wat in die bronpakhuis is nie.\n3. Klik Create Transfer. Wanneer die goed vertrek, klik Ship (Mark In Transit).\n4. Wanneer dit by die ander pakhuis aankom, klik Receive. Eers dan tel die voorraad by die bestemming.\nDie totale voorraad bly dieselfde — net die plek verander — so daar is geen boekinskrywing in Leo vir 'n oordrag nie."
+      },
+      "en": {
+        "title": "Moving stock between warehouses",
+        "body": "1. Go to 🔄 Transfers and click + New Transfer.\n2. Choose the from and to warehouse and add the items and quantities. Stockton will not let you move more than the source warehouse holds.\n3. Click Create Transfer. When the goods leave, click Ship (Mark In Transit).\n4. When they arrive at the other warehouse, click Receive. Only then does the stock count at the destination.\nThe total stock stays the same — only the place changes — so there is no Leo journal for a transfer."
+      }
+    },
+    {
+      "slug": "telling/voorraadtelling",
+      "screen_url": "/inventory/index.html",
+      "screen_name": "Stock Counts",
+      "tags": ["telling", "voorraadtelling", "stock count", "stocktake", "stock take", "tel", "count", "verskil", "variance", "tekort", "shortage"],
+      "af": {
+        "title": "'n Voorraadtelling doen",
+        "body": "1. Gaan na 📦 Stock Counts en klik + Start Count. Kies die pakhuis en tipe telling, en klik Create Session & Generate Lines — Stockton maak 'n lys van die items met wat die stelsel dink daar is.\n2. Klik 📋 View/Count en tik by elke item wat jy werklik getel het.\n3. Klik Submit for Approval. 'n Bestuurder kyk na die verskille en klik Approve.\n4. Klik Apply. Eers dan word die voorraad reggestel; elke verskil word as 'n beweging aangeteken, en met die Leo-koppeling aan as 'n voorraadaanpassing in die konsepjoernaal."
+      },
+      "en": {
+        "title": "Doing a stock count",
+        "body": "1. Go to 📦 Stock Counts and click + Start Count. Choose the warehouse and count type and click Create Session & Generate Lines — Stockton lists the items with what the system thinks is there.\n2. Click 📋 View/Count and type what you actually counted for each item.\n3. Click Submit for Approval. A manager checks the differences and clicks Approve.\n4. Click Apply. Only then is the stock corrected; every difference is recorded as a movement and, with the Leo link on, as a stock adjustment in the draft journal."
+      }
+    },
+    {
+      "slug": "vervaardiging/werkorder",
+      "screen_url": "/inventory/index.html",
+      "screen_name": "Work Orders",
+      "tags": ["werkorder", "work order", "wo", "vervaardig", "manufacture", "produksie", "production", "resep", "bom", "grondstof", "materials", "vermorsing", "wastage"],
+      "af": {
+        "title": "Iets vervaardig met 'n werkorder",
+        "body": "1. Maak eers die resep: gaan na 📋 BOMs, klik + Create BOM, kies die eindproduk en voeg die grondstowwe en hoeveelhede by. Klik Save BOM en dan ✓ Activate this BOM.\n2. Gaan na ⚙️ Work Orders, klik + New Work Order, kies die produk en hoeveel om te maak, en klik Create Work Order.\n3. Klik Release (die grondstowwe word gereserveer) en dan Start.\n4. Klik Issue Materials om die grondstowwe uit die voorraad te haal.\n5. Klik Complete, tik hoeveel gemaak is en enige vermorsing (met die rede), en klik Receive & Complete. Die eindprodukte kom in voorraad teen die werklike koste van die grondstowwe."
+      },
+      "en": {
+        "title": "Manufacturing with a work order",
+        "body": "1. First make the recipe: go to 📋 BOMs, click + Create BOM, choose the finished product and add the materials and quantities. Click Save BOM and then ✓ Activate this BOM.\n2. Go to ⚙️ Work Orders, click + New Work Order, choose the product and how many to make, and click Create Work Order.\n3. Click Release (the materials are reserved) and then Start.\n4. Click Issue Materials to take the materials out of stock.\n5. Click Complete, type how many were made and any wastage (with the reason), and click Receive & Complete. The finished goods go into stock at the real cost of the materials."
+      }
+    },
+    {
+      "slug": "leo/koppeling",
+      "screen_url": "/inventory/index.html",
+      "screen_name": "Ledger Leo",
+      "tags": ["leo", "ledger leo", "joernaal", "journal", "rekeninge", "accounts", "koppeling", "link", "grootboek", "ledger", "cogs", "verkoopskoste"],
+      "af": {
+        "title": "Stockton aan Ledger Leo koppel",
+        "body": "1. Gaan na die 📒 Ledger Leo-oortjie. Die koppeling is af totdat jy dit aanskakel.\n2. Kyk dat die rekeninge (voorraad, ontvangde-nie-gefaktureer, verkoopskoste, voorraadaanpassings) in Leo opgestel is, en klik Switch on.\n3. Het Stockton reeds voorraad gehad toe jy aangeskakel het, kies die teenrekening en klik Create opening journal sodat Leo die beginwaarde ook het.\n4. Een keer per dag word die dag se bewegings een konsepjoernaal in Leo. Jy kan ook Create journals now klik. Jou rekenmeester kyk en pos dit in Leo.\nStockton pos nooit self nie — alles is 'n konsep. Watter rekeninge om te gebruik, is rekeningkundige advies; vra jou rekenmeester."
+      },
+      "en": {
+        "title": "Linking Stockton to Ledger Leo",
+        "body": "1. Go to the 📒 Ledger Leo tab. The link is off until you switch it on.\n2. Check that the accounts (inventory, goods received not invoiced, cost of sales, stock adjustments) are set up in Leo, and click Switch on.\n3. If Stockton already held stock when you switched on, choose the contra account and click Create opening journal so Leo has the starting value too.\n4. Once a day the day's movements become one draft journal in Leo. You can also click Create journals now. Your accountant checks and posts it in Leo.\nStockton never posts by itself — everything is a draft. Which accounts to use is accounting advice; ask your accountant."
+      }
+    }
+  ]
+}

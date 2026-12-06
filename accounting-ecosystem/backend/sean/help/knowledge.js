@@ -25,7 +25,8 @@ const APPS = {
   paytime: { domain: 'PAYTIME_HELP', module: 'payroll',    name: 'Paytime',    bot: 'Pip' },
   leo:     { domain: 'LEO_HELP',     module: 'accounting', name: 'Ledger Leo', bot: 'Lenny' }, // 2026-11-11
   insights: { domain: 'INSIGHTS_HELP', module: 'insights', name: 'Insights', bot: 'Wolfie' }, // 2026-12-02 (Ruan: pack leader)
-  firmflow: { domain: 'FIRMFLOW_HELP', module: 'practice', name: 'Firmflow', bot: 'Felix' } // 2026-12-04
+  firmflow: { domain: 'FIRMFLOW_HELP', module: 'practice', name: 'Firmflow', bot: 'Felix' }, // 2026-12-04
+  stockton: { domain: 'STOCKTON_HELP', module: 'inventory', name: 'Stockton', bot: 'Hazel' } // 2026-12-04 (squirrels stockpile)
 };
 
 const STOP = new Set((
@@ -57,7 +58,13 @@ const SYNONYMS = [
   ['import', 'oplaai', 'upload'], ['epos', 'email', 'stuur', 'send'],
   // Firmflow (2026-12-04)
   ['dividend', 'dividende', 'dividends', 'dwt', 'dtr01'], ['aandeelhouer', 'aandeelhouers', 'shareholder', 'shareholders'],
-  ['resolusie', 'besluit', 'resolution'], ['vrygestel', 'vrystelling', 'exempt', 'exemption']
+  ['resolusie', 'besluit', 'resolution'], ['vrygestel', 'vrystelling', 'exempt', 'exemption'],
+  // Stockton (2026-12-04)
+  ['voorraad', 'stock', 'inventory'], ['pakhuis', 'pakhuise', 'warehouse', 'warehouses', 'stoor'],
+  ['telling', 'voorraadtelling', 'tel', 'count', 'stocktake'], ['oordrag', 'oordra', 'skuif', 'transfer', 'move'],
+  ['aankoopbestelling', 'bestelling', 'bestel', 'po', 'order'], ['ontvang', 'receive', 'lewering', 'delivery'],
+  ['werkorder', 'wo', 'vervaardig', 'manufacture', 'produksie', 'production'], ['resep', 'bom', 'recipe'],
+  ['vermorsing', 'wastage', 'waste']
 ];
 const SYN = new Map();
 SYNONYMS.forEach(group => group.forEach(w => SYN.set(w, group)));

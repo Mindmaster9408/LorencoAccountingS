@@ -68,7 +68,7 @@ Let wel: items wat vóór 2026-12-04 met "Opening Stock" geskep is, het voorraad
 
 ## 5. TODO
 
-- Hulpbot vir Stockton (soos Pip/Lenny/Wolfie/Felix) + artikels — wag op besluit.
+- Hulpbot Hazel 🐿️ GEBOU 2026-12-04 (sean/help/knowledge.js APPS.stockton, widget op frontend-inventory, SEVCO-opsie, 7 artikels AF+EN in docs/sevco/help/stockton-articles.json, tests/stockton-help-bot.test.js). Artikels nog NIE gesaai nie — `node scripts/seed-sevco-help.js stockton --write` ná Ruan se ja; bot bly onsigbaar tot een artikel goedgekeur is.
 - Gelyktydige ontvangs van dieselfde PO deur twee mense kan oor-ontvang (kontrole en opdatering is nie atomies nie). Skaars; een ontvanger per PO.
 - WO-00001 in co 51 staan nog oop (toetsdata, aspris gelaat).
 - Stockton is net vir kliënte van maatskappy 1 / 38 (Part I) — besluit nodig voor dit aan ander praktyke verkoop word.

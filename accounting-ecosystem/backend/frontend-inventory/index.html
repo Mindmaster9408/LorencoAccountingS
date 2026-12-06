@@ -2058,6 +2058,38 @@ function statusBadge(s) {
   return `<span class="badge ${map[s]||'badge-neutral'}">${(s||'').replace(/_/g,' ')}</span>`;
 }
 
+// ── Hazel, the Stockton help assistant (2026-12-04) ─────────────────────────
+// Shared SEVCO help widget (/dashboard/js/app-help-chat.js, like Lenny in Leo and
+// Felix in Firmflow). It stays hidden until a super user has approved at least one
+// Stockton article in SEVCO → App Help. Nothing is written to browser storage.
+function loadHelpBot() {
+  if (document.getElementById('app-help-chat-script')) return;
+  window.APP_HELP_CHAT = {
+    app: 'stockton',
+    tokenKey: 'token',
+    emoji: '🐿️',
+    accent: '#0d9488',
+    accentSoft: 'rgba(45,212,191,.55)',
+    bottom: 20,
+    text: {
+      AF: { title: 'HAZEL — Stockton se assistent', aria: 'Hazel, jou Stockton-assistent',
+            explaining: 'Hazel dink hoe om dit eenvoudiger te verduidelik…', disclaimer: 'Hulp met hoe Stockton werk — nie rekeningkundige of belastingadvies nie.',
+            thinking: 'Hazel skryf ook \'n kort antwoord…', offline: 'Hazel se AI-helper is tans af — hier is die hulpartikel wat die beste pas.',
+            hint: 'Hallo! Ek is Hazel, jou Stockton-assistent.\nVra my hoe om iets in Stockton te doen, bv. "Hoe doen ek \'n voorraadtelling?"',
+            advice: 'Dit klink na \'n rekeningkundige of adviesvraag. Ek help met hoe Stockton werk — waar om te klik en wat die skerms wys.' },
+      EN: { title: "HAZEL — Stockton's assistant", aria: 'Hazel, your Stockton assistant',
+            explaining: 'Hazel is working out a simpler way to explain it…', disclaimer: 'Help with how Stockton works — not accounting or tax advice.',
+            thinking: 'Hazel is also writing a short answer…', offline: "Hazel's AI helper is offline right now — here is the help article that fits best.",
+            hint: 'Hi! I\'m Hazel, your Stockton assistant.\nAsk me how to do something in Stockton, e.g. "How do I do a stock count?"\nJy kan ook in Afrikaans vra.',
+            advice: 'That sounds like an accounting or advice question. I help with how Stockton works — where to click and what the screens show.' }
+    }
+  };
+  const script = document.createElement('script');
+  script.id = 'app-help-chat-script';
+  script.src = '/dashboard/js/app-help-chat.js?v=20261117a';
+  document.head.appendChild(script);
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 // INIT
 // ════════════════════════════════════════════════════════════════════════════
@@ -2068,6 +2100,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('companyBadge').textContent = user.companyName || user.company || 'Company';
     _userRole = user.role || 'cashier';
   } catch(e) {}
+  loadHelpBot();
 
   // International rollout (2026-09-12) — currency symbol/locale for this
   // company. Runs before any rendering that calls fmtR()/fmtQty(); safe
