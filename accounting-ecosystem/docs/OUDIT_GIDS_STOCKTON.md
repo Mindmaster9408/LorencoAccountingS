@@ -65,6 +65,7 @@ Let wel: items wat vóór 2026-12-04 met "Opening Stock" geskep is, het voorraad
 | #13 Kosprys-veld onduidelik | Wenk op die vorm |
 | #14 Maatskappykenteken wys "Company" | Wys nou die maatskappy se naam |
 | #12 502 middel-in-toets | Infrastruktuur, nie herhaal nie |
+| Kontrole op regte maatskappy 1 (2026-12-06, Ruan se OK) | S3 en S5 skoon. S1: 6 "Demo-…"-toetsitems van 2026-05-26 (≈R3 748) met voorraad sonder waardasie-rye. Al 8 Demo-items + hul WO's (WO-00001..4), BOM's, bewegings, pakhuis-rye en koslae GESKRAP ná Ruan se ja; rugsteun `C:/Users/ruanv/eco-backups/co1_stockton_demo_items_2026-12-06.json`. Net Meel bly (15 500 = grootboek = pakhuis). Geen Leo-joernale was betrokke nie. |
 
 ## 5. TODO
 
