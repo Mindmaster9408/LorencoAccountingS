@@ -2051,6 +2051,9 @@
                 <span class="session-badge" id="sessionStatus">No Session</span>
                 <button id="themeToggleBtn" class="manage-till-btn" onclick="toggleTheme()" title="Switch between dark and light theme">🌙</button>
                 <button id="pwaInstallBtn" class="manage-till-btn" onclick="installPWA()" style="display:none; background:rgba(59,130,246,0.2); border-color:#3b82f6;">⬇ Install App</button>
+                <!-- Back to the ECO Hub — shown only when Charlie was opened from the hub (SSO). Leaves the till session open, like any page change. -->
+                <a id="ecoHubBtn" class="manage-till-btn" href="/dashboard" title="Back to the ECO Hub" style="display:none; text-decoration:none;">← ECO Hub</a>
+                <script>try { if (localStorage.getItem('sso_source') === 'ecosystem') document.getElementById('ecoHubBtn').style.display = ''; } catch (e) {}</script>
                 <button class="manage-till-btn" onclick="showSwitchStoreModal()">Switch Store</button>
                 <button class="manage-till-btn" onclick="showOrdersModal()">📦 Orders</button>
                 <button class="manage-till-btn" onclick="manageSession()">Manage Till</button>

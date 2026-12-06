@@ -36,7 +36,7 @@ body {
 .brand { display: flex; align-items: center; gap: 14px; }
 .brand h1 { margin: 0; font-size: 1.35rem;
     background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.back { color: var(--muted); text-decoration: none; font-size: 1.3rem; padding: 4px 8px; border-radius: 8px; }
+.back { color: var(--muted); text-decoration: none; font-size: .9rem; font-weight: 600; white-space: nowrap; padding: 6px 10px; border-radius: 8px; }
 .back:hover { background: var(--panel); color: var(--text); }
 .tabs { display: flex; gap: 4px; }
 .tab { color: var(--muted); text-decoration: none; padding: 7px 14px; border-radius: 8px; font-weight: 600; }

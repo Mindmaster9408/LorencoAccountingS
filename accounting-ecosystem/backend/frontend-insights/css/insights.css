@@ -39,7 +39,7 @@ body {
 .brand { display: flex; align-items: center; gap: 14px; }
 .brand h1 { margin: 0; font-size: 1.35rem; letter-spacing: 0.3px;
     background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.back { color: var(--muted); text-decoration: none; font-size: 1.3rem; padding: 4px 8px; border-radius: 8px; }
+.back { color: var(--muted); text-decoration: none; font-size: .9rem; font-weight: 600; white-space: nowrap; padding: 6px 10px; border-radius: 8px; }
 .back:hover { background: var(--panel); color: var(--text); }
 .period { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 #customRange { display: inline-flex; gap: 6px; align-items: center; }
