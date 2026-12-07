@@ -30,6 +30,18 @@
 Bronne: SARS "Rates of Tax for Individuals", "Medical Tax Credit Rates", "Interest and dividends", "Capital Gains Tax", SARS Budget 2026 Tax Guide.
 Nuwe jaar: kopieer die vorige blok, werk elke syfer by, voeg 'n goue toets by.
 
+**Reis: kosteskaal + vereenvoudigde koers per belastingjaar** (bron = Staatskoerant "Fixing of rate per kilometre in respect of motor vehicles", s8(1)(b)(ii)+(iii)):
+
+| Belastingjaar | Kennisgewing | Bande | Vereenvoudig |
+|---|---|---|---|
+| 2023 | GN 1848, GG 46015 (8 Mrt 2022) | R95 000-stappe, laaste "bo R665 000" | 418c |
+| 2024 | Notice 3112, GG 48162 (3 Mrt 2023) | R100 000-stappe tot R800 000 | 464c |
+| 2025 | Notice 4456, GG 50243 (1 Mrt 2024) | R100 000-stappe tot R800 000 | 484c |
+| 2026 | PAYE-GEN-01-G03-A01 rev 18 (1 Mrt 2025) | R100 000-stappe tot R800 000 | 476c |
+| 2027 | PAYE-GEN-01-G03-A01 rev 19 (1 Mrt 2026) | R115 000-stappe tot R920 000 | 495c |
+
+Let wel: SARS se 2024-25 eLogbook druk 464c vir 2025 — verouderd; Staatskoerant + skedule rev 17 sê 484c. Ons volg die Staatskoerant.
+
 ## 3. Toetse
 
 | Wat | Lêer | Laaste uitslag |
@@ -52,7 +64,7 @@ Nuwe jaar: kopieer die vorige blok, werk elke syfer by, voeg 'n goue toets by.
 
 ## 5. TODO / nie gemodelleer nie
 
-- Reis-logboek GEBOU 2026-12-07 (T9/T10). Vereenvoudigde koers + meer voertuie GEBOU 2026-12-07 (T11/T12). Nog nie: kostetabelle en vereenvoudigde koerse vir 2023–2025 (laai uit amptelike bron).
+- Reis-logboek GEBOU 2026-12-07 (T9/T10). Vereenvoudigde koers + meer voertuie GEBOU 2026-12-07 (T11/T12). Kostetabelle + vereenvoudigde koerse 2023–2025 GELAAI 2026-12-07 uit die Staatskoerant (sien §2) — alle jare 2023–2027 het nou skale.
 - Kliënt-keuselys het "Client #26" gewys (las `display_name`, tabel het `name`) — reggemaak op individuele belasting, voorlopige belasting en belastingbetalerprofiele.
 - Buitelandse belastingkrediete (s6quat), buitelandse dividend-vrystelling, berekende verliese oorgedra, enkelbedrae, kapitaalverliese oorgedra.
 - Commander (`frontend-commander`, `modules/commander`) is 'n kopie — NIE bygewerk nie (Ruan: moenie aanraak tot die naamskuif nie).

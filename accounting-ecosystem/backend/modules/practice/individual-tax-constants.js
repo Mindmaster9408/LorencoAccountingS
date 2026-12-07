@@ -55,8 +55,45 @@ function year(version, o) {
 // Travel allowance cost scale (s8(1)(b), "Rate per Kilometre Schedule").
 // Band: vehicle value (incl. VAT) up to `up_to` (null = above the last band);
 // fixed = R per year, fuel / maint = cents per km — exactly as SARS prints them.
-// 2023–2025 tables are no longer published on sars.gov.za: those years can only
-// use the actual-cost method until the tables are loaded from an official source.
+// 2023–2025 sourced 2026-12-07 from the Government Gazette notices "Fixing of
+// rate per kilometre in respect of motor vehicles" (s8(1)(b)(ii) and (iii)):
+//   2023: GN 1848, GG 46015 (8 March 2022)  — years commencing on/after 1 March 2022
+//   2024: Notice 3112, GG 48162 (3 March 2023) — on/after 1 March 2023
+//   2025: Notice 4456, GG 50243 (1 March 2024) — on/after 1 March 2024
+//         (matches PAYE-GEN-01-G03-A01 rev 17; the SARS 2024-25 eLogbook prints
+//         464c for the simplified rate, but the Gazette and schedule say 484c)
+const TRAVEL_COST_SCALE_2023 = [   // GN 1848, GG 46015 — R95 000 bands, 8 bands only
+    { up_to: 95000,  fixed: 29836,  fuel: 131.7, maint: 40.9 },
+    { up_to: 190000, fixed: 52889,  fuel: 147.0, maint: 51.1 },
+    { up_to: 285000, fixed: 76033,  fuel: 159.7, maint: 56.3 },
+    { up_to: 380000, fixed: 96197,  fuel: 171.8, maint: 61.5 },
+    { up_to: 475000, fixed: 116438, fuel: 183.8, maint: 72.3 },
+    { up_to: 570000, fixed: 137735, fuel: 210.8, maint: 84.9 },
+    { up_to: 665000, fixed: 159031, fuel: 218.0, maint: 105.5 },
+    { up_to: null,   fixed: 159031, fuel: 218.0, maint: 105.5 },
+];
+const TRAVEL_COST_SCALE_2024 = [   // Notice 3112, GG 48162
+    { up_to: 100000, fixed: 33760,  fuel: 141.5, maint: 43.8 },
+    { up_to: 200000, fixed: 60329,  fuel: 158.0, maint: 54.8 },
+    { up_to: 300000, fixed: 86958,  fuel: 171.7, maint: 60.4 },
+    { up_to: 400000, fixed: 110554, fuel: 184.6, maint: 65.9 },
+    { up_to: 500000, fixed: 134150, fuel: 197.6, maint: 77.5 },
+    { up_to: 600000, fixed: 158856, fuel: 226.6, maint: 91.0 },
+    { up_to: 700000, fixed: 183611, fuel: 230.5, maint: 102.1 },
+    { up_to: 800000, fixed: 209685, fuel: 234.3, maint: 113.1 },
+    { up_to: null,   fixed: 209685, fuel: 234.3, maint: 113.1 },
+];
+const TRAVEL_COST_SCALE_2025 = [   // Notice 4456, GG 50243
+    { up_to: 100000, fixed: 34480,  fuel: 151.7, maint: 46.0 },
+    { up_to: 200000, fixed: 61770,  fuel: 169.4, maint: 57.6 },
+    { up_to: 300000, fixed: 89119,  fuel: 184.0, maint: 63.5 },
+    { up_to: 400000, fixed: 113436, fuel: 197.9, maint: 69.3 },
+    { up_to: 500000, fixed: 137752, fuel: 211.8, maint: 81.5 },
+    { up_to: 600000, fixed: 163178, fuel: 243.0, maint: 95.6 },
+    { up_to: 700000, fixed: 188653, fuel: 247.1, maint: 107.3 },
+    { up_to: 800000, fixed: 215447, fuel: 251.2, maint: 118.9 },
+    { up_to: null,   fixed: 215447, fuel: 251.2, maint: 118.9 },
+];
 const TRAVEL_COST_SCALE_2026 = [   // PAYE-GEN-01-G03-A01, effective 1 March 2025
     { up_to: 100000, fixed: 33940,  fuel: 146.7, maint: 47.4 },
     { up_to: 200000, fixed: 60688,  fuel: 163.8, maint: 59.3 },
@@ -83,7 +120,7 @@ const TRAVEL_COST_SCALE_2027 = [   // PAYE-GEN-01-G03-A01 rev 19, effective 1 Ma
 const TAX_YEAR_CONSTANTS = {
 
     // ── 2023 (1 March 2022 – 28 February 2023) ──────────────────────────────
-    2023: year('2023-v2', {
+    2023: year('2023-v3', {
         brackets: [
             { above: 0,       to: 226000,  base: 0,      rate: 0.18 },
             { above: 226000,  to: 353100,  base: 40680,  rate: 0.26 },
@@ -97,22 +134,28 @@ const TAX_YEAR_CONSTANTS = {
         rebates: { primary: 16425, secondary: 9000, tertiary: 2997 },
         medical_credits_monthly: { main_and_first_dependant: 347, additional_dependant: 234 },
         thresholds: { below_65: 91250, age_65_74: 141250, age_75_plus: 157900 },
+        travel_cost_scale: TRAVEL_COST_SCALE_2023,
+        travel_simplified_rate_c: 418,   // GN 1848 GG 46015, on/after 1 March 2022
     }),
 
     // ── 2024 (1 March 2023 – 29 February 2024) ──────────────────────────────
-    2024: year('2024-v2', {
+    2024: year('2024-v3', {
         brackets: BRACKETS_2024_TO_2026,
         rebates: { primary: 17235, secondary: 9444, tertiary: 3145 },
         medical_credits_monthly: { main_and_first_dependant: 364, additional_dependant: 246 },
         thresholds: { below_65: 95750, age_65_74: 148217, age_75_plus: 165689 },
+        travel_cost_scale: TRAVEL_COST_SCALE_2024,
+        travel_simplified_rate_c: 464,   // Notice 3112 GG 48162, on/after 1 March 2023
     }),
 
     // ── 2025 (1 March 2024 – 28 February 2025) — SARS: no changes ───────────
-    2025: year('2025-v2', {
+    2025: year('2025-v3', {
         brackets: BRACKETS_2024_TO_2026,
         rebates: { primary: 17235, secondary: 9444, tertiary: 3145 },
         medical_credits_monthly: { main_and_first_dependant: 364, additional_dependant: 246 },
         thresholds: { below_65: 95750, age_65_74: 148217, age_75_plus: 165689 },
+        travel_cost_scale: TRAVEL_COST_SCALE_2025,
+        travel_simplified_rate_c: 484,   // Notice 4456 GG 50243, on/after 1 March 2024
     }),
 
     // ── 2026 (1 March 2025 – 28 February 2026) — SARS: no changes ───────────

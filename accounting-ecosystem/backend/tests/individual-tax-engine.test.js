@@ -203,13 +203,31 @@ describe('travel allowance logbook (phase 2)', () => {
         expect(r.warning_flags).toContain('TRAVEL_ALLOWANCE_NO_LOGBOOK');
     });
 
-    test('2025 has no cost scale loaded → deemed method refused, actual method works', () => {
-        const deemed = calc(2025, { income: [inc('salary', 400000), inc('travel_allowance', 100000)], inputs: { travel: car() } });
-        expect(deemed.detail.travel_deduction).toBe(0);
-        expect(deemed.warning_flags).toContain('TRAVEL_COST_SCALE_NOT_LOADED_FOR_YEAR');
-        const actual = calc(2025, { income: [inc('salary', 400000), inc('travel_allowance', 100000)],
-            inputs: { travel: { method: 'actual', total_km: 10000, business_km: 5000, actual_costs: { fuel: 20000 } } } });
-        expect(actual.detail.travel_deduction).toBe(10000);
+    // Gazette scales, R350 000 car, 16 000 of 40 000 km, full year, fuel + maintenance borne:
+    //   2025 (Notice 4456): 113 436 × 0.4 = 45 374.40 + (1.979 + 0.693) × 16 000 = 42 752 → 88 126.40
+    //   2024 (Notice 3112): 110 554 × 0.4 = 44 221.60 + (1.846 + 0.659) × 16 000 = 40 080 → 84 301.60
+    //   2023 (GN 1848, R285 001–R380 000 band): 96 197 × 0.4 = 38 478.80 + (1.718 + 0.615) × 16 000 = 37 328 → 75 806.80
+    test.each([[2025, 88126.4], [2024, 84301.6], [2023, 75806.8]])('%i Gazette cost scale: R350 000 car → R%d', (year, expected) => {
+        const r = calc(year, { income: [inc('salary', 400000), inc('travel_allowance', 100000)], inputs: { travel: car() } });
+        expect(r.detail.travel_deduction).toBe(expected);
+        expect(r.warning_flags).not.toContain('TRAVEL_COST_SCALE_NOT_LOADED_FOR_YEAR');
+    });
+
+    test('2023 uses R95 000 bands: R95 000 is band 1, R95 001 band 2, above R665 000 = last band', () => {
+        const scale = getConstants(2023).travel_cost_scale;
+        const one = (value) => E.vehicleClaim({ method: 'deemed', vehicle_value: value, total_km: 10000, business_km: 10000 }, scale, 0);
+        expect(one(95000).claim).toBe(47096);   // 29 836 + (131.7c + 40.9c = 172.6c) × 10 000 km = R17 260
+        expect(one(95001).claim).toBe(72699);   // 52 889 + 198.1c × 10 000 = R19 810
+        expect(one(900000).claim).toBe(191381);  // 159 031 + 323.5c × 10 000 = R32 350
+    });
+
+    test('a year without a cost scale refuses the deemed method; actual still works', () => {
+        const deemed = E.travelDeduction({ allowance: 100000, travel: car(), scale: null });
+        expect(deemed.deduction).toBe(0);
+        expect(deemed.warnings).toContain('TRAVEL_COST_SCALE_NOT_LOADED_FOR_YEAR');
+        const actual = E.travelDeduction({ allowance: 100000, scale: null,
+            travel: { method: 'actual', total_km: 10000, business_km: 5000, actual_costs: { fuel: 20000 } } });
+        expect(actual.deduction).toBe(10000);
     });
 
     test('above the top band uses the top band (2027 maintenance 126.9c as printed)', () => {
@@ -283,11 +301,17 @@ describe('simplified rate (reimbursive allowance, no other compensation)', () =>
         expect(b.warning_flags).toContain('TRAVEL_SIMPLIFIED_NOT_ALLOWED_OTHER_COMPENSATION');
         expect(b.detail.travel_deduction).toBe(4000);   // logbook used instead
     });
-    test('years without a loaded simplified rate refuse it', () => {
-        const r = calc(2025, { income: [inc('salary', 300000), inc('reimbursive_travel', 10000)],
+    test.each([[2025, 4840], [2024, 4640], [2023, 4180]])('%i Gazette simplified rate: 1 000 km → R%d', (year, expected) => {
+        // 484c (Notice 4456) / 464c (Notice 3112) / 418c (GN 1848)
+        const r = calc(year, { income: [inc('salary', 300000), inc('reimbursive_travel', 10000)],
             inputs: { reimbursive: { business_km: 1000, simplified: true } } });
-        expect(r.warning_flags).toContain('TRAVEL_SIMPLIFIED_RATE_NOT_LOADED_FOR_YEAR');
-        expect(r.detail.travel_deduction).toBe(0);
+        expect(r.detail.travel_method).toBe('simplified');
+        expect(r.detail.travel_deduction).toBe(expected);
+    });
+    test('a year without a loaded simplified rate refuses it', () => {
+        const r = E.travelDeduction({ reimbursive: 10000, reimb: { business_km: 1000, simplified: true }, scale: null, simplifiedRateC: null });
+        expect(r.warnings).toContain('TRAVEL_SIMPLIFIED_RATE_NOT_LOADED_FOR_YEAR');
+        expect(r.deduction).toBe(0);
     });
 });
 
