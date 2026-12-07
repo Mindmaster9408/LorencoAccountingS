@@ -1,0 +1,52 @@
+# Oudit-gids — Firmflow: individuele belastingopgawes (ITR12)
+
+**Laas bygewerk:** 2026-12-07 · **Uitspraak:** Amper (sien §5)
+
+## 1. Reëls wat nie mag breek nie
+
+| # | Reël | Waar afgedwing |
+|---|---|---|
+| T1 | Jaarsleutel = die jaar se EINDjaar (2026 = 1 Mrt 2025 – 28 Feb 2026). | `modules/practice/individual-tax-constants.js` |
+| T2 | 'n Jaar wat nie in die tabel is nie, word GEWEIER (422 `TAX_YEAR_UNSUPPORTED`). Nooit stilweg 'n ander jaar se syfers nie. | `individual-tax-calculations.js` run-draft |
+| T3 | Skale: belasting = basis + koers × (inkomste − "above"-syfer), presies soos SARS dit druk. | `computeTaxFromBrackets` |
+| T4 | Volgorde: inkomste → vrystellings (plaaslike dividende; SA-rente tot R23 800 / R34 500 op 65+) → ander aftrekkings → aftreebydraes (s11F: min(eis, 27,5% × maks(vergoeding, A), plafon, A)) → + belasbare kapitaalwins (40% × (wins − uitsluiting)) → s18A-donasies (maks 10%) → skale → kortings (ouderdom op die laaste dag van Feb) → s6A + s6B mediese krediete (nie terugbetaalbaar nie) → − PAYE − voorlopige belasting. | `individual-tax-engine.js` |
+| T5 | Ouderdom: gevangde geboortedatum, anders uit die profiel se SA ID-nommer (Luhn-kontrole). Onbekend = net primêre korting + waarskuwing. | `dobFromSaId`, `ageAtYearEnd` |
+| T6 | Mediese skemafooie, maande, afhanklikes, gestremdheid, voorlopige belasting en oordragte = "Tax inputs" op die bediener (`practice_individual_tax_returns.settings.tax_inputs`). Niks in die blaaier nie (Part D). Elke verandering word gelog met die vorige waardes. | `PUT /individual-tax/:id/tax-inputs` |
+| T7 | "Medical"-aftrekkings = uit-die-sak mediese uitgawes (s6B); skemafooie gaan by Tax inputs. | engine + UI-etikette |
+| T8 | Elke berekening is 'n nuwe weergawe; vorige weergawes bly. | run-draft |
+
+## 2. Syfers en bronne (nagegaan 2026-12-07)
+
+| Jaar | Primêr / sekondêr / tersiêr | Mediese krediet p.m. | Aftreeplafon | KWB-uitsluiting |
+|---|---|---|---|---|
+| 2023 | 16 425 / 9 000 / 2 997 | 347 / 234 | 350 000 | 40 000 |
+| 2024–2026 | 17 235 / 9 444 / 3 145 | 364 / 246 | 350 000 | 40 000 |
+| 2027 | 17 820 / 9 765 / 3 249 | 376 / 254 | **430 000** | **50 000** |
+
+Bronne: SARS "Rates of Tax for Individuals", "Medical Tax Credit Rates", "Interest and dividends", "Capital Gains Tax", SARS Budget 2026 Tax Guide.
+Nuwe jaar: kopieer die vorige blok, werk elke syfer by, voeg 'n goue toets by.
+
+## 3. Toetse
+
+| Wat | Lêer | Laaste uitslag |
+|---|---|---|
+| Goue gevalle met die hand uitgewerk (skale, grense, drempels, ouderdom, rente, mediese 25%/33,3%, s11F, s18A, KWB, voorlopig) | `tests/individual-tax-engine.test.js` | 18/18 |
+| E2E: skep opgawe → inkomste → inputs → berekening (R15 000 terugbetaling) → 2028 geweier → ander maatskappy geblok → gekanselleer gesluit → hersieningspak → oudit | `scripts/e2e/firmflow_individual_tax_e2e.js` | 28/28 co 51 |
+
+## 4. Bevindinge en status
+
+| Item | Status |
+|---|---|
+| "+ New Return" het niks gedoen nie (venster het `.show` nodig gehad; bladsy het net `hidden` verwyder) — 12 Firmflow-bladsye, 42 vensters | Reggemaak 2026-12-07: `.modal-toggle`-merker + CSS; ook ontbrekende `.modal-box`/`.modal-footer`/`.btn-secondary`-style |
+| Berekening was 'n geraamte (geen ouderdom, mediese krediete, rente, KWB, plafonne) | Herbou 2026-12-07 (T4) |
+| 2023-kortings was 2022-syfers | Reggemaak |
+| Onbekende jaar → stilweg 2026 | Reggemaak (T2) |
+| Skale een rand af (237 101 i.p.v. 237 100) | Reggemaak (T3) |
+| Geen toetse | 18 jest + 28 E2E |
+
+## 5. TODO / nie gemodelleer nie
+
+- Reistoelae-logboek (vaste koste-tabel) — fase 2; tans word 'n reis-aftrekking aanvaar soos gevang (waarskuwing).
+- Buitelandse belastingkrediete (s6quat), buitelandse dividend-vrystelling, berekende verliese oorgedra, enkelbedrae, kapitaalverliese oorgedra.
+- Commander (`frontend-commander`, `modules/commander`) is 'n kopie — NIE bygewerk nie (Ruan: moenie aanraak tot die naamskuif nie).
+- Ou DB-tabelle (`practice_tax_year_configs`) is leeg; 'n AKTIEWE DB-config oorskryf skale/kortings/plafonne indien iemand een aanskakel.

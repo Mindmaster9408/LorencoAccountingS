@@ -415,8 +415,64 @@
         if (tabKey === 'income')        loadIncome();
         if (tabKey === 'deductions')    loadDeductions();
         if (tabKey === 'events')        loadEvents();
-        if (tabKey === 'calculations')  loadCalculations();
+        if (tabKey === 'calculations')  { loadTaxInputs(); loadCalculations(); }
     }
+
+    // ── Tax inputs (2026-12-07) — server-side, on the return ──────────────────
+
+    var _TI_FIELDS = {
+        date_of_birth: 'itTiDob', medical_months: 'itTiMonths', medical_dependants: 'itTiDeps',
+        medical_scheme_fees: 'itTiFees', provisional_tax_paid: 'itTiProv',
+        retirement_carry_forward: 'itTiRaCf', donations_carry_forward: 'itTiDonCf',
+    };
+
+    async function loadTaxInputs() {
+        if (!_activeReturn) return;
+        hide('itTiError');
+        try {
+            var res = await PracticeAPI.fetch(_BASE + '/' + _activeReturn.id + '/tax-inputs');
+            if (!res.ok) throw new Error('Failed to load tax inputs');
+            var ti = (await res.json()).tax_inputs || {};
+            Object.keys(_TI_FIELDS).forEach(function (k) {
+                document.getElementById(_TI_FIELDS[k]).value = ti[k] != null ? ti[k] : '';
+            });
+            document.getElementById('itTiDisability').checked = !!ti.disability;
+        } catch (e) {
+            var el = document.getElementById('itTiError');
+            el.textContent = e.message || 'Failed to load tax inputs';
+            el.classList.remove('hidden');
+        }
+    }
+
+    async function itSaveTaxInputs() {
+        if (!_activeReturn) return;
+        var body = {};
+        Object.keys(_TI_FIELDS).forEach(function (k) {
+            var v = document.getElementById(_TI_FIELDS[k]).value;
+            body[k] = v === '' ? null : v;
+        });
+        body.disability = document.getElementById('itTiDisability').checked;
+        var btn = document.getElementById('itTiSaveBtn');
+        btn.disabled = true;
+        hide('itTiError');
+        try {
+            var res = await PracticeAPI.fetch(_BASE + '/' + _activeReturn.id + '/tax-inputs', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            });
+            var d = await res.json();
+            if (!res.ok) throw new Error(d.error || 'Failed to save tax inputs');
+            PracticeAPI.showToast('Tax inputs saved — run the calculation again to use them.');
+        } catch (e) {
+            var el = document.getElementById('itTiError');
+            el.textContent = e.message || 'Failed to save tax inputs';
+            el.classList.remove('hidden');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+    window.itSaveTaxInputs = itSaveTaxInputs;
 
     // ── Checklist items ────────────────────────────────────────────────────────
 

@@ -22,16 +22,14 @@ const express = require('express');
 const router  = express.Router();
 const { supabase }        = require('../../config/database');
 const { auditFromReq }    = require('../../middleware/audit');
-const { getConstants, computeTaxFromBrackets, CONSTANTS_VERSION } = require('./individual-tax-constants');
+const { getConstants, CONSTANTS_VERSION } = require('./individual-tax-constants');
+const { calculateIndividualTax } = require('./individual-tax-engine');
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const CALC_STATUSES = [
     'draft', 'ready_for_review', 'reviewed', 'approved', 'rejected', 'cancelled',
 ];
-
-// Income types that imply an IRP5 / employment income certificate
-const IRP5_INCOME_TYPES = ['salary', 'pension', 'annuity'];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -73,250 +71,86 @@ async function logCalcEvent(cid, calcId, returnId, eventType, extras = {}) {
 
 async function runDraftCalculation(cid, taxReturn) {
     const returnId = taxReturn.id;
-    const taxYear  = taxReturn.tax_year;
+    const taxYear  = Number(taxReturn.tax_year);
 
-    // Fetch income entries
-    const { data: incomeEntries } = await supabase
-        .from('practice_individual_tax_income_entries')
-        .select('income_type, gross_amount, tax_withheld')
-        .eq('tax_return_id', returnId)
-        .eq('company_id', cid);
+    // No silent fallback to another year's figures (2026-12-07).
+    const jsConstants = getConstants(taxYear);
+    if (!jsConstants) {
+        throw Object.assign(new Error('There are no tax tables for the ' + taxYear + ' year of assessment yet. ' +
+            'Supported years: ' + require('./individual-tax-constants').SUPPORTED_TAX_YEARS.join(', ') + '.'), { code: 'TAX_YEAR_UNSUPPORTED' });
+    }
 
-    // Fetch deduction entries
-    const { data: deductionEntries } = await supabase
-        .from('practice_individual_tax_deduction_entries')
-        .select('deduction_type, amount')
-        .eq('tax_return_id', returnId)
-        .eq('company_id', cid);
+    const [incomeRes, dedRes, profRes] = await Promise.all([
+        supabase.from('practice_individual_tax_income_entries')
+            .select('income_type, gross_amount, tax_withheld')
+            .eq('tax_return_id', returnId).eq('company_id', cid),
+        supabase.from('practice_individual_tax_deduction_entries')
+            .select('deduction_type, amount')
+            .eq('tax_return_id', returnId).eq('company_id', cid),
+        taxReturn.taxpayer_profile_id
+            ? supabase.from('practice_taxpayer_profiles').select('id_number')
+                .eq('id', taxReturn.taxpayer_profile_id).eq('company_id', cid).maybeSingle()
+            : Promise.resolve({ data: null, error: null }),
+    ]);
+    for (const r of [incomeRes, dedRes, profRes]) if (r.error) throw r.error;
 
-    const income     = incomeEntries     || [];
-    const deductions = deductionEntries  || [];
+    // ── Tax tables: the JS year table, overlaid by an ACTIVE DB config when one exists ──
+    let constants = jsConstants;
+    let source = 'js';
+    let tableVersion = jsConstants.version;
+    const { data: dbConfigs, error: cfgErr } = await supabase
+        .from('practice_tax_year_configs')
+        .select('*')
+        .eq('tax_year', taxYear)
+        .eq('status', 'active')
+        .eq('country_code', 'ZA')
+        .or('company_id.is.null,company_id.eq.' + cid)
+        .order('company_id', { ascending: false, nullsFirst: false })
+        .limit(1);
+    if (cfgErr) throw cfgErr;
+    if (dbConfigs && dbConfigs.length > 0) {
+        const cfg = dbConfigs[0];
+        const { data: dbBrackets, error: bErr } = await supabase
+            .from('practice_tax_brackets').select('*').eq('config_id', cfg.id).order('bracket_order');
+        if (bErr) throw bErr;
+        const n = (v, d) => (v != null && v !== '' && Number.isFinite(parseFloat(v)) ? parseFloat(v) : d);
+        constants = Object.assign({}, jsConstants, {
+            version: cfg.config_name || jsConstants.version,
+            brackets: (dbBrackets && dbBrackets.length > 0)
+                ? dbBrackets.map(b => ({ above: n(b.lower_bound, 0), to: b.upper_bound != null ? n(b.upper_bound, null) : null,
+                                          base: n(b.base_tax, 0), rate: n(b.marginal_rate, 0) / 100 }))
+                : jsConstants.brackets,
+            rebates: {
+                primary:   n(cfg.primary_rebate,   jsConstants.rebates.primary),
+                secondary: n(cfg.secondary_rebate, jsConstants.rebates.secondary),
+                tertiary:  n(cfg.tertiary_rebate,  jsConstants.rebates.tertiary),
+            },
+            medical_credits_monthly: {
+                main_and_first_dependant: n(cfg.medical_credit_main_member,   jsConstants.medical_credits_monthly.main_and_first_dependant),
+                additional_dependant:     n(cfg.medical_credit_additional_dep, jsConstants.medical_credits_monthly.additional_dependant),
+            },
+            retirement: {
+                pct: n(cfg.retirement_annuity_pct_limit, jsConstants.retirement.pct * 100) / 100,
+                cap: n(cfg.retirement_annuity_annual_cap, jsConstants.retirement.cap),
+            },
+            donations_pct: n(cfg.donations_pct_limit, jsConstants.donations_pct * 100) / 100,
+        });
+        source = 'db';
+        tableVersion = cfg.config_name || ('DB config ' + cfg.id);
+    }
 
-    // ── Accumulate input totals ──────────────────────────────────────────────
-    let gross_income_total  = 0;
-    let paye_withheld       = 0;
-    income.forEach(function (e) {
-        gross_income_total += parseFloat(e.gross_amount  || 0);
-        paye_withheld      += parseFloat(e.tax_withheld  || 0);
+    const inputs = (taxReturn.settings && taxReturn.settings.tax_inputs) || {};
+    const result = calculateIndividualTax({
+        taxYear, constants,
+        income: incomeRes.data || [],
+        deductions: dedRes.data || [],
+        inputs,
+        idNumber: profRes.data ? profRes.data.id_number : null,
     });
 
-    let deduction_total = 0;
-    deductions.forEach(function (e) {
-        deduction_total += parseFloat(e.amount || 0);
-    });
-
-    // Round all inputs to 2dp
-    gross_income_total = Math.round(gross_income_total * 100) / 100;
-    paye_withheld      = Math.round(paye_withheld      * 100) / 100;
-    deduction_total    = Math.round(deduction_total    * 100) / 100;
-
-    // Foundation: subtract deductions directly (caps NOT enforced in CB28 — CB29 adds cap tables)
-    const taxable_after_deductions = Math.max(0, Math.round((gross_income_total - deduction_total) * 100) / 100);
-
-    // ── Fetch tax constants — DB first, JS fallback ──────────────────────────
-    // 1. Try active DB config for this tax year (global scope first, company-specific if exists)
-    // 2. Fallback: JS hardcoded constants (individual-tax-constants.js)
-    // 3. Neither: limited calculation, warnings added
-
-    let constants      = null;
-    let tableVersion   = 'MISSING';
-    let constantSource = 'none';   // 'db' | 'js_fallback' | 'none'
-
-    try {
-        // Prefer company-specific active config, then global active config
-        const { data: dbConfigs } = await supabase
-            .from('practice_tax_year_configs')
-            .select('*')
-            .eq('tax_year',     taxYear)
-            .eq('status',       'active')
-            .eq('country_code', 'ZA')
-            .or('company_id.is.null,company_id.eq.' + cid)
-            .order('company_id', { ascending: false, nullsFirst: false })   // company-specific first
-            .limit(1);
-
-        if (dbConfigs && dbConfigs.length > 0) {
-            const dbCfg = dbConfigs[0];
-
-            // Load brackets for this config
-            const { data: dbBrackets } = await supabase
-                .from('practice_tax_brackets')
-                .select('*')
-                .eq('config_id', dbCfg.id)
-                .order('bracket_order');
-
-            const brackets = (dbBrackets || []).map(function (b) {
-                return {
-                    from: parseFloat(b.lower_bound),
-                    to:   b.upper_bound != null ? parseFloat(b.upper_bound) : null,
-                    base: parseFloat(b.base_tax),
-                    rate: parseFloat(b.marginal_rate) / 100,   // stored as %, needs decimal
-                };
-            });
-
-            constants = {
-                version:  dbCfg.config_name,
-                brackets: brackets,
-                rebates:  {
-                    primary:   dbCfg.primary_rebate   != null ? parseFloat(dbCfg.primary_rebate)   : 0,
-                    secondary: dbCfg.secondary_rebate != null ? parseFloat(dbCfg.secondary_rebate) : 0,
-                    tertiary:  dbCfg.tertiary_rebate  != null ? parseFloat(dbCfg.tertiary_rebate)  : 0,
-                },
-                thresholds: {
-                    under_65:  dbCfg.tax_threshold_under_65 != null ? parseFloat(dbCfg.tax_threshold_under_65) : 0,
-                    '65_to_74': dbCfg.tax_threshold_65_to_74 != null ? parseFloat(dbCfg.tax_threshold_65_to_74) : 0,
-                    '75_plus':  dbCfg.tax_threshold_75_plus  != null ? parseFloat(dbCfg.tax_threshold_75_plus)  : 0,
-                },
-                _db_config_id: dbCfg.id,
-            };
-            tableVersion   = dbCfg.config_name;
-            constantSource = 'db';
-        }
-    } catch (dbErr) {
-        // DB lookup failure — fall through to JS constants
-        constantSource = 'js_fallback';
-    }
-
-    // JS fallback if DB had no active config
-    if (!constants) {
-        const jsConsts = getConstants(taxYear);
-        if (jsConsts) {
-            constants      = jsConsts;
-            tableVersion   = jsConsts.version || '?';
-            constantSource = 'js_fallback';
-        }
-    }
-
-    const hasBrackets  = !!(constants && constants.brackets && constants.brackets.length > 0);
-
-    // ── Apply tax brackets ───────────────────────────────────────────────────
-    let normal_tax_before_rebates = null;
-    let primary_rebate            = null;
-    let tax_after_rebates         = null;
-
-    if (hasBrackets && taxable_after_deductions > 0) {
-        normal_tax_before_rebates = computeTaxFromBrackets(taxable_after_deductions, constants.brackets);
-        primary_rebate            = constants.rebates.primary;
-        tax_after_rebates         = Math.max(0, Math.round((normal_tax_before_rebates - primary_rebate) * 100) / 100);
-    }
-
-    // ── Estimated payable / refund ───────────────────────────────────────────
-    let estimated_tax_payable = null;
-    let estimated_refund      = null;
-
-    if (tax_after_rebates !== null) {
-        const diff = Math.round((tax_after_rebates - paye_withheld) * 100) / 100;
-        if (diff >= 0) {
-            estimated_tax_payable = diff;
-            estimated_refund      = 0;
-        } else {
-            estimated_tax_payable = 0;
-            estimated_refund      = Math.abs(diff);
-        }
-    }
-
-    // ── Build calculation lines ──────────────────────────────────────────────
-    const lines = [];
-    lines.push({ label: 'Gross Income (sum of all income entries)',  amount: gross_income_total,  note: income.length + ' income entry/entries' });
-    lines.push({ label: 'Total Deductions (caps NOT applied — CB29)', amount: deduction_total,    note: deductions.length + ' deduction entry/entries. Deduction caps, RA 15% rule, and s18A cap not yet enforced.' });
-    lines.push({ label: 'Taxable Income (before deduction caps)',    amount: taxable_after_deductions, note: 'Gross minus deductions. Foundation-level — CB29 will apply statutory caps.' });
-
-    if (normal_tax_before_rebates !== null) {
-        lines.push({ label: 'Normal Tax Before Rebates',            amount: normal_tax_before_rebates, note: 'Applied ' + (constants.version || 'unknown') + ' SARS brackets. DRAFT — verify with accountant.' });
-        lines.push({ label: 'Less: Primary Rebate',                 amount: primary_rebate,           note: (constants.version || 'unknown') + ' primary rebate. Age-related secondary/tertiary rebates not applied — age not captured.' });
-        lines.push({ label: 'Tax After Rebates',                    amount: tax_after_rebates,        note: '' });
-    } else {
-        lines.push({ label: 'Tax Calculation', amount: null, note: 'No tax table available for year ' + taxYear + '. Tax could not be computed.' });
-    }
-
-    lines.push({ label: 'Less: PAYE Withheld (from income entries)', amount: paye_withheld, note: 'Sum of tax_withheld from income entries.' });
-
-    if (estimated_tax_payable !== null) {
-        lines.push({ label: 'Estimated Tax Payable to SARS',         amount: estimated_tax_payable, note: 'DRAFT — requires full accountant review before submission.' });
-        lines.push({ label: 'Estimated Refund from SARS',            amount: estimated_refund,      note: 'DRAFT — requires full accountant review before submission.' });
-    }
-
-    // ── Build warning flags ──────────────────────────────────────────────────
-    const warnings = ['DRAFT_TAX_TABLE_REQUIRES_REVIEW', 'REVIEW_REQUIRED'];
-
-    if (gross_income_total === 0) {
-        warnings.push('NO_INCOME_DATA');
-    }
-
-    const hasIrp5Income = income.some(function (e) { return IRP5_INCOME_TYPES.includes(e.income_type); });
-    if (!hasIrp5Income) {
-        warnings.push('MISSING_IRP5_INCOME_ENTRY');
-    }
-
-    const hasTravelIncome  = income.some(function (e)     { return e.income_type === 'travel'; });
-    const hasTravelDed     = deductions.some(function (e) { return e.deduction_type === 'travel'; });
-    if (hasTravelIncome || hasTravelDed) {
-        warnings.push('TRAVEL_LOGBOOK_NOT_CALCULATED');
-    }
-
-    const hasRentalIncome = income.some(function (e) { return e.income_type === 'rental'; });
-    if (hasRentalIncome) {
-        warnings.push('RENTAL_INCOME_NOT_DETAILED');
-    }
-
-    const hasCgtIncome = income.some(function (e) { return e.income_type === 'capital_gain'; });
-    if (hasCgtIncome) {
-        warnings.push('CGT_NOT_DETAILED');
-    }
-
-    const hasRaDed = deductions.some(function (e) { return e.deduction_type === 'retirement_annuity'; });
-    if (hasRaDed) {
-        warnings.push('RA_DEDUCTION_CAP_NOT_ENFORCED');
-    }
-
-    const hasMedDed = deductions.some(function (e) { return e.deduction_type === 'medical'; });
-    if (hasMedDed) {
-        warnings.push('MEDICAL_TAX_CREDIT_NOT_APPLIED');
-    }
-
-    if (!hasBrackets) {
-        warnings.push('TAX_CONSTANTS_MISSING_CALC_LIMITED');
-    }
-
-    if (constantSource === 'js_fallback') {
-        warnings.push('DB_TAX_CONFIG_NOT_FOUND_USING_JS_FALLBACK');
-    }
-
-    // ── Build assumptions list ───────────────────────────────────────────────
-    const sourceLabel = constantSource === 'db'
-        ? 'DB config: ' + tableVersion
-        : constantSource === 'js_fallback'
-            ? 'JS fallback constants: ' + CONSTANTS_VERSION + ' / ' + tableVersion
-            : 'No tax constants available';
-
-    const assumptions = [
-        'Primary rebate only — secondary (65+) and tertiary (75+) rebates not applied (age not captured).',
-        'Medical tax credits not applied — member count not available at this foundation level.',
-        'Deduction caps not enforced — RA 15% cap, s18A 10% cap, travel fixed-cost tables not applied.',
-        'Provisional tax paid not deducted — must be entered manually on the calculation.',
-        'Tax table source: ' + sourceLabel + '. Verify SARS published rates for this year.',
-    ];
-
-    return {
-        gross_income_total,
-        taxable_income_total:     gross_income_total,   // foundation: no exclusions yet
-        deduction_total,
-        taxable_after_deductions,
-        normal_tax_before_rebates,
-        primary_rebate,
-        secondary_rebate:         null,   // not applied — age not captured
-        tertiary_rebate:          null,
-        medical_tax_credit:       null,   // not applied — member count not captured
-        additional_medical_credit:null,
-        tax_after_rebates,
-        paye_withheld,
-        provisional_tax_paid:     null,
-        estimated_tax_payable,
-        estimated_refund,
-        tax_table_version:        (constantSource === 'db' ? '[DB] ' : '[JS] ') + tableVersion,
-        warning_flags:            warnings,
-        calculation_lines:        lines,
-        assumptions,
-    };
+    result.tax_table_version = (source === 'db' ? '[DB] ' : '[JS] ') + tableVersion;
+    result.assumptions.push('Tax table: ' + (source === 'db' ? 'active DB config "' + tableVersion + '"' : 'built-in SARS figures ' + tableVersion + ' (' + CONSTANTS_VERSION + ')') + '.');
+    return result;
 }
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
@@ -542,6 +376,7 @@ router.post('/:returnId/calculations/run-draft', async (req, res) => {
 
         res.status(201).json({ calculation: calc });
     } catch (err) {
+        if (err && err.code === 'TAX_YEAR_UNSUPPORTED') return res.status(422).json({ error: err.message, code: err.code });
         res.status(500).json({ error: err.message });
     }
 });

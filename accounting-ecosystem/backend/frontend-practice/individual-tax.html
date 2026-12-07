@@ -184,6 +184,12 @@
         .it-event-time  { color: var(--text-muted); font-size: 11px; }
 
         /* ── Form grid inside modal ── */
+        .it-tax-inputs { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+        .it-ti-title { font-size: 0.85rem; font-weight: 700; color: var(--accent); margin-bottom: 10px; }
+        .it-ti-hint { font-size: 0.72rem; font-weight: 400; color: var(--text-muted); text-transform: none; letter-spacing: 0; }
+        .it-ti-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 12px; }
+        .it-ti-check { justify-content: flex-end; }
+        .it-ti-check label { display: flex; align-items: center; gap: 6px; text-transform: none; font-size: 0.8rem; }
         .it-form-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -415,7 +421,7 @@
 <!-- ═══════════════════════════════════════════════════════════
      CREATE RETURN MODAL
 ════════════════════════════════════════════════════════════ -->
-<div class="modal-overlay hidden" id="itCreateModal" onclick="closeCreateModal()">
+<div class="modal-overlay modal-toggle hidden" id="itCreateModal" onclick="closeCreateModal()">
     <div class="modal-box" onclick="event.stopPropagation()" style="max-width:560px">
         <div class="modal-header">
             <div class="modal-title">New Individual Tax Return</div>
@@ -470,7 +476,7 @@
 <!-- ═══════════════════════════════════════════════════════════
      DETAIL MODAL
 ════════════════════════════════════════════════════════════ -->
-<div class="modal-overlay hidden" id="itDetailModal" onclick="closeDetailModal()">
+<div class="modal-overlay modal-toggle hidden" id="itDetailModal" onclick="closeDetailModal()">
     <div class="modal-box modal-wide" onclick="event.stopPropagation()">
         <div class="modal-header">
             <div class="modal-title" id="itDetailTitle">Return Details</div>
@@ -613,12 +619,12 @@
                                 <option value="salary">Salary</option>
                                 <option value="pension">Pension</option>
                                 <option value="annuity">Annuity</option>
-                                <option value="interest">Interest</option>
-                                <option value="dividends">Dividends</option>
+                                <option value="interest">Interest (SA source)</option>
+                                <option value="dividends">Dividends (local — exempt)</option>
                                 <option value="rental">Rental</option>
                                 <option value="business">Business</option>
-                                <option value="capital_gain">Capital Gain</option>
-                                <option value="foreign_income">Foreign Income</option>
+                                <option value="capital_gain">Capital Gain (net gain for the year)</option>
+                                <option value="foreign_income">Foreign Income (incl. foreign interest / dividends)</option>
                                 <option value="other">Other</option>
                             </select>
                         </div>
@@ -663,8 +669,8 @@
                             <label for="itNewDedType">Type <span class="req">*</span></label>
                             <select id="itNewDedType" title="Deduction type">
                                 <option value="">Select type…</option>
-                                <option value="medical">Medical</option>
-                                <option value="retirement_annuity">Retirement Annuity</option>
+                                <option value="medical">Medical — out-of-pocket expenses (not scheme fees)</option>
+                                <option value="retirement_annuity">Retirement fund contributions (RA / pension / provident)</option>
                                 <option value="travel">Travel</option>
                                 <option value="donations">Donations (s18A)</option>
                                 <option value="home_office">Home Office</option>
@@ -675,7 +681,7 @@
                         </div>
                         <div class="form-field">
                             <label for="itNewDedDesc">Description</label>
-                            <input type="text" id="itNewDedDesc" placeholder="e.g. Discovery Health contributions">
+                            <input type="text" id="itNewDedDesc" placeholder="e.g. RA certificate — Allan Gray">
                         </div>
                         <div class="form-field">
                             <label for="itNewDedAmt">Amount</label>
@@ -707,6 +713,49 @@
                 <div class="it-draft-warning">
                     ⚠ DRAFT ESTIMATE — Accountant review required. NOT SARS-final. NOT for submission.
                 </div>
+                <!-- Tax inputs (2026-12-07): stored on the server with the return -->
+                <div class="it-tax-inputs" id="itTaxInputs">
+                    <div class="it-ti-title">Tax inputs <span class="it-ti-hint">— used by the calculation; medical scheme fees go here, out-of-pocket medical costs under Deductions</span></div>
+                    <div class="it-ti-grid">
+                        <div class="form-field">
+                            <label for="itTiDob">Date of birth</label>
+                            <input type="date" id="itTiDob" title="Date of birth">
+                            <span class="it-ti-hint" id="itTiDobHint">Blank = taken from the profile's ID number</span>
+                        </div>
+                        <div class="form-field">
+                            <label for="itTiMonths">Medical scheme months</label>
+                            <input type="number" id="itTiMonths" min="0" max="12" step="1" placeholder="0–12">
+                        </div>
+                        <div class="form-field">
+                            <label for="itTiDeps">Dependants on the scheme</label>
+                            <input type="number" id="itTiDeps" min="0" max="20" step="1" placeholder="excl. taxpayer">
+                        </div>
+                        <div class="form-field">
+                            <label for="itTiFees">Medical scheme fees paid</label>
+                            <input type="number" id="itTiFees" min="0" step="0.01" placeholder="0.00">
+                        </div>
+                        <div class="form-field">
+                            <label for="itTiProv">Provisional tax paid</label>
+                            <input type="number" id="itTiProv" min="0" step="0.01" placeholder="0.00">
+                        </div>
+                        <div class="form-field">
+                            <label for="itTiRaCf">Retirement excess brought forward</label>
+                            <input type="number" id="itTiRaCf" min="0" step="0.01" placeholder="0.00">
+                        </div>
+                        <div class="form-field">
+                            <label for="itTiDonCf">Donations excess brought forward</label>
+                            <input type="number" id="itTiDonCf" min="0" step="0.01" placeholder="0.00">
+                        </div>
+                        <div class="form-field it-ti-check">
+                            <label for="itTiDisability"><input type="checkbox" id="itTiDisability"> Disability (taxpayer, spouse or child)</label>
+                        </div>
+                    </div>
+                    <div class="error-msg hidden" id="itTiError"></div>
+                    <div style="display:flex;justify-content:flex-end;margin-top:8px">
+                        <button type="button" class="btn btn-secondary btn-sm" id="itTiSaveBtn" onclick="itSaveTaxInputs()">Save Tax Inputs</button>
+                    </div>
+                </div>
+
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
                     <div style="font-size:13px;color:var(--text-muted)">Draft calculations for this return</div>
                     <button type="button" class="btn btn-primary btn-sm" id="itRunCalcBtn" onclick="itRunDraftCalc()">Run Draft Calculation</button>
@@ -735,7 +784,7 @@
 <!-- ═══════════════════════════════════════════════════════════
      REVIEW PACK EVENTS MODAL
 ════════════════════════════════════════════════════════════ -->
-<div class="modal-overlay hidden" id="itRpEventsModal" onclick="closeRpEventsModal()">
+<div class="modal-overlay modal-toggle hidden" id="itRpEventsModal" onclick="closeRpEventsModal()">
     <div class="modal-box" onclick="event.stopPropagation()" style="max-width:560px">
         <div class="modal-header">
             <div class="modal-title">Review Pack Events</div>
@@ -749,7 +798,7 @@
 </div>
 
 <!-- Reject review pack modal -->
-<div class="modal-overlay hidden" id="itRpRejectModal" onclick="closeRpRejectModal()">
+<div class="modal-overlay modal-toggle hidden" id="itRpRejectModal" onclick="closeRpRejectModal()">
     <div class="modal-box" onclick="event.stopPropagation()" style="max-width:400px">
         <div class="modal-header">
             <div class="modal-title">Reject Review Pack</div>
@@ -771,7 +820,7 @@
 <!-- ═══════════════════════════════════════════════════════════
      CALCULATION DETAIL MODAL
 ════════════════════════════════════════════════════════════ -->
-<div class="modal-overlay hidden" id="itCalcDetailModal" onclick="closeCalcDetailModal()">
+<div class="modal-overlay modal-toggle hidden" id="itCalcDetailModal" onclick="closeCalcDetailModal()">
     <div class="modal-box modal-wide" onclick="event.stopPropagation()">
         <div class="modal-header">
             <div class="modal-title" id="itCalcDetailTitle">Calculation Detail</div>
@@ -852,7 +901,7 @@
 </div>
 
 <!-- Reject reason modal -->
-<div class="modal-overlay hidden" id="itCalcRejectModal" onclick="closeCalcRejectModal()">
+<div class="modal-overlay modal-toggle hidden" id="itCalcRejectModal" onclick="closeCalcRejectModal()">
     <div class="modal-box" onclick="event.stopPropagation()" style="max-width:400px">
         <div class="modal-header">
             <div class="modal-title">Reject Calculation</div>
@@ -874,7 +923,7 @@
 <!-- ═══════════════════════════════════════════════════════════
      ADD INCOME EDIT MODAL (inline editing)
 ════════════════════════════════════════════════════════════ -->
-<div class="modal-overlay hidden" id="itEditIncomeModal" onclick="closeEditIncomeModal()">
+<div class="modal-overlay modal-toggle hidden" id="itEditIncomeModal" onclick="closeEditIncomeModal()">
     <div class="modal-box" onclick="event.stopPropagation()" style="max-width:480px">
         <div class="modal-header">
             <div class="modal-title">Edit Income Entry</div>
@@ -889,12 +938,12 @@
                         <option value="salary">Salary</option>
                         <option value="pension">Pension</option>
                         <option value="annuity">Annuity</option>
-                        <option value="interest">Interest</option>
-                        <option value="dividends">Dividends</option>
+                        <option value="interest">Interest (SA source)</option>
+                        <option value="dividends">Dividends (local — exempt)</option>
                         <option value="rental">Rental</option>
                         <option value="business">Business</option>
-                        <option value="capital_gain">Capital Gain</option>
-                        <option value="foreign_income">Foreign Income</option>
+                        <option value="capital_gain">Capital Gain (net gain for the year)</option>
+                        <option value="foreign_income">Foreign Income (incl. foreign interest / dividends)</option>
                         <option value="other">Other</option>
                     </select>
                 </div>
@@ -926,7 +975,7 @@
 <!-- ═══════════════════════════════════════════════════════════
      EDIT DEDUCTION MODAL
 ════════════════════════════════════════════════════════════ -->
-<div class="modal-overlay hidden" id="itEditDedModal" onclick="closeEditDedModal()">
+<div class="modal-overlay modal-toggle hidden" id="itEditDedModal" onclick="closeEditDedModal()">
     <div class="modal-box" onclick="event.stopPropagation()" style="max-width:480px">
         <div class="modal-header">
             <div class="modal-title">Edit Deduction Entry</div>
@@ -938,8 +987,8 @@
                 <div class="form-field">
                     <label for="itEditDedType">Type</label>
                     <select id="itEditDedType" title="Deduction type">
-                        <option value="medical">Medical</option>
-                        <option value="retirement_annuity">Retirement Annuity</option>
+                        <option value="medical">Medical — out-of-pocket expenses (not scheme fees)</option>
+                        <option value="retirement_annuity">Retirement fund contributions (RA / pension / provident)</option>
                         <option value="travel">Travel</option>
                         <option value="donations">Donations (s18A)</option>
                         <option value="home_office">Home Office</option>

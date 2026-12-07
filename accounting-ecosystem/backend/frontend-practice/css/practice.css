@@ -192,6 +192,9 @@ body {
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
 .btn-ghost { background: var(--surface); border: 1px solid var(--border); color: var(--text); }
 .btn-ghost:hover { background: var(--surface-hover); }
+/* .btn-secondary was used on several pages without a style (2026-12-07) */
+.btn-secondary { background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+.btn-secondary:hover { background: var(--surface-hover); }
 .btn-success { background: rgba(16,185,129,0.2); border: 1px solid rgba(16,185,129,0.3); color: #6ee7b7; }
 .btn-danger { background: rgba(244,63,94,0.15); border: 1px solid rgba(244,63,94,0.3); color: #fda4af; }
 .btn-sm { padding: 5px 12px; font-size: 0.78rem; }
@@ -279,6 +282,9 @@ tr:hover td { background: rgba(255,255,255,0.02); }
     padding: 20px;
 }
 .modal-overlay.show { display: flex; }
+/* Modals opened by removing .hidden (individual tax, company tax, taxpayer profiles, …)
+   carry .modal-toggle; without this rule they never became visible (2026-12-07). */
+.modal-overlay.modal-toggle:not(.hidden) { display: flex; }
 .modal {
     background: #130d22;
     border: 1px solid var(--border);
@@ -308,6 +314,25 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 }
 .modal-close:hover { background: rgba(244,63,94,0.2); color: #fda4af; }
 .modal-body { padding: 20px 24px 24px; }
+/* .modal-box variant used by the tax / profile pages (same look as .modal) */
+.modal-toggle .modal-box {
+    background: #130d22;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    width: 100%;
+    max-width: 540px;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+}
+.modal-toggle .modal-box.modal-wide { max-width: 1000px; }
+.modal-toggle .modal-title { font-size: 1.1rem; font-weight: 700; }
+.modal-toggle .modal-box .modal-body { display: flex; flex-direction: column; gap: 12px; }
+.modal-toggle .modal-footer { padding: 0 24px 24px; display: flex; justify-content: flex-end; gap: 10px; }
+.modal-toggle .error-msg { background: rgba(244,63,94,0.12); border: 1px solid rgba(244,63,94,0.3); color: #fda4af;
+    border-radius: 8px; padding: 8px 12px; font-size: 0.82rem; }
+.modal-toggle .error-msg.hidden { display: none; }
+.modal-toggle .req { color: #fda4af; }
 
 /* ── Form ── */
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }

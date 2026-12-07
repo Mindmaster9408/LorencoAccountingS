@@ -9,6 +9,7 @@
 const express = require('express');
 const router  = express.Router();
 const { supabase }     = require('../../config/database');
+const { normaliseTaxInputs } = require('./individual-tax-engine');
 const { auditFromReq } = require('../../middleware/audit');
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -739,6 +740,51 @@ router.delete('/:id/deductions/:deductionId', async (req, res) => {
             .eq('company_id', cid);
         if (error) throw error;
         res.json({ ok: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ── GET/PUT /:id/tax-inputs (2026-12-07) ─────────────────────────────────────
+// Per-return inputs the calculation needs that are not income/deduction lines:
+// date of birth (else from the profile ID number), medical scheme months,
+// dependants and fees, disability, provisional tax paid, carry-forwards.
+// Stored server-side in practice_individual_tax_returns.settings.tax_inputs.
+
+router.get('/:id/tax-inputs', async (req, res) => {
+    const cid      = req.companyId;
+    const returnId = parseInt(req.params.id);
+    const taxReturn = await verifyReturnOwnership(cid, returnId);
+    if (!taxReturn) return res.status(404).json({ error: 'Tax return not found' });
+    res.json({ tax_inputs: (taxReturn.settings && taxReturn.settings.tax_inputs) || {} });
+});
+
+router.put('/:id/tax-inputs', async (req, res) => {
+    const cid      = req.companyId;
+    const returnId = parseInt(req.params.id);
+    const existing = await verifyReturnOwnership(cid, returnId);
+    if (!existing) return res.status(404).json({ error: 'Tax return not found' });
+    if (existing.status === 'cancelled') return res.status(400).json({ error: 'Cannot modify a cancelled return' });
+
+    const { inputs, error: vErr } = normaliseTaxInputs(req.body || {});
+    if (vErr) return res.status(400).json({ error: vErr });
+
+    const settings = Object.assign({}, existing.settings || {}, { tax_inputs: inputs });
+    try {
+        const { data: ret, error } = await supabase
+            .from('practice_individual_tax_returns')
+            .update({ settings, updated_at: new Date().toISOString(), updated_by: req.user?.userId || null })
+            .eq('id', returnId)
+            .eq('company_id', cid)
+            .select()
+            .single();
+        if (error) throw error;
+        await logEvent(cid, returnId, 'individual_tax_inputs_updated', {
+            actor_user_id: req.user?.userId,
+            metadata: { previous: (existing.settings && existing.settings.tax_inputs) || null, current: inputs },
+        });
+        await auditFromReq(req, 'individual_tax_inputs_updated', 'practice_individual_tax_returns', returnId);
+        res.json({ tax_inputs: ret.settings.tax_inputs });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }

@@ -171,7 +171,7 @@
 </div>
 
 <!-- ═══ Create Return Modal ═══════════════════════════════════════════════════ -->
-<div class="modal-overlay hidden" id="ctCreateModal" onclick="closeCreateReturnModal()">
+<div class="modal-overlay modal-toggle hidden" id="ctCreateModal" onclick="closeCreateReturnModal()">
     <div class="modal-box" onclick="event.stopPropagation()" style="max-width:520px;">
         <div class="modal-header">
             <div class="modal-title">New Company Tax Return</div>
@@ -224,7 +224,7 @@
 </div>
 
 <!-- ═══ Return Detail Modal ═══════════════════════════════════════════════════ -->
-<div class="modal-overlay hidden" id="ctDetailModal" onclick="closeDetailModal()">
+<div class="modal-overlay modal-toggle hidden" id="ctDetailModal" onclick="closeDetailModal()">
     <div class="modal ct-detail-modal" onclick="event.stopPropagation()">
         <div class="modal-header" style="flex-shrink:0;padding:1rem 1.4rem;">
             <div>
@@ -531,7 +531,7 @@
 </div>
 
 <!-- ═══ Add/Edit Adjustment Modal ════════════════════════════════════════════ -->
-<div class="modal-overlay hidden" id="ctAdjModal" onclick="closeAdjModal()">
+<div class="modal-overlay modal-toggle hidden" id="ctAdjModal" onclick="closeAdjModal()">
     <div class="modal-box" onclick="event.stopPropagation()" style="max-width:480px;">
         <div class="modal-header">
             <div class="modal-title" id="ctAdjModalTitle">Add Adjustment</div>
@@ -595,7 +595,7 @@
 <script src="/practice/js/polyfills.js"></script>
 <script src="/practice/js/auth.js"></script>
 <!-- ═══ Reject Calculation Modal ═══════════════════════════════════════════ -->
-<div class="modal-overlay hidden" id="ctCalcRejectModal" onclick="ctCloseRejectModal()">
+<div class="modal-overlay modal-toggle hidden" id="ctCalcRejectModal" onclick="ctCloseRejectModal()">
     <div class="modal-box" onclick="event.stopPropagation()" style="max-width:420px;">
         <div class="modal-header">
             <div class="modal-title">Reject Calculation</div>
@@ -619,7 +619,7 @@
 </div>
 
 <!-- ═══ Reject Review Pack Modal ══════════════════════════════════════════ -->
-<div class="modal-overlay hidden" id="ctRpRejectModal" onclick="ctCloseRpRejectModal()">
+<div class="modal-overlay modal-toggle hidden" id="ctRpRejectModal" onclick="ctCloseRpRejectModal()">
     <div class="modal-box" onclick="event.stopPropagation()" style="max-width:420px;">
         <div class="modal-header">
             <div class="modal-title">Reject Review Pack</div>

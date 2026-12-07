@@ -142,9 +142,9 @@ router.post('/seed-from-js', async (req, res) => {
                 tax_threshold_under_65:        consts.thresholds?.below_65   || null,
                 tax_threshold_65_to_74:        consts.thresholds?.age_65_74  || null,
                 tax_threshold_75_plus:         consts.thresholds?.age_75_plus || null,
-                retirement_annuity_pct_limit:  27.5,
-                retirement_annuity_annual_cap: 350000,
-                donations_pct_limit:           10.0,
+                retirement_annuity_pct_limit:  (consts.retirement?.pct ?? 0.275) * 100,
+                retirement_annuity_annual_cap: consts.retirement?.cap ?? 350000,
+                donations_pct_limit:           (consts.donations_pct ?? 0.10) * 100,
                 source_note:                   'Seeded from individual-tax-constants.js / ' + (consts.version || 'unknown'),
                 created_by:                    actorId,
                 updated_by:                    actorId,
@@ -167,7 +167,7 @@ router.post('/seed-from-js', async (req, res) => {
                     config_id:      newConfig.id,
                     tax_year:       taxYear,
                     bracket_order:  i + 1,
-                    lower_bound:    b.from,
+                    lower_bound:    b.above != null ? b.above : b.from,   // SARS "above" figure
                     upper_bound:    b.to || null,
                     base_tax:       b.base,
                     marginal_rate:  b.rate * 100,   // stored as percentage
