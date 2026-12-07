@@ -114,6 +114,77 @@ function additionalMedicalCredit({ fees, mtc, qme, taxableIncome, age65OrDisable
     return r2(0.25 * Math.max(0, base));
 }
 
+// ─── Travel allowance (s8(1)(b)) ─────────────────────────────────────────────
+
+/**
+ * Logbook deduction against a travel allowance (2026-12-07, phase 2).
+ *  deemed: rate/km = fixed cost (× days used / 365) ÷ total km
+ *                  + fuel c/km (only if the taxpayer bore the full fuel cost)
+ *                  + maintenance c/km (only if the taxpayer bore the full maintenance cost)
+ *          claim = rate × business km
+ *  actual: claim = actual vehicle costs × business km ÷ total km
+ * The deduction never exceeds the allowance. No logbook (km) = no deduction.
+ * Also returns the share of the allowance that counts as remuneration
+ * (80%, or 20% when business use is at least 80%).
+ */
+function travelDeduction({ allowance, travel, scale }) {
+    const t = travel || {};
+    const out = { claim: 0, deduction: 0, rate_per_km: null, method: t.method || null, band: null,
+                  business_share: null, remuneration_share: 0.8, warnings: [], note: '' };
+    allowance = num(allowance);
+    const total = num(t.total_km), business = num(t.business_km);
+    const hasLogbook = total > 0 && business > 0;
+
+    if (allowance <= 0) {
+        if (hasLogbook) out.warnings.push('TRAVEL_LOGBOOK_WITHOUT_ALLOWANCE');
+        return out;
+    }
+    if (!hasLogbook) {
+        out.warnings.push('TRAVEL_ALLOWANCE_NO_LOGBOOK');
+        out.note = 'No logbook kilometres captured — the full allowance is taxable.';
+        return out;
+    }
+    if (business > total) {
+        out.warnings.push('TRAVEL_BUSINESS_KM_EXCEEDS_TOTAL');
+        out.note = 'Business km exceed total km — no deduction until the logbook is corrected.';
+        return out;
+    }
+    out.business_share = business / total;
+    if (out.business_share >= 0.8) out.remuneration_share = 0.2;
+
+    if (t.method === 'actual') {
+        const costs = t.actual_costs || {};
+        const totalCost = r2(Object.values(costs).reduce((s, v) => s + num(v), 0));
+        if (totalCost <= 0) { out.warnings.push('TRAVEL_ACTUAL_COSTS_MISSING'); out.note = 'Actual-cost method chosen but no costs captured.'; return out; }
+        out.claim = r2(totalCost * out.business_share);
+        out.note = `Actual costs R${totalCost.toLocaleString('en-ZA')} × ${business.toLocaleString('en-ZA')} / ${total.toLocaleString('en-ZA')} km.`;
+    } else {
+        out.method = 'deemed';
+        if (!Array.isArray(scale) || scale.length === 0) {
+            out.warnings.push('TRAVEL_COST_SCALE_NOT_LOADED_FOR_YEAR');
+            out.note = 'The SARS cost scale for this year is not loaded — use the actual-cost method.';
+            return out;
+        }
+        const value = num(t.vehicle_value);
+        if (value <= 0) { out.warnings.push('TRAVEL_VEHICLE_VALUE_MISSING'); out.note = 'Vehicle value missing — no deduction.'; return out; }
+        const band = scale.find(b => b.up_to == null || value <= b.up_to) || scale[scale.length - 1];
+        const days = t.days_used == null || t.days_used === '' ? 365 : Math.max(0, Math.min(365, Math.floor(num(t.days_used))));
+        const fixed = band.fixed * days / 365;
+        const fuel  = t.fuel_borne === false ? 0 : band.fuel / 100;
+        const maint = t.maintenance_borne === false ? 0 : band.maint / 100;
+        out.band = band;
+        // Claim from the unrounded rate (fixed part as fixed × business/total); the rate is shown to 4 decimals.
+        out.claim = r2(fixed * business / total + (fuel + maint) * business);
+        out.rate_per_km = Math.round((fixed / total + fuel + maint) * 10000) / 10000;
+        out.note = `SARS cost scale: fixed R${band.fixed.toLocaleString('en-ZA')}${days < 365 ? ' × ' + days + '/365 days' : ''} ÷ ${total.toLocaleString('en-ZA')} km` +
+            (fuel ? ` + fuel ${band.fuel}c` : ' (fuel not borne)') + (maint ? ` + maintenance ${band.maint}c` : ' (maintenance not borne)') +
+            ` = R${out.rate_per_km.toFixed(4)}/km × ${business.toLocaleString('en-ZA')} business km.`;
+    }
+    out.deduction = r2(Math.min(out.claim, allowance));
+    if (out.claim > allowance) out.note += ' Limited to the allowance.';
+    return out;
+}
+
 // ─── Main calculation ────────────────────────────────────────────────────────
 
 /**
@@ -155,15 +226,22 @@ function calculateIndividualTax({ taxYear, constants, income = [], deductions = 
     const foreignIncome = byType('foreign_income');
     const otherIncome   = byType('other');
     const capitalGain   = byType('capital_gain');
-    const grossIncome   = r2(remuneration + interest + dividends + rental + business + foreignIncome + otherIncome + capitalGain);
+    const travelAllowance = byType('travel_allowance');
+    const grossIncome   = r2(remuneration + travelAllowance + interest + dividends + rental + business + foreignIncome + otherIncome + capitalGain);
     const payeWithheld  = r2(income.reduce((s, e) => s + num(e.tax_withheld), 0));
 
     const interestCap      = is65 ? C.interest_exemption.age_65_plus : C.interest_exemption.below_65;
     const interestExempt   = r2(Math.min(interest, interestCap));
     const dividendsExempt  = dividends;
-    const incomeExclCgt    = r2(remuneration + (interest - interestExempt) + rental + business + foreignIncome + otherIncome);
+    const incomeExclCgt    = r2(remuneration + travelAllowance + (interest - interestExempt) + rental + business + foreignIncome + otherIncome);
+
+    const travel = travelDeduction({ allowance: travelAllowance, travel: inputs.travel, scale: C.travel_cost_scale });
+    warnings.push(...travel.warnings);
+    // Remuneration for the s11F limit includes 80% (or 20%) of the travel allowance
+    const remunerationForRetirement = r2(remuneration + travelAllowance * travel.remuneration_share);
 
     line('Remuneration (salary, pension, annuity)', remuneration, 'IRP5 / IT3(a) income.');
+    if (travelAllowance) line('Travel allowance (IRP5 3701)', travelAllowance);
     if (interest)      line('Interest (SA source)', interest);
     if (interestExempt) line('Less: interest exemption', -interestExempt, `Up to R${interestCap.toLocaleString('en-ZA')} (${is65 ? '65 and older' : 'under 65'}).`);
     if (dividends)     line('Local dividends — exempt', 0, `R${dividends.toLocaleString('en-ZA')} exempt (dividends tax already withheld). Foreign dividends belong under Foreign income.`);
@@ -173,9 +251,13 @@ function calculateIndividualTax({ taxYear, constants, income = [], deductions = 
     if (otherIncome)   line('Other income', otherIncome);
 
     // ── 3. Other deductions ──────────────────────────────────────────────────
+    if (travelAllowance || travel.warnings.length) {
+        line('Less: travel deduction (logbook)', -travel.deduction, travel.note);
+    }
     const otherDeductions = sumType(deductions, 'amount', OTHER_DEDUCTION_TYPES);
     if (otherDeductions) line('Less: other deductions (as captured)', -otherDeductions, 'Business, rental, travel, home office, wear & tear and other deductions are taken as captured — check they are allowable.');
-    let A = r2(incomeExclCgt - otherDeductions);
+    if (travel.deduction > 0 && deductions.some(e => e.deduction_type === 'travel')) warnings.push('TRAVEL_CLAIMED_TWICE_LOGBOOK_AND_MANUAL');
+    let A = r2(incomeExclCgt - travel.deduction - otherDeductions);
     if (A < 0) { warnings.push('LOSS_BEFORE_RETIREMENT_DEDUCTION_SET_TO_ZERO'); A = 0; }
     line('Income after other deductions', A);
 
@@ -183,12 +265,12 @@ function calculateIndividualTax({ taxYear, constants, income = [], deductions = 
     const raCaptured   = sumType(deductions, 'amount', ['retirement_annuity']);
     const raBroughtFwd = r2(num(inputs.retirement_carry_forward));
     const raClaimed    = r2(raCaptured + raBroughtFwd);
-    const raPctLimit   = r2(C.retirement.pct * Math.max(remuneration, A));
+    const raPctLimit   = r2(C.retirement.pct * Math.max(remunerationForRetirement, A));
     const raAllowed    = r2(Math.max(0, Math.min(raClaimed, raPctLimit, C.retirement.cap, A)));
     const raCarriedFwd = r2(raClaimed - raAllowed);
     if (raClaimed) {
         line('Less: retirement fund contributions', -raAllowed,
-            `Claimed R${raClaimed.toLocaleString('en-ZA')}${raBroughtFwd ? ' (incl. R' + raBroughtFwd.toLocaleString('en-ZA') + ' brought forward)' : ''}; limit = lesser of 27.5% × R${Math.max(remuneration, A).toLocaleString('en-ZA')}, R${C.retirement.cap.toLocaleString('en-ZA')} and income.` +
+            `Claimed R${raClaimed.toLocaleString('en-ZA')}${raBroughtFwd ? ' (incl. R' + raBroughtFwd.toLocaleString('en-ZA') + ' brought forward)' : ''}; limit = lesser of 27.5% × R${Math.max(remunerationForRetirement, A).toLocaleString('en-ZA')}, R${C.retirement.cap.toLocaleString('en-ZA')} and income.` +
             (raCarriedFwd > 0 ? ` R${raCarriedFwd.toLocaleString('en-ZA')} carries forward to next year.` : ''));
     }
 
@@ -276,14 +358,15 @@ function calculateIndividualTax({ taxYear, constants, income = [], deductions = 
         'Medical deduction entries are treated as qualifying out-of-pocket medical expenses; scheme fees come from the Tax inputs.',
         'Employer-paid medical and retirement contributions must already be in the IRP5 income and in the fees / contributions captured.',
         'Capital gain = the year\'s net gain after primary-residence and other exclusions; the annual exclusion is applied here.',
-        'Travel allowance logbook calculation, assessed losses brought forward, lump sums and foreign tax credits are not modelled.',
+        'Travel: fixed travel allowance (IRP5 3701) against a logbook — SARS cost scale or actual costs, one vehicle. Reimbursive allowances / the simplified rate are not modelled.',
+        'Assessed losses brought forward, lump sums and foreign tax credits are not modelled.',
     ];
 
     return {
         age, date_of_birth: dob,
         gross_income_total:        grossIncome,
         taxable_income_total:      r2(grossIncome - interestExempt - dividendsExempt - cgtExclusion),
-        deduction_total:           r2(otherDeductions + raAllowed + donAllowed),
+        deduction_total:           r2(travel.deduction + otherDeductions + raAllowed + donAllowed),
         taxable_after_deductions:  taxableIncome,
         normal_tax_before_rebates: normalTax,
         primary_rebate:            primary,
@@ -303,6 +386,9 @@ function calculateIndividualTax({ taxYear, constants, income = [], deductions = 
             donations_claimed: donClaimed, donations_allowed: donAllowed, donations_carried_forward: donCarriedFwd,
             medical_scheme_fees_credit_full: mtc, additional_medical_credit_full: amtc,
             tax_after_rebates_before_credits: taxAfterRebates,
+            travel_allowance: travelAllowance, travel_method: travel.method, travel_rate_per_km: travel.rate_per_km,
+            travel_claim: travel.claim, travel_deduction: travel.deduction,
+            travel_remuneration_share: travel.remuneration_share, remuneration_for_retirement: remunerationForRetirement,
         },
         warning_flags:     warnings,
         calculation_lines: lines,
@@ -342,7 +428,44 @@ function normaliseTaxInputs(body) {
             out[k] = kind === 'money' ? r2(n) : n;
         }
     }
+    const t = normaliseTravel(body ? body.travel : null);
+    if (t.error) return { error: t.error };
+    out.travel = t.travel;
     return { inputs: out };
+}
+
+const TRAVEL_COST_KEYS = ['fuel', 'maintenance', 'insurance', 'licence', 'finance_charges', 'lease', 'wear_and_tear'];
+
+/** Travel logbook block of the tax inputs (one vehicle). null when nothing captured. */
+function normaliseTravel(t) {
+    if (!t || typeof t !== 'object') return { travel: null };
+    const nonNeg = (k, v) => {
+        if (v === undefined || v === null || v === '') return null;
+        const n = Number(v);
+        if (!Number.isFinite(n) || n < 0) throw new Error(`travel.${k} must be a number of 0 or more`);
+        return n;
+    };
+    try {
+        const method = t.method === 'actual' ? 'actual' : 'deemed';
+        const out = {
+            method,
+            vehicle_value: nonNeg('vehicle_value', t.vehicle_value),
+            days_used:     nonNeg('days_used', t.days_used),
+            total_km:      nonNeg('total_km', t.total_km),
+            business_km:   nonNeg('business_km', t.business_km),
+            fuel_borne:        t.fuel_borne === false || t.fuel_borne === 'false' ? false : true,
+            maintenance_borne: t.maintenance_borne === false || t.maintenance_borne === 'false' ? false : true,
+            actual_costs: {},
+        };
+        if (out.days_used != null && (!Number.isInteger(out.days_used) || out.days_used > 365)) throw new Error('travel.days_used must be a whole number from 0 to 365');
+        if (out.total_km != null && out.business_km != null && out.business_km > out.total_km) throw new Error('travel.business_km cannot be more than travel.total_km');
+        const costs = t.actual_costs || {};
+        for (const k of TRAVEL_COST_KEYS) { const v = nonNeg('actual_costs.' + k, costs[k]); if (v != null) out.actual_costs[k] = r2(v); }
+        const empty = out.vehicle_value == null && out.total_km == null && out.business_km == null && Object.keys(out.actual_costs).length === 0;
+        return { travel: empty ? null : out };
+    } catch (e) {
+        return { error: e.message };
+    }
 }
 
 module.exports = {
@@ -350,6 +473,8 @@ module.exports = {
     normaliseTaxInputs,
     medicalSchemeFeesCredit,
     additionalMedicalCredit,
+    travelDeduction,
+    TRAVEL_COST_KEYS,
     dobFromSaId,
     ageAtYearEnd,
     yearEnd,

@@ -83,6 +83,19 @@ const FICTIONAL_ID = withLuhn('550601580008');
     r = await call('POST', `/individual-tax/${rid}/calculations/run-draft`, {});
     ok(r.status === 201 && Number(r.body.calculation.secondary_rebate) === 0 && r.body.calculation.calculation_version === 2, 'age 46 → no secondary rebate, version 2', r.body.calculation);
 
+    console.log('E2. travel allowance + logbook (phase 2)');
+    r = await call('POST', `/individual-tax/${rid}/income`, { income_type: 'travel_allowance', gross_amount: 120000, description: 'IRP5 3701' });
+    ok(r.status === 201, 'travel allowance R120 000 captured', r.body);
+    r = await call('PUT', `/individual-tax/${rid}/tax-inputs`, { date_of_birth: '1980-01-01', travel: { method: 'deemed', total_km: 100, business_km: 200 } });
+    ok(r.status === 400 && /cannot be more/.test(r.body.error), 'business km above total km refused', r.body);
+    r = await call('PUT', `/individual-tax/${rid}/tax-inputs`, { date_of_birth: '1980-01-01',
+      travel: { method: 'deemed', vehicle_value: 350000, total_km: 40000, business_km: 16000, fuel_borne: true, maintenance_borne: true } });
+    ok(r.status === 200 && r.body.tax_inputs.travel && r.body.tax_inputs.travel.business_km === 16000, 'logbook saved on the server', r.body);
+    r = await call('POST', `/individual-tax/${rid}/calculations/run-draft`, {});
+    const tl = ((r.body.calculation || {}).calculation_lines || []).find(l => /travel deduction/i.test(l.label));
+    ok(r.status === 201 && tl && Number(tl.amount) === -86557.2, 'travel deduction R86 557.20 from the 2026 SARS cost scale', tl);
+    ok(Number(r.body.calculation.deduction_total) === 86557.2, 'deduction total includes the travel deduction', r.body.calculation && r.body.calculation.deduction_total);
+
     console.log('F. unsupported year refused (no silent fallback)');
     r = await call('POST', '/individual-tax', { client_id: cl.id, taxpayer_profile_id: created.profile, tax_year: 2028, return_name: TAG + ' ITR12 2028' });
     const rid28 = (r.body.tax_return || r.body).id; if (rid28) created.returns.push(rid28);
@@ -108,7 +121,7 @@ const FICTIONAL_ID = withLuhn('550601580008');
 
     console.log('H. audit trail');
     const { data: ev } = await supabase.from('practice_individual_tax_events').select('event_type, metadata').eq('tax_return_id', rid).eq('event_type', 'individual_tax_inputs_updated');
-    ok((ev || []).length === 2 && ev.some(e => e.metadata && e.metadata.previous && e.metadata.previous.medical_months === 12), 'inputs changes logged with previous values', ev);
+    ok((ev || []).length === 3 && ev.some(e => e.metadata && e.metadata.previous && e.metadata.previous.medical_months === 12), 'inputs changes logged with previous values', ev);
   } catch (e) {
     fail++; console.error('  ✘ crashed:', e.message);
   } finally {

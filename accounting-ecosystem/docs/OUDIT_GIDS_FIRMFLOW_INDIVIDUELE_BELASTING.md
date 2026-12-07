@@ -14,6 +14,8 @@
 | T6 | Mediese skemafooie, maande, afhanklikes, gestremdheid, voorlopige belasting en oordragte = "Tax inputs" op die bediener (`practice_individual_tax_returns.settings.tax_inputs`). Niks in die blaaier nie (Part D). Elke verandering word gelog met die vorige waardes. | `PUT /individual-tax/:id/tax-inputs` |
 | T7 | "Medical"-aftrekkings = uit-die-sak mediese uitgawes (s6B); skemafooie gaan by Tax inputs. | engine + UI-etikette |
 | T8 | Elke berekening is 'n nuwe weergawe; vorige weergawes bly. | run-draft |
+| T9 | Reistoelae (fase 2): inkomstesoort `travel_allowance` (IRP5 3701) + logboek in Tax inputs (`tax_inputs.travel`, een voertuig). SARS-kostetabel: koers/km = vaste koste × dae/365 ÷ totale km + brandstof (net as self betaal) + onderhoud (net as self betaal, geen onderhoudsplan); eis = koers × besigheids-km. Werklike koste: koste × besigheids-km ÷ totale km. Aftrekking nooit meer as die toelaag nie. Geen logboek = geen aftrekking. Vir s11F tel 80% van die toelaag as vergoeding (20% by ≥80% besigheid). | `travelDeduction` |
+| T10 | Kostetabel net vir 2026 en 2027 gelaai (SARS PDF's). 2023–2025: kostetabel-metode geweier met waarskuwing — gebruik werklike koste. | constants `travel_cost_scale` |
 
 ## 2. Syfers en bronne (nagegaan 2026-12-07)
 
@@ -30,8 +32,8 @@ Nuwe jaar: kopieer die vorige blok, werk elke syfer by, voeg 'n goue toets by.
 
 | Wat | Lêer | Laaste uitslag |
 |---|---|---|
-| Goue gevalle met die hand uitgewerk (skale, grense, drempels, ouderdom, rente, mediese 25%/33,3%, s11F, s18A, KWB, voorlopig) | `tests/individual-tax-engine.test.js` | 18/18 |
-| E2E: skep opgawe → inkomste → inputs → berekening (R15 000 terugbetaling) → 2028 geweier → ander maatskappy geblok → gekanselleer gesluit → hersieningspak → oudit | `scripts/e2e/firmflow_individual_tax_e2e.js` | 28/28 co 51 |
+| Goue gevalle met die hand uitgewerk (skale, grense, drempels, ouderdom, rente, mediese 25%/33,3%, s11F, s18A, KWB, voorlopig, reis-logboek: kostetabel, deeljaar, onderhoudsplan, plafon = toelaag, werklike koste, 2025 sonder tabel) | `tests/individual-tax-engine.test.js` | 27/27 |
+| E2E: skep opgawe → inkomste → inputs → berekening (R15 000 terugbetaling) → reistoelae + logboek (R86 557,20) → 2028 geweier → ander maatskappy geblok → gekanselleer gesluit → hersieningspak → oudit | `scripts/e2e/firmflow_individual_tax_e2e.js` | 33/33 co 51 |
 
 ## 4. Bevindinge en status
 
@@ -46,7 +48,8 @@ Nuwe jaar: kopieer die vorige blok, werk elke syfer by, voeg 'n goue toets by.
 
 ## 5. TODO / nie gemodelleer nie
 
-- Reistoelae-logboek (vaste koste-tabel) — fase 2; tans word 'n reis-aftrekking aanvaar soos gevang (waarskuwing).
+- Reis-logboek GEBOU 2026-12-07 (T9/T10). Nog nie: vergoedende (reimbursive) toelae + vereenvoudigde koers (476c 2026 / 495c 2027), meer as een voertuig, kostetabelle 2023–2025 (laai uit amptelike bron).
+- Kliënt-keuselys het "Client #26" gewys (las `display_name`, tabel het `name`) — reggemaak op individuele belasting, voorlopige belasting en belastingbetalerprofiele.
 - Buitelandse belastingkrediete (s6quat), buitelandse dividend-vrystelling, berekende verliese oorgedra, enkelbedrae, kapitaalverliese oorgedra.
 - Commander (`frontend-commander`, `modules/commander`) is 'n kopie — NIE bygewerk nie (Ruan: moenie aanraak tot die naamskuif nie).
 - Ou DB-tabelle (`practice_tax_year_configs`) is leeg; 'n AKTIEWE DB-config oorskryf skale/kortings/plafonne indien iemand een aanskakel.

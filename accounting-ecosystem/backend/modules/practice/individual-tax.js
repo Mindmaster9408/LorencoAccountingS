@@ -35,6 +35,7 @@ const ITEM_STATUSES = [
 const INCOME_TYPES = [
     'salary', 'pension', 'annuity', 'interest', 'dividends', 'rental',
     'business', 'capital_gain', 'foreign_income', 'other',
+    'travel_allowance',   // IRP5 3701 — logbook deduction via tax inputs (2026-12-07)
 ];
 
 const DEDUCTION_TYPES = [

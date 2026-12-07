@@ -153,6 +153,89 @@ describe('golden returns', () => {
     });
 });
 
+describe('travel allowance logbook (phase 2)', () => {
+    const car = (o = {}) => Object.assign({ method: 'deemed', vehicle_value: 350000, total_km: 40000, business_km: 16000 }, o);
+
+    test('2026 cost scale: R350 000 car, 16 000 of 40 000 km → R86 557.20, tax follows', () => {
+        // band R300 001–R400 000: fixed 111 273, fuel 191.4c, maintenance 71.4c
+        // 111 273 × 16 000/40 000 = 44 509.20; (1.914 + 0.714) × 16 000 = 42 048 → 86 557.20
+        const r = calc(2026, { income: [inc('salary', 480000), inc('travel_allowance', 120000)], inputs: { date_of_birth: '1985-05-05', travel: car() } });
+        expect(r.detail.travel_deduction).toBe(86557.2);
+        expect(r.detail.travel_rate_per_km).toBe(5.4098);
+        expect(r.detail.travel_remuneration_share).toBe(0.8);
+        expect(r.taxable_after_deductions).toBe(513442.8);
+        expect(r.normal_tax_before_rebates).toBe(121706.41);
+        expect(r.tax_after_rebates).toBe(104471.41);
+        expect(r.warning_flags).not.toContain('TRAVEL_ALLOWANCE_NO_LOGBOOK');
+    });
+
+    test('2027: part year (146 days), maintenance plan, 90% business → 20% remuneration share', () => {
+        // band ≤ R230 000: fixed 68 487 × 146/365 = 27 394.80 → × 9 000/10 000 = 24 655.32; fuel 1.484 × 9 000 = 13 356 → 38 011.32
+        const r = calc(2027, {
+            income: [inc('salary', 300000), inc('travel_allowance', 60000)],
+            inputs: { date_of_birth: '1985-05-05', travel: car({ vehicle_value: 200000, days_used: 146, total_km: 10000, business_km: 9000, maintenance_borne: false }) },
+        });
+        expect(r.detail.travel_deduction).toBe(38011.32);
+        expect(r.detail.travel_remuneration_share).toBe(0.2);
+        expect(r.detail.remuneration_for_retirement).toBe(312000);
+    });
+
+    test('the deduction never exceeds the allowance', () => {
+        const r = calc(2026, { income: [inc('salary', 480000), inc('travel_allowance', 20000)], inputs: { travel: car() } });
+        expect(r.detail.travel_claim).toBe(86557.2);
+        expect(r.detail.travel_deduction).toBe(20000);
+    });
+
+    test('actual-cost method: business share of the actual costs', () => {
+        const r = calc(2026, {
+            income: [inc('salary', 400000), inc('travel_allowance', 100000)],
+            inputs: { travel: { method: 'actual', total_km: 50000, business_km: 20000,
+                actual_costs: { fuel: 30000, maintenance: 10000, insurance: 12000, wear_and_tear: 48000 } } },
+        });
+        expect(r.detail.travel_deduction).toBe(40000);
+        expect(r.detail.travel_method).toBe('actual');
+    });
+
+    test('allowance without a logbook → fully taxable, with a warning', () => {
+        const r = calc(2026, { income: [inc('salary', 400000), inc('travel_allowance', 50000)] });
+        expect(r.detail.travel_deduction).toBe(0);
+        expect(r.taxable_after_deductions).toBe(450000);
+        expect(r.warning_flags).toContain('TRAVEL_ALLOWANCE_NO_LOGBOOK');
+    });
+
+    test('2025 has no cost scale loaded → deemed method refused, actual method works', () => {
+        const deemed = calc(2025, { income: [inc('salary', 400000), inc('travel_allowance', 100000)], inputs: { travel: car() } });
+        expect(deemed.detail.travel_deduction).toBe(0);
+        expect(deemed.warning_flags).toContain('TRAVEL_COST_SCALE_NOT_LOADED_FOR_YEAR');
+        const actual = calc(2025, { income: [inc('salary', 400000), inc('travel_allowance', 100000)],
+            inputs: { travel: { method: 'actual', total_km: 10000, business_km: 5000, actual_costs: { fuel: 20000 } } } });
+        expect(actual.detail.travel_deduction).toBe(10000);
+    });
+
+    test('above the top band uses the top band (2027 maintenance 126.9c as printed)', () => {
+        const t = E.travelDeduction({ allowance: 999999, travel: car({ vehicle_value: 1000000, total_km: 10000, business_km: 10000 }), scale: getConstants(2027).travel_cost_scale });
+        expect(t.band.maint).toBe(126.9);
+        expect(t.claim).toBe(237679 + (2.201 + 1.269) * 10000);
+    });
+
+    test('logbook without an allowance, and a double claim, are flagged', () => {
+        const a = calc(2026, { income: [inc('salary', 400000)], inputs: { travel: car() } });
+        expect(a.warning_flags).toContain('TRAVEL_LOGBOOK_WITHOUT_ALLOWANCE');
+        const b = calc(2026, { income: [inc('salary', 480000), inc('travel_allowance', 120000)], deductions: [ded('travel', 5000)], inputs: { travel: car() } });
+        expect(b.warning_flags).toContain('TRAVEL_CLAIMED_TWICE_LOGBOOK_AND_MANUAL');
+    });
+
+    test('travel inputs are validated', () => {
+        expect(E.normaliseTaxInputs({ travel: { total_km: 100, business_km: 200 } }).error).toMatch(/cannot be more/);
+        expect(E.normaliseTaxInputs({ travel: { days_used: 400, total_km: 1 } }).error).toMatch(/0 to 365/);
+        expect(E.normaliseTaxInputs({ travel: { vehicle_value: -1 } }).error).toMatch(/0 or more/);
+        expect(E.normaliseTaxInputs({ travel: {} }).inputs.travel).toBeNull();
+        const ok = E.normaliseTaxInputs({ travel: { method: 'actual', total_km: '1000', business_km: '500', fuel_borne: 'false', actual_costs: { fuel: '123.456', bogus: 5 } } }).inputs.travel;
+        expect(ok).toMatchObject({ method: 'actual', total_km: 1000, business_km: 500, fuel_borne: false, actual_costs: { fuel: 123.46 } });
+        expect(ok.actual_costs.bogus).toBeUndefined();
+    });
+});
+
 describe('age and inputs', () => {
     test('date of birth from a valid SA ID number; age on the last day of February', () => {
         const id1955 = withLuhn('550601580008');

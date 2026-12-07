@@ -67,7 +67,7 @@
             var fSel = document.getElementById('itFClient');
             var cSel = document.getElementById('itCClient');
             clients.forEach(function (c) {
-                var label = c.display_name || c.company_name || ('Client #' + c.id);
+                var label = c.name || c.display_name || c.company_name || ('Client #' + c.id);
                 var opt1 = document.createElement('option');
                 opt1.value = c.id; opt1.textContent = label;
                 fSel.appendChild(opt1);
@@ -426,6 +426,16 @@
         retirement_carry_forward: 'itTiRaCf', donations_carry_forward: 'itTiDonCf',
     };
 
+    var _TV_FIELDS = { total_km: 'itTvTotalKm', business_km: 'itTvBusinessKm', vehicle_value: 'itTvValue', days_used: 'itTvDays' };
+    var _TV_COSTS  = { fuel: 'itTvCFuel', maintenance: 'itTvCMaint', insurance: 'itTvCIns', licence: 'itTvCLic',
+                       finance_charges: 'itTvCFin', lease: 'itTvCLease', wear_and_tear: 'itTvCWear' };
+
+    function itTravelMethodChanged() {
+        var actual = document.getElementById('itTvMethod').value === 'actual';
+        document.getElementById('itTaxInputs').classList.toggle('tv-actual', actual);
+    }
+    window.itTravelMethodChanged = itTravelMethodChanged;
+
     async function loadTaxInputs() {
         if (!_activeReturn) return;
         hide('itTiError');
@@ -437,6 +447,18 @@
                 document.getElementById(_TI_FIELDS[k]).value = ti[k] != null ? ti[k] : '';
             });
             document.getElementById('itTiDisability').checked = !!ti.disability;
+            var tv = ti.travel || {};
+            document.getElementById('itTvMethod').value = tv.method === 'actual' ? 'actual' : 'deemed';
+            Object.keys(_TV_FIELDS).forEach(function (k) {
+                document.getElementById(_TV_FIELDS[k]).value = tv[k] != null ? tv[k] : '';
+            });
+            document.getElementById('itTvFuel').checked  = tv.fuel_borne !== false;
+            document.getElementById('itTvMaint').checked = tv.maintenance_borne !== false;
+            var costs = tv.actual_costs || {};
+            Object.keys(_TV_COSTS).forEach(function (k) {
+                document.getElementById(_TV_COSTS[k]).value = costs[k] != null ? costs[k] : '';
+            });
+            itTravelMethodChanged();
         } catch (e) {
             var el = document.getElementById('itTiError');
             el.textContent = e.message || 'Failed to load tax inputs';
@@ -452,6 +474,18 @@
             body[k] = v === '' ? null : v;
         });
         body.disability = document.getElementById('itTiDisability').checked;
+        var travel = { method: document.getElementById('itTvMethod').value, actual_costs: {} };
+        Object.keys(_TV_FIELDS).forEach(function (k) {
+            var v = document.getElementById(_TV_FIELDS[k]).value;
+            travel[k] = v === '' ? null : v;
+        });
+        travel.fuel_borne        = document.getElementById('itTvFuel').checked;
+        travel.maintenance_borne = document.getElementById('itTvMaint').checked;
+        Object.keys(_TV_COSTS).forEach(function (k) {
+            var v = document.getElementById(_TV_COSTS[k]).value;
+            if (v !== '') travel.actual_costs[k] = v;
+        });
+        body.travel = travel;
         var btn = document.getElementById('itTiSaveBtn');
         btn.disabled = true;
         hide('itTiError');

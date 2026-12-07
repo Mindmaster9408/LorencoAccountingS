@@ -123,7 +123,7 @@
             if (!res.ok) return;
             var d = await res.json();
             _clients = (d.clients || []).map(function (c) {
-                return { id: c.id, name: c.display_name || c.company_name || 'Unnamed' };
+                return { id: c.id, name: c.name || c.display_name || c.company_name || 'Unnamed' };
             });
             populateClientSelects();
         } catch(e) { _clients = []; }

@@ -52,6 +52,34 @@ function year(version, o) {
     }, o);
 }
 
+// Travel allowance cost scale (s8(1)(b), "Rate per Kilometre Schedule").
+// Band: vehicle value (incl. VAT) up to `up_to` (null = above the last band);
+// fixed = R per year, fuel / maint = cents per km — exactly as SARS prints them.
+// 2023–2025 tables are no longer published on sars.gov.za: those years can only
+// use the actual-cost method until the tables are loaded from an official source.
+const TRAVEL_COST_SCALE_2026 = [   // PAYE-GEN-01-G03-A01, effective 1 March 2025
+    { up_to: 100000, fixed: 33940,  fuel: 146.7, maint: 47.4 },
+    { up_to: 200000, fixed: 60688,  fuel: 163.8, maint: 59.3 },
+    { up_to: 300000, fixed: 87497,  fuel: 177.9, maint: 65.4 },
+    { up_to: 400000, fixed: 111273, fuel: 191.4, maint: 71.4 },
+    { up_to: 500000, fixed: 135048, fuel: 204.8, maint: 83.9 },
+    { up_to: 600000, fixed: 159934, fuel: 234.9, maint: 98.5 },
+    { up_to: 700000, fixed: 184867, fuel: 238.9, maint: 110.5 },
+    { up_to: 800000, fixed: 211121, fuel: 242.9, maint: 122.5 },
+    { up_to: null,   fixed: 211121, fuel: 242.9, maint: 122.5 },
+];
+const TRAVEL_COST_SCALE_2027 = [   // PAYE-GEN-01-G03-A01 rev 19, effective 1 March 2026
+    { up_to: 115000, fixed: 38344,  fuel: 132.9, maint: 49.1 },
+    { up_to: 230000, fixed: 68487,  fuel: 148.4, maint: 61.4 },
+    { up_to: 345000, fixed: 98689,  fuel: 161.2, maint: 67.8 },
+    { up_to: 460000, fixed: 125393, fuel: 173.4, maint: 74.0 },
+    { up_to: 575000, fixed: 152097, fuel: 185.5, maint: 86.9 },
+    { up_to: 690000, fixed: 180078, fuel: 212.8, maint: 102.0 },
+    { up_to: 805000, fixed: 208106, fuel: 216.5, maint: 114.5 },
+    { up_to: 920000, fixed: 237679, fuel: 220.1, maint: 126.1 },
+    { up_to: null,   fixed: 237679, fuel: 220.1, maint: 126.9 },   // as printed by SARS
+];
+
 const TAX_YEAR_CONSTANTS = {
 
     // ── 2023 (1 March 2022 – 28 February 2023) ──────────────────────────────
@@ -93,6 +121,7 @@ const TAX_YEAR_CONSTANTS = {
         rebates: { primary: 17235, secondary: 9444, tertiary: 3145 },
         medical_credits_monthly: { main_and_first_dependant: 364, additional_dependant: 246 },
         thresholds: { below_65: 95750, age_65_74: 148217, age_75_plus: 165689 },
+        travel_cost_scale: TRAVEL_COST_SCALE_2026,
     }),
 
     // ── 2027 (1 March 2026 – 28 February 2027) — Budget 2026 ────────────────
@@ -111,6 +140,7 @@ const TAX_YEAR_CONSTANTS = {
         thresholds: { below_65: 99000, age_65_74: 153250, age_75_plus: 171300 },
         cgt: { annual_exclusion: 50000, inclusion_rate: CGT_INCLUSION_RATE },
         retirement: { pct: RETIREMENT_PCT, cap: 430000 },
+        travel_cost_scale: TRAVEL_COST_SCALE_2027,
     }),
 };
 
