@@ -39,6 +39,24 @@
     accentSoft: 'rgba(245,179,53,.5)',
     // Super admins also have the Sean AI bubble bottom-right — sit above it.
     bottom: isSuper ? 92 : 20,
+    // "Do it now" buttons under an answer (2026-12-07, Ruan): ask Lenny how to make an
+    // invoice → one click opens the New Invoice form (invoices.html handles ?new=1).
+    actions: {
+      'kliente/faktuur':               { url: '/accounting/invoices.html?do=invoice', AF: "➕ Maak nou 'n faktuur", EN: '➕ Create an invoice now' },
+      'kliente/kwotasie':              { url: '/accounting/quotes.html?do=quote', AF: "➕ Maak nou 'n kwotasie", EN: '➕ Create a quote now' },
+      'kliente/kredietnota':           { url: '/accounting/credit-notes.html?do=credit-note', AF: "➕ Maak nou 'n kredietnota", EN: '➕ Create a credit note now' },
+      'kliente/nuwe-klient':           { url: '/accounting/customer-list.html?do=customer', AF: "➕ Voeg nou 'n kliënt by", EN: '➕ Add a customer now' },
+      'kliente/items':                 { url: '/accounting/products-services.html?do=item', AF: "➕ Voeg nou 'n item by", EN: '➕ Add an item now' },
+      'kliente/betaling-ontvang':      { url: '/accounting/customer-receipts.html?do=receipt', AF: "➕ Teken nou 'n betaling aan", EN: '➕ Record a payment now' },
+      'verskaffers/nuwe-verskaffer':   { url: '/accounting/suppliers.html?do=supplier', AF: "➕ Voeg nou 'n verskaffer by", EN: '➕ Add a supplier now' },
+      'verskaffers/verskafferfaktuur': { url: '/accounting/suppliers.html?tab=invoices&do=supplier-invoice', AF: "➕ Teken nou 'n verskafferfaktuur aan", EN: '➕ Record a supplier invoice now' },
+      'verskaffers/betaal-verskaffer': { url: '/accounting/suppliers.html?tab=payments&do=supplier-payment', AF: "➕ Betaal nou 'n verskaffer", EN: '➕ Pay a supplier now' },
+      'verskaffers/bestelling':        { url: '/accounting/suppliers.html?tab=orders&do=purchase-order', AF: "➕ Maak nou 'n bestelling", EN: '➕ Create a purchase order now' },
+      'verskaffers/kredietnota':       { url: '/accounting/supplier-credit-notes.html?do=supplier-credit-note', AF: "➕ Boek nou 'n verskafferkredietnota", EN: '➕ Enter a supplier credit note now' },
+      'bank/bankrekening':             { url: '/accounting/bank.html?do=bank-account', AF: "➕ Voeg nou 'n bankrekening by", EN: '➕ Add a bank account now' },
+      'rekeninge/joernaal':            { url: '/accounting/journals.html?do=journal', AF: "➕ Maak nou 'n joernaal", EN: '➕ Create a journal now' },
+      'maatskappy/gebruikers':         { url: '/accounting/users-permissions.html?do=user', AF: "➕ Voeg nou 'n gebruiker by", EN: '➕ Add a user now' }
+    },
     text: {
       AF: { title: 'LENNY — Ledger Leo se assistent', aria: 'Lenny, jou Ledger Leo-assistent',
             explaining: 'Lenny dink hoe om dit eenvoudiger te verduidelik…', disclaimer: 'Hulp met hoe Ledger Leo werk — nie BTW-, belasting- of rekeningkundige advies nie.',
@@ -54,8 +72,46 @@
   };
   const script = document.createElement('script');
   script.id = 'app-help-chat-script';
-  script.src = '/dashboard/js/app-help-chat.js?v=20261117a';
+  script.src = '/dashboard/js/app-help-chat.js?v=20261207a';
   document.head.appendChild(script);
+})();
+
+// ─── ?do=<action> — open a page's "New …" form straight away (2026-12-07, Ruan) ─
+// Lenny's "Create … now" buttons link to e.g. invoices.html?do=invoice. Once the page
+// has settled (loaded, no API calls in flight) we click the page's own button marked
+// data-help-do="invoice" — exactly what the user would click, so every rule on that
+// form still applies. The flag is removed from the URL first, so a refresh doesn't
+// open the form again. A hidden button (e.g. no permission) is never clicked.
+(function() {
+  let key = null;
+  try { key = new URLSearchParams(window.location.search).get('do'); } catch (e) { return; }
+  if (!key || !/^[a-z-]{1,40}$/.test(key)) return;
+  try {
+    const qs = new URLSearchParams(window.location.search);
+    qs.delete('do');
+    const rest = qs.toString();
+    history.replaceState(null, '', window.location.pathname + (rest ? '?' + rest : '') + window.location.hash);
+  } catch (e) { /* keep going */ }
+  let inflight = 0, lastBusy = Date.now();
+  const realFetch = window.fetch;
+  window.fetch = function() {
+    inflight++; lastBusy = Date.now();
+    const done = () => { inflight = Math.max(0, inflight - 1); lastBusy = Date.now(); };
+    let p;
+    try { p = realFetch.apply(this, arguments); } catch (e) { done(); throw e; }
+    p.then(done, done);
+    return p;
+  };
+  const started = Date.now();
+  (function tryOpen() {
+    const btn = document.querySelector('[data-help-do="' + key + '"]');
+    const visible = btn && !btn.disabled && btn.offsetParent !== null;
+    const settled = document.readyState === 'complete' && inflight === 0 && Date.now() - lastBusy > 300;
+    const waited = Date.now() - started;
+    if (visible && (settled || waited > 12000)) { btn.click(); return; }
+    if (waited > 20000) return;
+    setTimeout(tryOpen, 150);
+  })();
 })();
 
 function createNavigation() {

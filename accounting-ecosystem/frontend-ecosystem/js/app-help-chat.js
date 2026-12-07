@@ -37,6 +37,10 @@
     var ACCENT = cfg.accent || '#7c3aed';
     var ACCENT_SOFT = cfg.accentSoft || 'rgba(168,85,247,.55)';
     var BOTTOM = typeof cfg.bottom === 'number' ? cfg.bottom : 20;
+    // Optional "do it now" buttons per article slug (2026-12-07, Ruan): e.g. Leo's invoice
+    // article gets "Create an invoice now" that opens the new-invoice form. Set by the app:
+    //   actions: { 'kliente/faktuur': { url: '/accounting/invoices.html?new=1', AF: '…', EN: '…' } }
+    var ACTIONS = cfg.actions || {};
 
     var DEFAULT_TEXT = {
         AF: { title: 'Hulp-assistent', hint: 'Hallo! Vra my hoe om iets in die app te doen.', placeholder: 'Tik jou vraag…', send: 'Stuur',
@@ -103,6 +107,7 @@
         '.ahc-bot{align-self:flex-start;background:#16141f;border:1px solid #26233a;border-bottom-left-radius:4px}' +
         '.ahc-art{margin-top:6px;padding-top:6px;border-top:1px dashed #33304a}.ahc-art h4{margin:0 0 4px;font-size:13px;color:' + ACCENT + '}' +
         '.ahc-link{display:inline-block;margin-top:6px;color:#67e8f9;text-decoration:none;font-size:12.5px}' +
+        '.ahc-do{display:inline-block;margin-top:8px;padding:7px 12px;border-radius:8px;background:' + ACCENT + ';color:#111;font-weight:700;font-size:13px;text-decoration:none}.ahc-do:hover{filter:brightness(1.1)}' +
         '.ahc-note{font-size:12px;color:#a6a1c2;font-style:italic}' +
         '.ahc-fb{margin-top:6px;font-size:12px;color:#a6a1c2}.ahc-fb button{background:none;border:none;cursor:pointer;font-size:15px}' +
         '.ahc-act{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}.ahc-act button{background:#16141f;border:1px solid ' + ACCENT + ';color:#e9e4ff;border-radius:8px;padding:5px 9px;font-size:12.5px;cursor:pointer}' +
@@ -151,7 +156,11 @@
     function articleHtml(a) {
         var t = T[lang];
         var url = safeUrl(a.screen_url);
+        var act = ACTIONS[a.slug];
+        var actUrl = act ? safeUrl(act.url) : '';
+        var actLabel = act ? (act[lang] || act.EN || act.AF || '') : '';
         return '<div class="ahc-art"><h4>' + esc(a.title) + '</h4>' + textHtml(a.body) +
+            (actUrl && actLabel ? '<br><a class="ahc-do" href="' + esc(actUrl) + '">' + esc(actLabel) + '</a>' : '') +
             (url ? '<br><a class="ahc-link" href="' + esc(url) + '">→ ' + esc(t.open) + (a.screen_name ? ': ' + esc(a.screen_name) : '') + '</a>' : '') + '</div>';
     }
 

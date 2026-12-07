@@ -203,8 +203,8 @@
   <div class="page-header">
     <h1>Suppliers</h1>
     <div class="actions">
-      <button class="btn btn-secondary" onclick="openNewInvoiceModal()">+ New Invoice</button>
-      <button class="btn btn-primary"   onclick="openNewSupplierModal()">+ New Supplier</button>
+      <button class="btn btn-secondary" data-help-do="supplier-invoice" onclick="openNewInvoiceModal()">+ New Invoice</button>
+      <button class="btn btn-primary"   data-help-do="supplier" onclick="openNewSupplierModal()">+ New Supplier</button>
     </div>
   </div>
 
@@ -339,7 +339,7 @@
     <div class="card">
       <div class="card-header">
         <h2>Purchase Orders</h2>
-        <button class="btn btn-primary" onclick="openNewPOModal()">+ New Purchase Order</button>
+        <button class="btn btn-primary" data-help-do="purchase-order" onclick="openNewPOModal()">+ New Purchase Order</button>
       </div>
       <div class="card-body" style="padding:0">
         <div class="table-wrap">
@@ -371,7 +371,7 @@
     <div class="card">
       <div class="card-header">
         <h2>Supplier Payments</h2>
-        <button class="btn btn-primary" onclick="openNewPaymentModal()">+ Record Payment</button>
+        <button class="btn btn-primary" data-help-do="supplier-payment" onclick="openNewPaymentModal()">+ Record Payment</button>
       </div>
       <div class="card-body" style="padding:0">
         <div class="table-wrap">
