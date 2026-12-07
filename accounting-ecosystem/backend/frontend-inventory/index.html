@@ -528,8 +528,8 @@ tr:hover td { background: rgba(255,255,255,0.02); }
       </select>
       <select class="filter-select" id="itemFilterWarehouse" onchange="filterItems()"><option value="">All Locations</option></select>
       <button class="btn btn-ghost btn-sm" onclick="loadItems(true)">↺ Refresh</button>
-      <button class="btn btn-ghost btn-sm" data-perm="CONFIGURE" onclick="openImportModal()">⬆ Import CSV</button>
-      <button class="btn btn-primary" data-perm="CONFIGURE" onclick="openItemModal()">+ Add Item</button>
+      <button class="btn btn-ghost btn-sm" data-perm="CONFIGURE" data-help-do="item-import" data-help-open="[onclick=&quot;switchTab('items')&quot;]" onclick="openImportModal()">⬆ Import CSV</button>
+      <button class="btn btn-primary" data-perm="CONFIGURE" data-help-do="item" data-help-open="[onclick=&quot;switchTab('items')&quot;]" onclick="openItemModal()">+ Add Item</button>
     </div>
   </div>
   <div class="table-wrap" id="itemsTable"><div class="empty"><div class="empty-icon">📦</div><p>Loading…</p></div></div>
@@ -657,7 +657,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
         <option value="cancelled">Cancelled</option>
       </select>
       <button class="btn btn-ghost btn-sm" onclick="loadTransfers()">↺ Refresh</button>
-      <button class="btn btn-primary" data-perm="TRANSFER_CREATE" onclick="openCreateTransferModal()">+ New Transfer</button>
+      <button class="btn btn-primary" data-perm="TRANSFER_CREATE" data-help-do="transfer" data-help-open="[onclick=&quot;switchTab('transfers')&quot;]" onclick="openCreateTransferModal()">+ New Transfer</button>
     </div>
   </div>
   <div class="table-wrap" id="transfersTable"><div class="empty"><div class="empty-icon">🔄</div><p>Loading transfers…</p></div></div>
@@ -691,7 +691,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
         <option value="closed">Closed</option>
         <option value="cancelled">Cancelled</option>
       </select>
-      <button class="btn btn-primary" data-perm="PO_CREATE" onclick="openCreatePoModal()">+ Create PO</button>
+      <button class="btn btn-primary" data-perm="PO_CREATE" data-help-do="purchase-order" data-help-open="[onclick=&quot;switchTab('orders')&quot;]" onclick="openCreatePoModal()">+ Create PO</button>
     </div>
   </div>
   <div class="table-wrap" id="ordersTable"><div class="empty"><div class="empty-icon">🛒</div><p>Loading…</p></div></div>
@@ -753,7 +753,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
         <option value="cancelled">Cancelled</option>
       </select>
       <button class="btn btn-ghost btn-sm" onclick="loadWorkOrders()">↺ Refresh</button>
-      <button class="btn btn-purple" onclick="openWoModal()">+ New Work Order</button>
+      <button class="btn btn-purple" data-help-do="work-order" data-help-open="[onclick=&quot;switchTab('workorders')&quot;]" onclick="openWoModal()">+ New Work Order</button>
     </div>
   </div>
   <div class="table-wrap" id="workordersTable"><div class="empty"><div class="empty-icon">⚙️</div><p>Loading…</p></div></div>
@@ -980,7 +980,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
         <option value="cancelled">Cancelled</option>
       </select>
       <button class="btn btn-ghost btn-sm" onclick="loadCountSessions()">↺ Refresh</button>
-      <button class="btn" style="background:rgba(34,211,238,0.15);border:1px solid rgba(34,211,238,0.4);color:#22d3ee;" onclick="openStartCountModal()">+ Start Count</button>
+      <button class="btn" style="background:rgba(34,211,238,0.15);border:1px solid rgba(34,211,238,0.4);color:#22d3ee;" data-help-do="stock-count" data-help-open="[onclick=&quot;switchTab('stockcounts')&quot;]" onclick="openStartCountModal()">+ Start Count</button>
     </div>
   </div>
   <div id="countSessionsInfo" style="font-size:0.78rem;color:var(--text-muted);margin-bottom:10px;"></div>
@@ -2066,6 +2066,14 @@ function loadHelpBot() {
   if (document.getElementById('app-help-chat-script')) return;
   window.APP_HELP_CHAT = {
     app: 'stockton',
+    actions: {
+      'items/nuut':                { url: '/inventory/index.html?do=item', AF: "➕ Voeg nou 'n item by", EN: '➕ Add an item now' },
+      'items/invoer':              { url: '/inventory/index.html?do=item-import', AF: '⬆ Voer nou items in (CSV)', EN: '⬆ Import items now (CSV)' },
+      'aankope/bestel-en-ontvang': { url: '/inventory/index.html?do=purchase-order', AF: "➕ Maak nou 'n aankoopbestelling", EN: '➕ Create a purchase order now' },
+      'pakhuise/oordrag':          { url: '/inventory/index.html?do=transfer', AF: "➕ Maak nou 'n oordrag", EN: '➕ Create a transfer now' },
+      'telling/voorraadtelling':   { url: '/inventory/index.html?do=stock-count', AF: "➕ Begin nou 'n voorraadtelling", EN: '➕ Start a stock count now' },
+      'vervaardiging/werkorder':   { url: '/inventory/index.html?do=work-order', AF: "➕ Maak nou 'n werkorder", EN: '➕ Create a work order now' }
+    },
     tokenKey: 'token',
     emoji: '🐿️',
     accent: '#0d9488',
@@ -2086,7 +2094,7 @@ function loadHelpBot() {
   };
   const script = document.createElement('script');
   script.id = 'app-help-chat-script';
-  script.src = '/dashboard/js/app-help-chat.js?v=20261117a';
+  script.src = '/dashboard/js/app-help-chat.js?v=20261207b';
   document.head.appendChild(script);
 }
 

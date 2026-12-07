@@ -16,6 +16,19 @@
     'use strict';
     if (window.__paytimeHelpChat) return;
     window.__paytimeHelpChat = true;
+    // "Create … now" buttons from the help bot land here with ?do=<key>: the shared
+    // /dashboard/js/help-do.js clicks this page's own New button (2026-12-07).
+    if (/[?&]do=/.test(window.location.search) && !document.getElementById('help-do-script')) {
+        var helpDo = document.createElement('script');
+        helpDo.id = 'help-do-script';
+        helpDo.src = '/dashboard/js/help-do.js?v=20261207a';
+        document.head.appendChild(helpDo);
+    }
+    // "Do it now" buttons under an answer, per article slug (same-site links only).
+    var ACTIONS = {
+        'werknemer/nuwe-werknemer': { url: '/payroll/employee-management.html?do=employee', AF: "➕ Voeg nou 'n werknemer by", EN: '➕ Add an employee now' },
+        'gebruikers/byvoeg':        { url: '/payroll/users.html?do=user', AF: "➕ Voeg nou 'n gebruiker by", EN: '➕ Add a user now' }
+    };
 
     var APP = 'paytime';
     var ICON = 'assets/branding/paytime-bot.png';
@@ -78,6 +91,7 @@
         '.phc-bot{align-self:flex-start;background:#17122b;border:1px solid #2a1f4d;border-bottom-left-radius:4px}' +
         '.phc-art{margin-top:6px;padding-top:6px;border-top:1px dashed #33285a}.phc-art h4{margin:0 0 4px;font-size:13px;color:#d8b4fe}' +
         '.phc-link{display:inline-block;margin-top:6px;color:#67e8f9;text-decoration:none;font-size:12.5px}' +
+        '.phc-do{display:inline-block;margin-top:8px;padding:7px 12px;border-radius:8px;background:#a855f7;color:#fff;font-weight:700;font-size:13px;text-decoration:none}.phc-do:hover{filter:brightness(1.1)}' +
         '.phc-note{font-size:12px;color:#a59cc9;font-style:italic}' +
         '.phc-fb{margin-top:6px;font-size:12px;color:#a59cc9}.phc-fb button{background:none;border:none;cursor:pointer;font-size:15px}' +
         '.phc-act{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}.phc-act button{background:#2a1f4d;border:1px solid #7c3aed;color:#e9e4ff;border-radius:8px;padding:5px 9px;font-size:12.5px;cursor:pointer}' +
@@ -123,7 +137,11 @@
 
     function articleHtml(a) {
         var t = T[lang];
+        var act = ACTIONS[a.slug];
+        var actUrl = act && /^\/[a-z0-9]/i.test(act.url) ? act.url : '';
+        var actLabel = act ? (act[lang] || act.EN || '') : '';
         return '<div class="phc-art"><h4>' + esc(a.title) + '</h4>' + textHtml(a.body) +
+            (actUrl && actLabel ? '<br><a class="phc-do" href="' + esc(actUrl) + '">' + esc(actLabel) + '</a>' : '') +
             (a.screen_url ? '<br><a class="phc-link" href="' + esc(a.screen_url) + '">→ ' + esc(t.open) + (a.screen_name ? ': ' + esc(a.screen_name) : '') + '</a>' : '') + '</div>';
     }
 

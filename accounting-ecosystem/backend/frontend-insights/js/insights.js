@@ -2295,6 +2295,11 @@
         if (document.getElementById('app-help-chat-script')) return;
         window.APP_HELP_CHAT = {
             app: 'insights',
+            actions: {
+                'begroting/skep':         { url: '/insights/?do=budget', AF: "➕ Maak nou 'n begroting", EN: '➕ Create a budget now' },
+                'pakke/bou-en-publiseer': { url: '/insights/?do=pack', AF: "➕ Bou nou 'n report pack", EN: '➕ Build a report pack now' },
+                'groep/skep':             { url: '/insights/?do=group', AF: "➕ Maak nou 'n groep", EN: '➕ Create a group now' }
+            },
             tokenKey: TOKEN_KEY,
             emoji: '\uD83D\uDC3A',
             accent: '#38bdf8',
@@ -2315,7 +2320,7 @@
         };
         var script = document.createElement('script');
         script.id = 'app-help-chat-script';
-        script.src = '/dashboard/js/app-help-chat.js?v=20261117a';
+        script.src = '/dashboard/js/app-help-chat.js?v=20261207b';
         document.head.appendChild(script);
     }
 

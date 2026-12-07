@@ -55,7 +55,7 @@
             <div class="panel" id="packList">
                 <div class="panel-head">
                     <h3>Report packs</h3>
-                    <button class="btn btn-sm btn-primary" id="newPack" hidden>+ New pack</button>
+                    <button class="btn btn-sm btn-primary" id="newPack" data-help-do="pack" data-help-open="#viewPacks" hidden>+ New pack</button>
                 </div>
                 <p class="muted small" id="packListIntro"></p>
                 <div class="table-wrap">
@@ -150,7 +150,7 @@
             <div class="panel" id="budgetList">
                 <div class="panel-head">
                     <h3>Budgets</h3>
-                    <button class="btn btn-sm btn-primary" id="newBudget" hidden>+ New budget</button>
+                    <button class="btn btn-sm btn-primary" id="newBudget" data-help-do="budget" data-help-open="#viewBudgets" hidden>+ New budget</button>
                 </div>
                 <p class="muted small" id="budgetListIntro"></p>
                 <div class="table-wrap">
@@ -556,7 +556,7 @@
                 <select id="groupSelect"><option value="">My companies (simple sum)</option></select>
             </label>
             <span class="be-spacer"></span>
-            <button class="btn btn-sm" id="cgNewGroup" hidden>+ New group</button>
+            <button class="btn btn-sm" id="cgNewGroup" data-help-do="group" data-help-open="#viewCompany" hidden>+ New group</button>
             <button class="btn btn-sm" id="cgEditGroup" hidden>Edit group</button>
             <button class="btn btn-sm" id="cgShowElims" hidden>Eliminations</button>
             <button class="btn btn-sm" id="cgShowPacks" hidden>Group packs</button>

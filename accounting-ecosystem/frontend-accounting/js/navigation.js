@@ -72,46 +72,19 @@
   };
   const script = document.createElement('script');
   script.id = 'app-help-chat-script';
-  script.src = '/dashboard/js/app-help-chat.js?v=20261207a';
+  script.src = '/dashboard/js/app-help-chat.js?v=20261207b';
   document.head.appendChild(script);
 })();
 
-// ─── ?do=<action> — open a page's "New …" form straight away (2026-12-07, Ruan) ─
-// Lenny's "Create … now" buttons link to e.g. invoices.html?do=invoice. Once the page
-// has settled (loaded, no API calls in flight) we click the page's own button marked
-// data-help-do="invoice" — exactly what the user would click, so every rule on that
-// form still applies. The flag is removed from the URL first, so a refresh doesn't
-// open the form again. A hidden button (e.g. no permission) is never clicked.
 (function() {
-  let key = null;
-  try { key = new URLSearchParams(window.location.search).get('do'); } catch (e) { return; }
-  if (!key || !/^[a-z-]{1,40}$/.test(key)) return;
-  try {
-    const qs = new URLSearchParams(window.location.search);
-    qs.delete('do');
-    const rest = qs.toString();
-    history.replaceState(null, '', window.location.pathname + (rest ? '?' + rest : '') + window.location.hash);
-  } catch (e) { /* keep going */ }
-  let inflight = 0, lastBusy = Date.now();
-  const realFetch = window.fetch;
-  window.fetch = function() {
-    inflight++; lastBusy = Date.now();
-    const done = () => { inflight = Math.max(0, inflight - 1); lastBusy = Date.now(); };
-    let p;
-    try { p = realFetch.apply(this, arguments); } catch (e) { done(); throw e; }
-    p.then(done, done);
-    return p;
-  };
-  const started = Date.now();
-  (function tryOpen() {
-    const btn = document.querySelector('[data-help-do="' + key + '"]');
-    const visible = btn && !btn.disabled && btn.offsetParent !== null;
-    const settled = document.readyState === 'complete' && inflight === 0 && Date.now() - lastBusy > 300;
-    const waited = Date.now() - started;
-    if (visible && (settled || waited > 12000)) { btn.click(); return; }
-    if (waited > 20000) return;
-    setTimeout(tryOpen, 150);
-  })();
+  // "Create … now" buttons from the help bot land here with ?do=<key>: the shared
+  // /dashboard/js/help-do.js clicks this page's own New button (2026-12-07).
+  if (/[?&]do=/.test(window.location.search) && !document.getElementById('help-do-script')) {
+      var helpDo = document.createElement('script');
+      helpDo.id = 'help-do-script';
+      helpDo.src = '/dashboard/js/help-do.js?v=20261207a';
+      document.head.appendChild(helpDo);
+  }
 })();
 
 function createNavigation() {

@@ -27,6 +27,14 @@
  */
 (function () {
     'use strict';
+    // "Create … now" buttons from the help bot land here with ?do=<key>: the shared
+    // /dashboard/js/help-do.js clicks this page's own New button (2026-12-07).
+    if (/[?&]do=/.test(window.location.search) && !document.getElementById('help-do-script')) {
+        var helpDo = document.createElement('script');
+        helpDo.id = 'help-do-script';
+        helpDo.src = '/dashboard/js/help-do.js?v=20261207a';
+        document.head.appendChild(helpDo);
+    }
     var cfg = window.APP_HELP_CHAT || {};
     if (!cfg.app || window.__appHelpChat) return;
     window.__appHelpChat = true;

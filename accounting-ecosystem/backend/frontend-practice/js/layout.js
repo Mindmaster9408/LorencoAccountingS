@@ -640,6 +640,9 @@
         if (document.getElementById('app-help-chat-script')) return;
         window.APP_HELP_CHAT = {
             app: 'firmflow',
+            actions: {
+                'dividende/verklaar': { url: '/practice/dividends.html?do=dividend', AF: "➕ Verklaar nou 'n dividend", EN: '➕ Declare a dividend now' }
+            },
             tokenKey: 'token',
             emoji: '🦊',
             accent: '#7c3aed',
@@ -660,7 +663,7 @@
         };
         var script = document.createElement('script');
         script.id = 'app-help-chat-script';
-        script.src = '/dashboard/js/app-help-chat.js?v=20261117a';
+        script.src = '/dashboard/js/app-help-chat.js?v=20261207b';
         document.head.appendChild(script);
     }
 
