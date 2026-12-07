@@ -7,6 +7,24 @@
 (function () {
     'use strict';
 
+    // PracticeAPI.fetch() returns the raw Response; this page read fields straight off
+    // it, so every list/preview/execute came back empty (2026-12-07). _api() parses
+    // the JSON and returns null (with a toast) on failure — what the callers expect.
+    async function _api(path, options) {
+        try {
+            var res = await PracticeAPI.fetch(path, options);
+            var data = await res.json().catch(function () { return null; });
+            if (!res.ok) {
+                if (PracticeAPI.showToast) PracticeAPI.showToast((data && data.error) || ('Request failed (' + res.status + ')'), 'error');
+                return null;
+            }
+            return data;
+        } catch (e) {
+            if (PracticeAPI.showToast) PracticeAPI.showToast(e.message || 'Request failed', 'error');
+            return null;
+        }
+    }
+
     var esc = PracticeAPI.escHtml;
 
     var _currentStep    = 1;
@@ -28,7 +46,7 @@
 
     async function _loadTeamMembers() {
         try {
-            var data = await PracticeAPI.fetch('/api/practice/team?active=true');
+            var data = await _api('/api/practice/team?active=true');
             _teamMembers = (data && (data.team_members || data.members)) || [];
         } catch (e) { _teamMembers = []; }
         _populateTeamSelects();
@@ -36,7 +54,7 @@
 
     async function _loadTemplates() {
         try {
-            var data = await PracticeAPI.fetch('/api/practice/tax-checklists/templates?limit=100');
+            var data = await _api('/api/practice/tax-checklists/templates?limit=100');
             _templates = (data && data.templates) || [];
         } catch (e) { _templates = []; }
         _populateTemplateSelect();
@@ -76,7 +94,7 @@
         if (typeEl   && typeEl.value)   params.set('operation_type',   typeEl.value);
         if (statusEl && statusEl.value) params.set('operation_status', statusEl.value);
 
-        var data = await PracticeAPI.fetch('/api/practice/tax-bulk-operations?' + params.toString());
+        var data = await _api('/api/practice/tax-bulk-operations?' + params.toString());
         var ops  = (data && data.operations) || [];
         var el   = document.getElementById('tboList');
         if (!el) return;
@@ -230,7 +248,7 @@
         _renderStep(4);
 
         var payload  = _buildPayload();
-        var data     = await PracticeAPI.fetch('/api/practice/tax-bulk-operations/preview', {
+        var data     = await _api('/api/practice/tax-bulk-operations/preview', {
             method:  'POST',
             headers: { 'Content-Type': 'application/json' },
             body:    JSON.stringify(payload),
@@ -294,7 +312,7 @@
         var payload          = _buildPayload();
         payload.preview_snapshot = _previewData;
 
-        var data = await PracticeAPI.fetch('/api/practice/tax-bulk-operations', {
+        var data = await _api('/api/practice/tax-bulk-operations', {
             method:  'POST',
             headers: { 'Content-Type': 'application/json' },
             body:    JSON.stringify(payload),
@@ -337,7 +355,7 @@
         var btn = document.getElementById('tboExecuteBtn');
         if (btn) { btn.disabled = true; btn.textContent = 'Running…'; }
 
-        var data = await PracticeAPI.fetch('/api/practice/tax-bulk-operations/' + _savedOpId + '/execute', {
+        var data = await _api('/api/practice/tax-bulk-operations/' + _savedOpId + '/execute', {
             method: 'POST',
         });
 
@@ -381,7 +399,7 @@
     async function tboExecuteExisting(opId) {
         if (!confirm('Execute this operation? Records will be created for all preview clients.')) return;
 
-        var data = await PracticeAPI.fetch('/api/practice/tax-bulk-operations/' + opId + '/execute', {
+        var data = await _api('/api/practice/tax-bulk-operations/' + opId + '/execute', {
             method: 'POST',
         });
 
@@ -394,7 +412,7 @@
     // ── View items (from list) ──────────────────────────────────────────────────
 
     async function tboViewItems(opId) {
-        var data  = await PracticeAPI.fetch('/api/practice/tax-bulk-operations/' + opId + '/items?limit=200');
+        var data  = await _api('/api/practice/tax-bulk-operations/' + opId + '/items?limit=200');
         var items = (data && data.items) || [];
         var panel = document.getElementById('tboItemsPanel');
         var listEl = document.getElementById('tboItemsList');
@@ -418,7 +436,7 @@
 
     async function tboCancel(opId) {
         if (!confirm('Cancel this operation?')) return;
-        var data = await PracticeAPI.fetch('/api/practice/tax-bulk-operations/' + opId + '/cancel', {
+        var data = await _api('/api/practice/tax-bulk-operations/' + opId + '/cancel', {
             method: 'PUT',
         });
         if (!data) return;

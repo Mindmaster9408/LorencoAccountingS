@@ -169,11 +169,24 @@ async function _fetchReminders(cid, tmId) {
 
 async function _fetchRisks(cid, tmId) {
     const { data, error } = await supabase.from('practice_risks')
-        .select('id, title, category, inherent_risk, status, next_review_date, owner_team_member_id, linked_client_id, practice_clients:linked_client_id(name, risk_rating)')
+        // No FK practice_risks.linked_client_id -> practice_clients, so a PostgREST
+        // embed fails ('Could not find a relationship') and risks silently vanished
+        // from My Work. Client names are looked up separately (2026-12-07).
+        .select('id, title, category, inherent_risk, status, next_review_date, owner_team_member_id, linked_client_id')
         .eq('company_id', cid)
         .not('status', 'in', '("closed","cancelled")')
         .eq('owner_team_member_id', tmId);
     if (error) { console.error('[work-queue] risks', error.message); return []; }
+
+    const clientIds = [...new Set((data || []).map(r => r.linked_client_id).filter(Boolean))];
+    const clients = {};
+    if (clientIds.length) {
+        const { data: cl, error: clErr } = await supabase.from('practice_clients')
+            .select('id, name, risk_rating').eq('company_id', cid).in('id', clientIds);
+        if (clErr) console.error('[work-queue] risk clients', clErr.message);
+        (cl || []).forEach(c => { clients[c.id] = c; });
+    }
+    (data || []).forEach(r => { r.practice_clients = clients[r.linked_client_id] || null; });
 
     return (data || []).map(r => ({
         source_module: 'risk-register', source_type: 'practice_risk', source_id: r.id, client_id: r.linked_client_id,

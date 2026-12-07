@@ -69,7 +69,7 @@
 
     // ── Init ───────────────────────────────────────────────────────────────────
     document.addEventListener('DOMContentLoaded', function () {
-        var token = typeof getToken === 'function' ? getToken() : localStorage.getItem('practice_token');
+        var token = (typeof PracticeAPI !== 'undefined' && PracticeAPI.getToken) ? PracticeAPI.getToken() : (localStorage.getItem('token') || localStorage.getItem('practice_token'));
         if (!token) { window.location.href = '/'; return; }
 
         LAYOUT.init('reminders');

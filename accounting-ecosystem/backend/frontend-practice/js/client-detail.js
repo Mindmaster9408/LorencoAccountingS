@@ -2307,13 +2307,13 @@
     };
 
     async function loadClientIndividualTaxReturns() {
-        if (!_currentClientId) return;
+        if (!clientId) return;
         document.getElementById('itClientLoading').classList.remove('hidden');
         document.getElementById('itClientWrap').classList.add('hidden');
         document.getElementById('itClientEmpty').classList.add('hidden');
 
         try {
-            var res = await PracticeAPI.fetch(_IT_BASE + '?client_id=' + _currentClientId + '&limit=6');
+            var res = await PracticeAPI.fetch(_IT_BASE + '?client_id=' + clientId + '&limit=6');
             if (!res.ok) throw new Error('Failed');
             var data = await res.json();
             var returns = (data.individual_tax_returns || []).filter(function (r) { return r.status !== 'cancelled'; });
@@ -2343,12 +2343,12 @@
     }
 
     async function _cdItLoadProfiles() {
-        if (!_currentClientId) return;
+        if (!clientId) return;
         var sel = document.getElementById('cdItProfile');
         sel.innerHTML = '<option value="">Loading…</option>';
         _cdItProfiles = [];
         try {
-            var res = await PracticeAPI.fetch('/api/practice/taxpayer-profiles?client_id=' + _currentClientId + '&limit=100');
+            var res = await PracticeAPI.fetch('/api/practice/taxpayer-profiles?client_id=' + clientId + '&limit=100');
             if (!res.ok) return;
             var data = await res.json();
             _cdItProfiles = data.taxpayer_profiles || [];
@@ -2409,7 +2409,7 @@
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    client_id:           _currentClientId,
+                    client_id:           clientId,
                     taxpayer_profile_id: parseInt(profileId),
                     tax_year:            parseInt(year),
                     return_name:         name,
@@ -2455,13 +2455,13 @@
     };
 
     async function loadClientCompanyTaxReturns() {
-        if (!_currentClientId) return;
+        if (!clientId) return;
         document.getElementById('ctClientLoading').classList.remove('hidden');
         document.getElementById('ctClientWrap').classList.add('hidden');
         document.getElementById('ctClientEmpty').classList.add('hidden');
 
         try {
-            var res  = await PracticeAPI.fetch(_CT_BASE + '?client_id=' + _currentClientId + '&limit=6');
+            var res  = await PracticeAPI.fetch(_CT_BASE + '?client_id=' + clientId + '&limit=6');
             if (!res.ok) throw new Error('Failed');
             var data = await res.json();
             var returns = (data.company_tax_returns || []).filter(function(r) { return r.status !== 'cancelled'; });
@@ -2491,12 +2491,12 @@
     }
 
     async function _cdCtLoadProfiles() {
-        if (!_currentClientId) return;
+        if (!clientId) return;
         var sel = document.getElementById('cdCtProfile');
         sel.innerHTML = '<option value="">Loading…</option>';
         _cdCtProfiles = [];
         try {
-            var res = await PracticeAPI.fetch('/api/practice/taxpayer-profiles?client_id=' + _currentClientId + '&limit=100');
+            var res = await PracticeAPI.fetch('/api/practice/taxpayer-profiles?client_id=' + clientId + '&limit=100');
             if (!res.ok) return;
             var data = await res.json();
             _cdCtProfiles = (data.taxpayer_profiles || []).filter(function(p) { return p.tax_status !== 'ceased'; });
@@ -2557,7 +2557,7 @@
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    client_id:           _currentClientId,
+                    client_id:           clientId,
                     taxpayer_profile_id: parseInt(profileId),
                     tax_year:            parseInt(year),
                     return_name:         name,

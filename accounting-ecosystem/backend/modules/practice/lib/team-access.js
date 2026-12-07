@@ -20,6 +20,16 @@ const SUPER_ADMIN_BYPASS_ROLE = 'owner';
 
 const TEAM_MEMBER_FIELDS = 'id, display_name, role, user_id, email';
 
+// Rule F1 (2026-12-07): a super admin who IS on a practice's roster keeps
+// their real row (id / role unchanged, so assignments and display stay
+// correct) but is flagged so every manager-level gate lets them through.
+// Before this, Ruan on company 51's roster as 'staff' was 403'd from the
+// Planning Board and Resource Forecast.
+function markSuper(member, user) {
+    if (!member || !user || !user.isSuperAdmin) return member;
+    return Object.assign({}, member, { _superAdmin: true });
+}
+
 // Resolves the practice_team_members row for the calling user.
 // `user` is req.user (the decoded JWT) — needs userId, and optionally
 // email / isSuperAdmin for the fallback paths below.
@@ -30,7 +40,7 @@ async function getMyTeamMember(supabase, companyId, user) {
         .select(TEAM_MEMBER_FIELDS)
         .eq('company_id', companyId).eq('user_id', user.userId).eq('is_active', true)
         .maybeSingle();
-    if (byUserId) return byUserId;
+    if (byUserId) return markSuper(byUserId, user);
 
     // Self-healing email fallback: a roster row can exist with a matching
     // login email but no user_id link (e.g. added before the login
@@ -48,7 +58,7 @@ async function getMyTeamMember(supabase, companyId, user) {
                 .update({ user_id: user.userId, updated_at: new Date().toISOString() })
                 .eq('id', candidates[0].id).is('user_id', null)
                 .select(TEAM_MEMBER_FIELDS).maybeSingle();
-            return healed || candidates[0];
+            return markSuper(healed || candidates[0], user);
         }
     }
 
@@ -64,6 +74,7 @@ async function getMyTeamMember(supabase, companyId, user) {
             user_id: user.userId,
             email: user.email || null,
             _superAdminBypass: true,
+            _superAdmin: true,
         };
     }
 
@@ -75,7 +86,7 @@ function isManagerRole(role) {
 }
 
 function isManager(member) {
-    return !!member && isManagerRole(member.role);
+    return !!member && (member._superAdmin === true || isManagerRole(member.role));
 }
 
 // Full gate: resolves the team member and 403s with `errorMessage` if they

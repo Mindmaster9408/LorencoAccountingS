@@ -40,10 +40,9 @@
 
     async function loadFilterOptions() {
         try {
-            var [clientsRes, engRes] = await Promise.all([
-                PracticeAPI.fetch('/api/practice/clients?is_active=all&limit=500'),
-                PracticeAPI.fetch('/api/practice/clients/0/engagements').catch(function() { return null; })
-            ]);
+            // (a dead, always-400 fetch of /clients/0/engagements was removed 2026-12-07 —
+            // engagements load per client in loadEngagementFilter)
+            var clientsRes = await PracticeAPI.fetch('/api/practice/clients?is_active=all&limit=500');
 
             if (clientsRes.ok) {
                 var cd = await clientsRes.json();

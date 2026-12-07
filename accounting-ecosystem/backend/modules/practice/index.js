@@ -172,13 +172,19 @@ router.put('/kv/:key', async (req, res) => {
 router.get('/users', async (req, res) => {
   const { data, error } = await supabase
     .from('user_company_access')
-    .select('users:user_id(id, first_name, last_name, email)')
+    // users has full_name (no first_name/last_name columns — selecting those
+    // made this route 500 on every call, 2026-12-07). first_name/last_name are
+    // still returned so profile.js / team.js keep working unchanged.
+    .select('users:user_id(id, full_name, username, email)')
     .eq('company_id', req.companyId)
     .eq('is_active', true);
   if (error) return res.status(500).json({ error: error.message });
+  const seen = new Set();
   const users = (data || [])
     .map(r => r.users)
-    .filter(Boolean)
+    .filter(u => u && !seen.has(u.id) && seen.add(u.id))
+    .map(u => ({ id: u.id, email: u.email, full_name: u.full_name || null,
+                 first_name: u.full_name || u.username || null, last_name: null }))
     .sort((a, b) => (a.first_name || '').localeCompare(b.first_name || ''));
   res.json({ users });
 });

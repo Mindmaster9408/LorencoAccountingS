@@ -199,7 +199,7 @@
             var rClass = _readinessClass[p.readiness_status]  || 'tp-ready-unknown';
             var rScore = p.readiness_score != null ? p.readiness_score + '%' : '';
             var rText  = rScore ? rLabel + ' (' + rScore + ')' : rLabel;
-            var clientName = p.client_name || p.client_display_name || 'Unknown Client';
+            var clientName = p.client_name || (p.practice_clients && p.practice_clients.name) || p.client_display_name || 'Unknown Client';
             return '<tr>' +
                 '<td class="col-type"><span class="tp-type-badge tp-type-' + p.taxpayer_type + '">' + esc(_typeLabels[p.taxpayer_type] || p.taxpayer_type) + '</span></td>' +
                 '<td>' + esc(clientName) + '</td>' +
@@ -304,7 +304,7 @@
             var res = await PracticeAPI.fetch(_BASE + '/' + profileId);
             if (!res.ok) throw new Error('Load failed');
             var data = await res.json();
-            _activeProfile = data.profile || data;
+            _activeProfile = data.taxpayer_profile || data.profile || data;   // API returns { taxpayer_profile } (2026-12-07: was data.profile → id undefined, whole detail broken)
             renderDetailHeader(_activeProfile);
             renderOverviewTab(_activeProfile);
             loadIncomeSources(_activeProfile.id);
@@ -320,7 +320,7 @@
     }
 
     function renderDetailHeader(p) {
-        var clientName = p.client_name || p.client_display_name || 'Unknown Client';
+        var clientName = p.client_name || (p.practice_clients && p.practice_clients.name) || p.client_display_name || 'Unknown Client';
         document.getElementById('tpDetailTitle').textContent = clientName + ' — Taxpayer Profile';
         document.getElementById('tpDClientName').textContent = clientName;
 

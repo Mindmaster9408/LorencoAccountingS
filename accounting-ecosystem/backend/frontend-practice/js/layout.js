@@ -289,6 +289,7 @@
             // .nav-tabs{overflow-x:auto} auto-computes overflow-y:auto too per
             // the CSS spec, which would clip the absolutely-positioned
             // .lp-dropdown menus on exactly those 16 pages if not overridden.
+            '#app-nav.lp-nav{overflow:visible;}' + // beats page-level #app-nav{overflow-x:auto}, which clipped the dropdowns (sars-recon, tax-reports, tax-bulk-operations)
             '.lp-nav{display:flex;align-items:center;gap:4px;padding:4px 24px;background:rgba(0,0,0,0.25);border-bottom:1px solid rgba(255,255,255,0.08);position:sticky;top:var(--lp-topbar-h);z-index:100;font-family:"Segoe UI",Inter,sans-serif;overflow:visible;}' +
             '.lp-hamburger{display:none;background:transparent;border:1px solid rgba(255,255,255,0.12);color:#f5f0ff;border-radius:8px;width:34px;height:34px;font-size:15px;cursor:pointer;flex:0 0 auto;}' +
             '.lp-nav-groups{display:flex;align-items:center;gap:2px;flex-wrap:nowrap;}' +

@@ -255,7 +255,7 @@ async function loadExistingPeriods(companyId, engagementId) {
 // List periods with filters.
 // ─────────────────────────────────────────────────────────────────────────────
 
-router.get('/', async (req, res) => {
+router.get('/engagement-periods', async (req, res) => {   // was '/' (mounted at /) → the list 404'd on every call (2026-12-07)
   const {
     client_id, engagement_id, status,
     due_from, due_to, period_from, period_to
