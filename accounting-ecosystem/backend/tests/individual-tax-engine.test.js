@@ -225,14 +225,69 @@ describe('travel allowance logbook (phase 2)', () => {
         expect(b.warning_flags).toContain('TRAVEL_CLAIMED_TWICE_LOGBOOK_AND_MANUAL');
     });
 
-    test('travel inputs are validated', () => {
-        expect(E.normaliseTaxInputs({ travel: { total_km: 100, business_km: 200 } }).error).toMatch(/cannot be more/);
-        expect(E.normaliseTaxInputs({ travel: { days_used: 400, total_km: 1 } }).error).toMatch(/0 to 365/);
-        expect(E.normaliseTaxInputs({ travel: { vehicle_value: -1 } }).error).toMatch(/0 or more/);
-        expect(E.normaliseTaxInputs({ travel: {} }).inputs.travel).toBeNull();
-        const ok = E.normaliseTaxInputs({ travel: { method: 'actual', total_km: '1000', business_km: '500', fuel_borne: 'false', actual_costs: { fuel: '123.456', bogus: 5 } } }).inputs.travel;
+    test('travel inputs are validated (vehicles array; a single `travel` still accepted)', () => {
+        expect(E.normaliseTaxInputs({ travel: { total_km: 100, business_km: 200 } }).error).toMatch(/Vehicle 1: business km cannot be more/);
+        expect(E.normaliseTaxInputs({ vehicles: [car(), { days_used: 400, total_km: 1 }] }).error).toMatch(/Vehicle 2: days used .* 0 to 365/);
+        expect(E.normaliseTaxInputs({ vehicles: [{ vehicle_value: -1 }] }).error).toMatch(/0 or more/);
+        expect(E.normaliseTaxInputs({ vehicles: [1, 2, 3, 4, 5, 6].map(() => car()) }).error).toMatch(/At most 5/);
+        expect(E.normaliseTaxInputs({ travel: {} }).inputs.vehicles).toEqual([]);
+        const ok = E.normaliseTaxInputs({ travel: { method: 'actual', total_km: '1000', business_km: '500', fuel_borne: 'false', actual_costs: { fuel: '123.456', bogus: 5 } } }).inputs.vehicles[0];
         expect(ok).toMatchObject({ method: 'actual', total_km: 1000, business_km: 500, fuel_borne: false, actual_costs: { fuel: 123.46 } });
         expect(ok.actual_costs.bogus).toBeUndefined();
+        expect(E.normaliseTaxInputs({ reimbursive: { business_km: '5000', simplified: 'true' } }).inputs.reimbursive)
+            .toEqual({ business_km: 5000, simplified: true, other_compensation: false });
+        expect(E.normaliseTaxInputs({ reimbursive: {} }).inputs.reimbursive).toBeNull();
+    });
+
+    test('two vehicles: claims add up, limited to the allowance; business share over both', () => {
+        const vehicles = [car({ label: 'Bakkie' }), { method: 'actual', label: 'Sedan', total_km: 10000, business_km: 5000, actual_costs: { fuel: 20000 } }];
+        const r = calc(2026, { income: [inc('salary', 400000), inc('travel_allowance', 200000)], inputs: { vehicles } });
+        expect(r.detail.travel_method).toBe('multiple');
+        expect(r.detail.travel_vehicles.map(v => v.claim)).toEqual([86557.2, 10000]);
+        expect(r.detail.travel_deduction).toBe(96557.2);
+        expect(r.detail.travel_remuneration_share).toBe(0.8);   // 21 000 / 50 000 km = 42% business
+        const capped = calc(2026, { income: [inc('salary', 400000), inc('travel_allowance', 50000)], inputs: { vehicles } });
+        expect(capped.detail.travel_deduction).toBe(50000);
+    });
+});
+
+describe('simplified rate (reimbursive allowance, no other compensation)', () => {
+    test('2027: 5 000 km × 495c = R24 750; excess over the rate counts as remuneration', () => {
+        const r = calc(2027, { income: [inc('salary', 300000), inc('reimbursive_travel', 30000)],
+            inputs: { reimbursive: { business_km: 5000, simplified: true } } });
+        expect(r.detail.travel_simplified).toBe(true);
+        expect(r.detail.travel_deduction).toBe(24750);
+        expect(r.detail.remuneration_for_retirement).toBe(305250);
+        expect(r.taxable_after_deductions).toBe(305250);
+        expect(r.calculation_lines.some(l => /simplified rate/.test(l.label))).toBe(true);
+    });
+    test('2026 rate is 476c', () => {
+        const r = calc(2026, { income: [inc('salary', 300000), inc('reimbursive_travel', 10000)],
+            inputs: { reimbursive: { business_km: 1000, simplified: true } } });
+        expect(r.detail.travel_deduction).toBe(4760);
+    });
+    test('limited to the reimbursive allowance', () => {
+        const r = calc(2027, { income: [inc('salary', 300000), inc('reimbursive_travel', 10000)],
+            inputs: { reimbursive: { business_km: 5000, simplified: true } } });
+        expect(r.detail.travel_claim).toBe(24750);
+        expect(r.detail.travel_deduction).toBe(10000);
+    });
+    test('refused when a fixed allowance or other compensation is paid → logbook instead', () => {
+        const a = calc(2027, { income: [inc('salary', 300000), inc('travel_allowance', 20000), inc('reimbursive_travel', 10000)],
+            inputs: { reimbursive: { business_km: 5000, simplified: true } } });
+        expect(a.warning_flags).toContain('TRAVEL_SIMPLIFIED_NOT_ALLOWED_OTHER_COMPENSATION');
+        expect(a.warning_flags).toContain('TRAVEL_ALLOWANCE_NO_LOGBOOK');
+        expect(a.detail.travel_deduction).toBe(0);
+        const b = calc(2027, { income: [inc('salary', 300000), inc('reimbursive_travel', 10000)],
+            inputs: { reimbursive: { business_km: 5000, simplified: true, other_compensation: true }, vehicles: [{ method: 'actual', total_km: 10000, business_km: 5000, actual_costs: { fuel: 8000 } }] } });
+        expect(b.warning_flags).toContain('TRAVEL_SIMPLIFIED_NOT_ALLOWED_OTHER_COMPENSATION');
+        expect(b.detail.travel_deduction).toBe(4000);   // logbook used instead
+    });
+    test('years without a loaded simplified rate refuse it', () => {
+        const r = calc(2025, { income: [inc('salary', 300000), inc('reimbursive_travel', 10000)],
+            inputs: { reimbursive: { business_km: 1000, simplified: true } } });
+        expect(r.warning_flags).toContain('TRAVEL_SIMPLIFIED_RATE_NOT_LOADED_FOR_YEAR');
+        expect(r.detail.travel_deduction).toBe(0);
     });
 });
 

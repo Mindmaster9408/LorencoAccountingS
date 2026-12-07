@@ -426,15 +426,110 @@
         retirement_carry_forward: 'itTiRaCf', donations_carry_forward: 'itTiDonCf',
     };
 
-    var _TV_FIELDS = { total_km: 'itTvTotalKm', business_km: 'itTvBusinessKm', vehicle_value: 'itTvValue', days_used: 'itTvDays' };
-    var _TV_COSTS  = { fuel: 'itTvCFuel', maintenance: 'itTvCMaint', insurance: 'itTvCIns', licence: 'itTvCLic',
-                       finance_charges: 'itTvCFin', lease: 'itTvCLease', wear_and_tear: 'itTvCWear' };
+    // ── Travel: one card per vehicle (max 5) ──────────────────────────────────
+    var _TV_MAX = 5;
+    var _TV_NUM  = [['total_km', 'Total km (year)', '1', 'from the logbook', ''], ['business_km', 'Business km', '1', 'from the logbook', ''],
+                    ['vehicle_value', 'Vehicle value (incl. VAT)', '0.01', 'original cost', 'it-tv-deemed'],
+                    ['days_used', 'Days used for business', '1', 'blank = full year', 'it-tv-deemed']];
+    var _TV_COSTS = [['fuel', 'Fuel'], ['maintenance', 'Maintenance & repairs'], ['insurance', 'Insurance'], ['licence', 'Licence'],
+                     ['finance_charges', 'Finance charges'], ['lease', 'Lease payments'], ['wear_and_tear', 'Wear & tear']];
 
-    function itTravelMethodChanged() {
-        var actual = document.getElementById('itTvMethod').value === 'actual';
-        document.getElementById('itTaxInputs').classList.toggle('tv-actual', actual);
+    function _tvField(cls, labelText, input) {
+        var wrap = document.createElement('div');
+        wrap.className = 'form-field' + (cls ? ' ' + cls : '');
+        var lab = document.createElement('label');
+        lab.textContent = labelText;
+        wrap.appendChild(lab);
+        wrap.appendChild(input);
+        return wrap;
     }
-    window.itTravelMethodChanged = itTravelMethodChanged;
+    function _tvNumber(key, step, placeholder) {
+        var inp = document.createElement('input');
+        inp.type = 'number'; inp.min = '0'; inp.step = step; inp.placeholder = placeholder || '0';
+        inp.setAttribute('data-k', key);
+        return inp;
+    }
+    function _tvCheck(key, text) {
+        var wrap = document.createElement('div');
+        wrap.className = 'form-field it-ti-check it-tv-deemed';
+        var lab = document.createElement('label');
+        var cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.checked = true; cb.setAttribute('data-k', key);
+        lab.appendChild(cb);
+        lab.appendChild(document.createTextNode(' ' + text));
+        wrap.appendChild(lab);
+        return wrap;
+    }
+
+    function itAddVehicle(v) {
+        var list = document.getElementById('itTvList');
+        if (list.children.length >= _TV_MAX) { PracticeAPI.showToast('At most ' + _TV_MAX + ' vehicles', 'error'); return; }
+        v = v || {};
+        var card = document.createElement('div');
+        card.className = 'it-vehicle';
+
+        var head = document.createElement('div');
+        head.className = 'it-vehicle-head';
+        var name = document.createElement('input');
+        name.type = 'text'; name.placeholder = 'Vehicle name (e.g. Hilux)'; name.setAttribute('data-k', 'label'); name.maxLength = 60;
+        name.value = v.label || '';
+        var method = document.createElement('select');
+        method.setAttribute('data-k', 'method'); method.title = 'Method';
+        [['deemed', 'SARS cost scale'], ['actual', 'Actual costs']].forEach(function (o) {
+            var opt = document.createElement('option'); opt.value = o[0]; opt.textContent = o[1]; method.appendChild(opt);
+        });
+        method.value = v.method === 'actual' ? 'actual' : 'deemed';
+        method.onchange = function () { card.classList.toggle('tv-actual', method.value === 'actual'); };
+        var del = document.createElement('button');
+        del.type = 'button'; del.className = 'btn btn-ghost btn-sm'; del.textContent = 'Remove';
+        del.onclick = function () { card.remove(); _tvRefreshAdd(); };
+        head.appendChild(name); head.appendChild(method); head.appendChild(del);
+        card.appendChild(head);
+
+        var grid = document.createElement('div');
+        grid.className = 'it-ti-grid';
+        _TV_NUM.forEach(function (f) {
+            var inp = _tvNumber(f[0], f[2], f[3]);
+            inp.value = v[f[0]] != null ? v[f[0]] : '';
+            grid.appendChild(_tvField(f[4], f[1], inp));
+        });
+        var fuel = _tvCheck('fuel_borne', 'Taxpayer paid all fuel');
+        fuel.querySelector('input').checked = v.fuel_borne !== false;
+        var maint = _tvCheck('maintenance_borne', 'Taxpayer paid all maintenance (no maintenance plan)');
+        maint.querySelector('input').checked = v.maintenance_borne !== false;
+        grid.appendChild(fuel); grid.appendChild(maint);
+        var costs = v.actual_costs || {};
+        _TV_COSTS.forEach(function (c) {
+            var inp = _tvNumber('cost:' + c[0], '0.01', '0.00');
+            inp.value = costs[c[0]] != null ? costs[c[0]] : '';
+            grid.appendChild(_tvField('it-tv-actual', c[1], inp));
+        });
+        card.appendChild(grid);
+        card.classList.toggle('tv-actual', method.value === 'actual');
+        list.appendChild(card);
+        _tvRefreshAdd();
+    }
+    window.itAddVehicle = function () { itAddVehicle(); };
+
+    function _tvRefreshAdd() {
+        document.getElementById('itTvAddBtn').disabled = document.getElementById('itTvList').children.length >= _TV_MAX;
+    }
+
+    function _tvCollect() {
+        var out = [];
+        document.querySelectorAll('#itTvList .it-vehicle').forEach(function (card) {
+            var v = { actual_costs: {} };
+            card.querySelectorAll('[data-k]').forEach(function (el) {
+                var k = el.getAttribute('data-k');
+                if (el.type === 'checkbox') { v[k] = el.checked; return; }
+                var val = el.value === '' ? null : el.value;
+                if (k.indexOf('cost:') === 0) { if (val != null) v.actual_costs[k.slice(5)] = val; }
+                else v[k] = val;
+            });
+            out.push(v);
+        });
+        return out;
+    }
 
     async function loadTaxInputs() {
         if (!_activeReturn) return;
@@ -447,18 +542,14 @@
                 document.getElementById(_TI_FIELDS[k]).value = ti[k] != null ? ti[k] : '';
             });
             document.getElementById('itTiDisability').checked = !!ti.disability;
-            var tv = ti.travel || {};
-            document.getElementById('itTvMethod').value = tv.method === 'actual' ? 'actual' : 'deemed';
-            Object.keys(_TV_FIELDS).forEach(function (k) {
-                document.getElementById(_TV_FIELDS[k]).value = tv[k] != null ? tv[k] : '';
-            });
-            document.getElementById('itTvFuel').checked  = tv.fuel_borne !== false;
-            document.getElementById('itTvMaint').checked = tv.maintenance_borne !== false;
-            var costs = tv.actual_costs || {};
-            Object.keys(_TV_COSTS).forEach(function (k) {
-                document.getElementById(_TV_COSTS[k]).value = costs[k] != null ? costs[k] : '';
-            });
-            itTravelMethodChanged();
+            var vehicles = Array.isArray(ti.vehicles) ? ti.vehicles : (ti.travel ? [ti.travel] : []);
+            document.getElementById('itTvList').innerHTML = '';
+            vehicles.forEach(function (v) { itAddVehicle(v); });
+            _tvRefreshAdd();
+            var rb = ti.reimbursive || {};
+            document.getElementById('itRbKm').value = rb.business_km != null ? rb.business_km : '';
+            document.getElementById('itRbSimplified').checked = !!rb.simplified;
+            document.getElementById('itRbOther').checked = !!rb.other_compensation;
         } catch (e) {
             var el = document.getElementById('itTiError');
             el.textContent = e.message || 'Failed to load tax inputs';
@@ -474,18 +565,13 @@
             body[k] = v === '' ? null : v;
         });
         body.disability = document.getElementById('itTiDisability').checked;
-        var travel = { method: document.getElementById('itTvMethod').value, actual_costs: {} };
-        Object.keys(_TV_FIELDS).forEach(function (k) {
-            var v = document.getElementById(_TV_FIELDS[k]).value;
-            travel[k] = v === '' ? null : v;
-        });
-        travel.fuel_borne        = document.getElementById('itTvFuel').checked;
-        travel.maintenance_borne = document.getElementById('itTvMaint').checked;
-        Object.keys(_TV_COSTS).forEach(function (k) {
-            var v = document.getElementById(_TV_COSTS[k]).value;
-            if (v !== '') travel.actual_costs[k] = v;
-        });
-        body.travel = travel;
+        body.vehicles = _tvCollect();
+        var rbKm = document.getElementById('itRbKm').value;
+        body.reimbursive = {
+            business_km: rbKm === '' ? null : rbKm,
+            simplified: document.getElementById('itRbSimplified').checked,
+            other_compensation: document.getElementById('itRbOther').checked,
+        };
         var btn = document.getElementById('itTiSaveBtn');
         btn.disabled = true;
         hide('itTiError');

@@ -117,72 +117,138 @@ function additionalMedicalCredit({ fees, mtc, qme, taxableIncome, age65OrDisable
 // ─── Travel allowance (s8(1)(b)) ─────────────────────────────────────────────
 
 /**
- * Logbook deduction against a travel allowance (2026-12-07, phase 2).
- *  deemed: rate/km = fixed cost (× days used / 365) ÷ total km
- *                  + fuel c/km (only if the taxpayer bore the full fuel cost)
- *                  + maintenance c/km (only if the taxpayer bore the full maintenance cost)
- *          claim = rate × business km
- *  actual: claim = actual vehicle costs × business km ÷ total km
- * The deduction never exceeds the allowance. No logbook (km) = no deduction.
- * Also returns the share of the allowance that counts as remuneration
- * (80%, or 20% when business use is at least 80%).
+ * One vehicle's logbook claim (no allowance limit here).
+ *  deemed: fixed cost (× days used / 365) × business/total km
+ *          + (fuel c/km if fuel borne + maintenance c/km if maintenance borne) × business km
+ *  actual: actual vehicle costs × business km ÷ total km
  */
-function travelDeduction({ allowance, travel, scale }) {
-    const t = travel || {};
-    const out = { claim: 0, deduction: 0, rate_per_km: null, method: t.method || null, band: null,
-                  business_share: null, remuneration_share: 0.8, warnings: [], note: '' };
-    allowance = num(allowance);
+function vehicleClaim(v, scale, idx) {
+    const t = v || {};
+    const label = (t.label && String(t.label).trim()) || ('Vehicle ' + (idx + 1));
+    const out = { label, method: t.method === 'actual' ? 'actual' : 'deemed', claim: 0, rate_per_km: null, band: null,
+                  total_km: 0, business_km: 0, warnings: [], note: '' };
     const total = num(t.total_km), business = num(t.business_km);
-    const hasLogbook = total > 0 && business > 0;
-
-    if (allowance <= 0) {
-        if (hasLogbook) out.warnings.push('TRAVEL_LOGBOOK_WITHOUT_ALLOWANCE');
-        return out;
-    }
-    if (!hasLogbook) {
-        out.warnings.push('TRAVEL_ALLOWANCE_NO_LOGBOOK');
-        out.note = 'No logbook kilometres captured — the full allowance is taxable.';
-        return out;
-    }
+    if (!(total > 0 && business > 0)) { out.note = label + ': no logbook km — no claim.'; return out; }
     if (business > total) {
         out.warnings.push('TRAVEL_BUSINESS_KM_EXCEEDS_TOTAL');
-        out.note = 'Business km exceed total km — no deduction until the logbook is corrected.';
+        out.note = label + ': business km exceed total km — no claim until the logbook is corrected.';
         return out;
     }
-    out.business_share = business / total;
-    if (out.business_share >= 0.8) out.remuneration_share = 0.2;
+    out.total_km = total; out.business_km = business;
 
-    if (t.method === 'actual') {
-        const costs = t.actual_costs || {};
-        const totalCost = r2(Object.values(costs).reduce((s, v) => s + num(v), 0));
-        if (totalCost <= 0) { out.warnings.push('TRAVEL_ACTUAL_COSTS_MISSING'); out.note = 'Actual-cost method chosen but no costs captured.'; return out; }
-        out.claim = r2(totalCost * out.business_share);
-        out.note = `Actual costs R${totalCost.toLocaleString('en-ZA')} × ${business.toLocaleString('en-ZA')} / ${total.toLocaleString('en-ZA')} km.`;
-    } else {
-        out.method = 'deemed';
-        if (!Array.isArray(scale) || scale.length === 0) {
-            out.warnings.push('TRAVEL_COST_SCALE_NOT_LOADED_FOR_YEAR');
-            out.note = 'The SARS cost scale for this year is not loaded — use the actual-cost method.';
-            return out;
-        }
-        const value = num(t.vehicle_value);
-        if (value <= 0) { out.warnings.push('TRAVEL_VEHICLE_VALUE_MISSING'); out.note = 'Vehicle value missing — no deduction.'; return out; }
-        const band = scale.find(b => b.up_to == null || value <= b.up_to) || scale[scale.length - 1];
-        const days = t.days_used == null || t.days_used === '' ? 365 : Math.max(0, Math.min(365, Math.floor(num(t.days_used))));
-        const fixed = band.fixed * days / 365;
-        const fuel  = t.fuel_borne === false ? 0 : band.fuel / 100;
-        const maint = t.maintenance_borne === false ? 0 : band.maint / 100;
-        out.band = band;
-        // Claim from the unrounded rate (fixed part as fixed × business/total); the rate is shown to 4 decimals.
-        out.claim = r2(fixed * business / total + (fuel + maint) * business);
-        out.rate_per_km = Math.round((fixed / total + fuel + maint) * 10000) / 10000;
-        out.note = `SARS cost scale: fixed R${band.fixed.toLocaleString('en-ZA')}${days < 365 ? ' × ' + days + '/365 days' : ''} ÷ ${total.toLocaleString('en-ZA')} km` +
-            (fuel ? ` + fuel ${band.fuel}c` : ' (fuel not borne)') + (maint ? ` + maintenance ${band.maint}c` : ' (maintenance not borne)') +
-            ` = R${out.rate_per_km.toFixed(4)}/km × ${business.toLocaleString('en-ZA')} business km.`;
+    if (out.method === 'actual') {
+        const totalCost = r2(Object.values(t.actual_costs || {}).reduce((s, x) => s + num(x), 0));
+        if (totalCost <= 0) { out.warnings.push('TRAVEL_ACTUAL_COSTS_MISSING'); out.note = label + ': actual-cost method chosen but no costs captured.'; return out; }
+        out.claim = r2(totalCost * business / total);
+        out.note = `${label}: actual costs R${totalCost.toLocaleString('en-ZA')} × ${business.toLocaleString('en-ZA')} / ${total.toLocaleString('en-ZA')} km.`;
+        return out;
     }
-    out.deduction = r2(Math.min(out.claim, allowance));
-    if (out.claim > allowance) out.note += ' Limited to the allowance.';
+    if (!Array.isArray(scale) || scale.length === 0) {
+        out.warnings.push('TRAVEL_COST_SCALE_NOT_LOADED_FOR_YEAR');
+        out.note = label + ': the SARS cost scale for this year is not loaded — use the actual-cost method.';
+        return out;
+    }
+    const value = num(t.vehicle_value);
+    if (value <= 0) { out.warnings.push('TRAVEL_VEHICLE_VALUE_MISSING'); out.note = label + ': vehicle value missing — no claim.'; return out; }
+    const band = scale.find(b => b.up_to == null || value <= b.up_to) || scale[scale.length - 1];
+    const days = t.days_used == null || t.days_used === '' ? 365 : Math.max(0, Math.min(365, Math.floor(num(t.days_used))));
+    const fixed = band.fixed * days / 365;
+    const fuel  = t.fuel_borne === false ? 0 : band.fuel / 100;
+    const maint = t.maintenance_borne === false ? 0 : band.maint / 100;
+    out.band = band;
+    // Claim from the unrounded rate; the rate is shown to 4 decimals.
+    out.claim = r2(fixed * business / total + (fuel + maint) * business);
+    out.rate_per_km = Math.round((fixed / total + fuel + maint) * 10000) / 10000;
+    out.note = `${label}: SARS cost scale — fixed R${band.fixed.toLocaleString('en-ZA')}${days < 365 ? ' × ' + days + '/365 days' : ''} ÷ ${total.toLocaleString('en-ZA')} km` +
+        (fuel ? ` + fuel ${band.fuel}c` : ' (fuel not borne)') + (maint ? ` + maintenance ${band.maint}c` : ' (maintenance not borne)') +
+        ` = R${out.rate_per_km.toFixed(4)}/km × ${business.toLocaleString('en-ZA')} business km = R${out.claim.toLocaleString('en-ZA')}.`;
     return out;
+}
+
+/**
+ * Travel deduction against travel allowances (s8(1)(b)).
+ *  allowance   = fixed travel allowance (IRP5 3701)
+ *  reimbursive = taxable reimbursive travel allowance (IRP5 3702)
+ *  vehicles    = logbook per vehicle (or `travel` for one vehicle — older inputs)
+ *  reimb       = { business_km, simplified, other_compensation }
+ *
+ * Simplified method (Rate per Kilometre Schedule §1.4): only for a reimbursive
+ * allowance with NO other compensation (no fixed allowance, no other reimbursement
+ * except parking / tolls): deduction = business km × the year's simplified rate.
+ * Otherwise every vehicle's logbook claim is added up. The deduction never exceeds
+ * the allowances. Also returns the remuneration counted for the s11F limit:
+ * 80% of the fixed allowance (20% when business use is at least 80%), plus the
+ * reimbursive amount above the simplified rate when that can be worked out.
+ */
+function travelDeduction({ allowance = 0, reimbursive = 0, travel = null, vehicles = null, reimb = {}, scale, simplifiedRateC = null }) {
+    const fixedA = num(allowance), reimbA = num(reimbursive), totalA = r2(fixedA + reimbA);
+    const list = Array.isArray(vehicles) ? vehicles : (travel ? [travel] : []);
+    const out = { claim: 0, deduction: 0, method: null, rate_per_km: null, band: null, business_share: null,
+                  remuneration_share: 0.8, remuneration_for_retirement: 0, simplified: false,
+                  vehicles: [], warnings: [], note: '' };
+    const rate = num(simplifiedRateC) > 0 ? num(simplifiedRateC) / 100 : 0;
+    const reimbKm = num(reimb && reimb.business_km);
+    const reimbRemuneration = rate > 0 && reimbKm > 0 ? r2(Math.max(0, reimbA - reimbKm * rate)) : 0;
+    const finish = () => {
+        out.remuneration_for_retirement = r2(fixedA * out.remuneration_share + reimbRemuneration);
+        return out;
+    };
+    const hasLogbook = list.some(v => v && num(v.total_km) > 0 && num(v.business_km) > 0);
+
+    if (totalA <= 0) {
+        if (hasLogbook || reimbKm > 0) out.warnings.push('TRAVEL_LOGBOOK_WITHOUT_ALLOWANCE');
+        return finish();
+    }
+
+    // ── Simplified rate (reimbursive allowance only) ─────────────────────────
+    if (reimb && reimb.simplified) {
+        let refuse = null;
+        if (!(rate > 0)) refuse = ['TRAVEL_SIMPLIFIED_RATE_NOT_LOADED_FOR_YEAR', 'the simplified rate for this year is not loaded'];
+        else if (reimbA <= 0) refuse = ['TRAVEL_SIMPLIFIED_NEEDS_REIMBURSIVE_ALLOWANCE', 'it needs a reimbursive travel allowance (IRP5 3702)'];
+        else if (fixedA > 0 || reimb.other_compensation) refuse = ['TRAVEL_SIMPLIFIED_NOT_ALLOWED_OTHER_COMPENSATION', 'other travel compensation was paid'];
+        else if (!(reimbKm > 0)) refuse = ['TRAVEL_SIMPLIFIED_NO_BUSINESS_KM', 'no business km captured for the reimbursive allowance'];
+        if (!refuse) {
+            out.simplified = true;
+            out.method = 'simplified';
+            out.rate_per_km = rate;
+            out.claim = r2(reimbKm * rate);
+            out.deduction = r2(Math.min(out.claim, reimbA));
+            out.note = `Simplified rate ${simplifiedRateC}c × ${reimbKm.toLocaleString('en-ZA')} business km = R${out.claim.toLocaleString('en-ZA')}` +
+                (out.claim > reimbA ? '; limited to the allowance.' : '.');
+            return finish();
+        }
+        out.warnings.push(refuse[0]);
+        out.note = `Simplified rate not used: ${refuse[1]}. `;
+    }
+
+    // ── Logbook, per vehicle ─────────────────────────────────────────────────
+    if (!hasLogbook) {
+        out.warnings.push('TRAVEL_ALLOWANCE_NO_LOGBOOK');
+        out.note += 'No logbook kilometres captured — the full allowance is taxable.';
+        return finish();
+    }
+    let totalKm = 0, businessKm = 0;
+    list.forEach((v, i) => {
+        const vc = vehicleClaim(v, scale, i);
+        out.vehicles.push(vc);
+        vc.warnings.forEach(w => { if (!out.warnings.includes(w)) out.warnings.push(w); });
+        out.claim = r2(out.claim + vc.claim);
+        totalKm += vc.total_km; businessKm += vc.business_km;
+    });
+    if (totalKm > 0) {
+        out.business_share = businessKm / totalKm;
+        if (out.business_share >= 0.8) out.remuneration_share = 0.2;
+    }
+    if (out.vehicles.length === 1) {
+        out.method = out.vehicles[0].method;
+        out.rate_per_km = out.vehicles[0].rate_per_km;
+        out.band = out.vehicles[0].band;
+    } else {
+        out.method = 'multiple';
+    }
+    out.deduction = r2(Math.min(out.claim, totalA));
+    out.note += out.vehicles.map(v => v.note).join(' ') + (out.claim > totalA ? ' Total limited to the allowance.' : '');
+    return finish();
 }
 
 // ─── Main calculation ────────────────────────────────────────────────────────
@@ -226,7 +292,9 @@ function calculateIndividualTax({ taxYear, constants, income = [], deductions = 
     const foreignIncome = byType('foreign_income');
     const otherIncome   = byType('other');
     const capitalGain   = byType('capital_gain');
-    const travelAllowance = byType('travel_allowance');
+    const fixedTravelAllowance = byType('travel_allowance');
+    const reimbursiveTravel    = byType('reimbursive_travel');
+    const travelAllowance = r2(fixedTravelAllowance + reimbursiveTravel);
     const grossIncome   = r2(remuneration + travelAllowance + interest + dividends + rental + business + foreignIncome + otherIncome + capitalGain);
     const payeWithheld  = r2(income.reduce((s, e) => s + num(e.tax_withheld), 0));
 
@@ -235,13 +303,19 @@ function calculateIndividualTax({ taxYear, constants, income = [], deductions = 
     const dividendsExempt  = dividends;
     const incomeExclCgt    = r2(remuneration + travelAllowance + (interest - interestExempt) + rental + business + foreignIncome + otherIncome);
 
-    const travel = travelDeduction({ allowance: travelAllowance, travel: inputs.travel, scale: C.travel_cost_scale });
+    const travel = travelDeduction({
+        allowance: fixedTravelAllowance, reimbursive: reimbursiveTravel,
+        vehicles: Array.isArray(inputs.vehicles) ? inputs.vehicles : null, travel: inputs.travel || null,
+        reimb: inputs.reimbursive || {}, scale: C.travel_cost_scale, simplifiedRateC: C.travel_simplified_rate_c,
+    });
     warnings.push(...travel.warnings);
-    // Remuneration for the s11F limit includes 80% (or 20%) of the travel allowance
-    const remunerationForRetirement = r2(remuneration + travelAllowance * travel.remuneration_share);
+    // Remuneration for the s11F limit includes 80% (or 20%) of the fixed allowance
+    // and the reimbursive amount above the simplified rate
+    const remunerationForRetirement = r2(remuneration + travel.remuneration_for_retirement);
 
     line('Remuneration (salary, pension, annuity)', remuneration, 'IRP5 / IT3(a) income.');
-    if (travelAllowance) line('Travel allowance (IRP5 3701)', travelAllowance);
+    if (fixedTravelAllowance) line('Travel allowance (IRP5 3701)', fixedTravelAllowance);
+    if (reimbursiveTravel) line('Reimbursive travel allowance (IRP5 3702)', reimbursiveTravel);
     if (interest)      line('Interest (SA source)', interest);
     if (interestExempt) line('Less: interest exemption', -interestExempt, `Up to R${interestCap.toLocaleString('en-ZA')} (${is65 ? '65 and older' : 'under 65'}).`);
     if (dividends)     line('Local dividends — exempt', 0, `R${dividends.toLocaleString('en-ZA')} exempt (dividends tax already withheld). Foreign dividends belong under Foreign income.`);
@@ -252,7 +326,7 @@ function calculateIndividualTax({ taxYear, constants, income = [], deductions = 
 
     // ── 3. Other deductions ──────────────────────────────────────────────────
     if (travelAllowance || travel.warnings.length) {
-        line('Less: travel deduction (logbook)', -travel.deduction, travel.note);
+        line(travel.simplified ? 'Less: travel deduction (simplified rate)' : 'Less: travel deduction (logbook)', -travel.deduction, travel.note);
     }
     const otherDeductions = sumType(deductions, 'amount', OTHER_DEDUCTION_TYPES);
     if (otherDeductions) line('Less: other deductions (as captured)', -otherDeductions, 'Business, rental, travel, home office, wear & tear and other deductions are taken as captured — check they are allowable.');
@@ -358,7 +432,7 @@ function calculateIndividualTax({ taxYear, constants, income = [], deductions = 
         'Medical deduction entries are treated as qualifying out-of-pocket medical expenses; scheme fees come from the Tax inputs.',
         'Employer-paid medical and retirement contributions must already be in the IRP5 income and in the fees / contributions captured.',
         'Capital gain = the year\'s net gain after primary-residence and other exclusions; the annual exclusion is applied here.',
-        'Travel: fixed travel allowance (IRP5 3701) against a logbook — SARS cost scale or actual costs, one vehicle. Reimbursive allowances / the simplified rate are not modelled.',
+        'Travel: fixed (IRP5 3701) and taxable reimbursive (IRP5 3702) allowances against a logbook per vehicle (SARS cost scale or actual costs), or the simplified rate for a reimbursive allowance with no other compensation. Non-taxable reimbursive amounts (3703) must not be captured as income.',
         'Assessed losses brought forward, lump sums and foreign tax credits are not modelled.',
     ];
 
@@ -389,6 +463,8 @@ function calculateIndividualTax({ taxYear, constants, income = [], deductions = 
             travel_allowance: travelAllowance, travel_method: travel.method, travel_rate_per_km: travel.rate_per_km,
             travel_claim: travel.claim, travel_deduction: travel.deduction,
             travel_remuneration_share: travel.remuneration_share, remuneration_for_retirement: remunerationForRetirement,
+            travel_simplified: travel.simplified,
+            travel_vehicles: travel.vehicles.map(v => ({ label: v.label, method: v.method, claim: v.claim, rate_per_km: v.rate_per_km })),
         },
         warning_flags:     warnings,
         calculation_lines: lines,
@@ -428,44 +504,62 @@ function normaliseTaxInputs(body) {
             out[k] = kind === 'money' ? r2(n) : n;
         }
     }
-    const t = normaliseTravel(body ? body.travel : null);
-    if (t.error) return { error: t.error };
-    out.travel = t.travel;
+    try {
+        // Vehicles: `vehicles` (array) — or `travel` (one vehicle, older screens)
+        const raw = body && Array.isArray(body.vehicles) ? body.vehicles : (body && body.travel ? [body.travel] : []);
+        if (raw.length > MAX_VEHICLES) throw new Error(`At most ${MAX_VEHICLES} vehicles`);
+        out.vehicles = raw.map((v, i) => normaliseVehicle(v, i)).filter(Boolean);
+        out.reimbursive = normaliseReimbursive(body ? body.reimbursive : null);
+    } catch (e) {
+        return { error: e.message };
+    }
     return { inputs: out };
 }
 
 const TRAVEL_COST_KEYS = ['fuel', 'maintenance', 'insurance', 'licence', 'finance_charges', 'lease', 'wear_and_tear'];
+const MAX_VEHICLES = 5;
 
-/** Travel logbook block of the tax inputs (one vehicle). null when nothing captured. */
-function normaliseTravel(t) {
-    if (!t || typeof t !== 'object') return { travel: null };
-    const nonNeg = (k, v) => {
-        if (v === undefined || v === null || v === '') return null;
-        const n = Number(v);
-        if (!Number.isFinite(n) || n < 0) throw new Error(`travel.${k} must be a number of 0 or more`);
-        return n;
+function nonNegOrNull(label, v) {
+    if (v === undefined || v === null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) throw new Error(`${label} must be a number of 0 or more`);
+    return n;
+}
+const isFalse = v => v === false || v === 'false' || v === 0 || v === '0';
+const isTrue  = v => v === true || v === 'true' || v === 1 || v === '1';
+
+/** One vehicle of the travel logbook. null when nothing captured. Throws on invalid input. */
+function normaliseVehicle(t, i) {
+    if (!t || typeof t !== 'object') return null;
+    const p = `Vehicle ${i + 1}: `;
+    const out = {
+        label:         t.label ? String(t.label).trim().slice(0, 60) : null,
+        method:        t.method === 'actual' ? 'actual' : 'deemed',
+        vehicle_value: nonNegOrNull(p + 'vehicle value', t.vehicle_value),
+        days_used:     nonNegOrNull(p + 'days used', t.days_used),
+        total_km:      nonNegOrNull(p + 'total km', t.total_km),
+        business_km:   nonNegOrNull(p + 'business km', t.business_km),
+        fuel_borne:        !isFalse(t.fuel_borne),
+        maintenance_borne: !isFalse(t.maintenance_borne),
+        actual_costs: {},
     };
-    try {
-        const method = t.method === 'actual' ? 'actual' : 'deemed';
-        const out = {
-            method,
-            vehicle_value: nonNeg('vehicle_value', t.vehicle_value),
-            days_used:     nonNeg('days_used', t.days_used),
-            total_km:      nonNeg('total_km', t.total_km),
-            business_km:   nonNeg('business_km', t.business_km),
-            fuel_borne:        t.fuel_borne === false || t.fuel_borne === 'false' ? false : true,
-            maintenance_borne: t.maintenance_borne === false || t.maintenance_borne === 'false' ? false : true,
-            actual_costs: {},
-        };
-        if (out.days_used != null && (!Number.isInteger(out.days_used) || out.days_used > 365)) throw new Error('travel.days_used must be a whole number from 0 to 365');
-        if (out.total_km != null && out.business_km != null && out.business_km > out.total_km) throw new Error('travel.business_km cannot be more than travel.total_km');
-        const costs = t.actual_costs || {};
-        for (const k of TRAVEL_COST_KEYS) { const v = nonNeg('actual_costs.' + k, costs[k]); if (v != null) out.actual_costs[k] = r2(v); }
-        const empty = out.vehicle_value == null && out.total_km == null && out.business_km == null && Object.keys(out.actual_costs).length === 0;
-        return { travel: empty ? null : out };
-    } catch (e) {
-        return { error: e.message };
-    }
+    if (out.days_used != null && (!Number.isInteger(out.days_used) || out.days_used > 365)) throw new Error(p + 'days used must be a whole number from 0 to 365');
+    if (out.total_km != null && out.business_km != null && out.business_km > out.total_km) throw new Error(p + 'business km cannot be more than total km');
+    const costs = t.actual_costs || {};
+    for (const k of TRAVEL_COST_KEYS) { const v = nonNegOrNull(p + k.replace(/_/g, ' '), costs[k]); if (v != null) out.actual_costs[k] = r2(v); }
+    const empty = out.vehicle_value == null && out.total_km == null && out.business_km == null && Object.keys(out.actual_costs).length === 0;
+    return empty ? null : out;
+}
+
+/** Reimbursive allowance details (business km for it, simplified-rate election). */
+function normaliseReimbursive(r) {
+    if (!r || typeof r !== 'object') return null;
+    const out = {
+        business_km:        nonNegOrNull('Reimbursive business km', r.business_km),
+        simplified:         isTrue(r.simplified),
+        other_compensation: isTrue(r.other_compensation),
+    };
+    return out.business_km == null && !out.simplified && !out.other_compensation ? null : out;
 }
 
 module.exports = {
@@ -474,7 +568,9 @@ module.exports = {
     medicalSchemeFeesCredit,
     additionalMedicalCredit,
     travelDeduction,
+    vehicleClaim,
     TRAVEL_COST_KEYS,
+    MAX_VEHICLES,
     dobFromSaId,
     ageAtYearEnd,
     yearEnd,

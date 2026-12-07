@@ -16,6 +16,8 @@
 | T8 | Elke berekening is 'n nuwe weergawe; vorige weergawes bly. | run-draft |
 | T9 | Reistoelae (fase 2): inkomstesoort `travel_allowance` (IRP5 3701) + logboek in Tax inputs (`tax_inputs.travel`, een voertuig). SARS-kostetabel: koers/km = vaste koste × dae/365 ÷ totale km + brandstof (net as self betaal) + onderhoud (net as self betaal, geen onderhoudsplan); eis = koers × besigheids-km. Werklike koste: koste × besigheids-km ÷ totale km. Aftrekking nooit meer as die toelaag nie. Geen logboek = geen aftrekking. Vir s11F tel 80% van die toelaag as vergoeding (20% by ≥80% besigheid). | `travelDeduction` |
 | T10 | Kostetabel net vir 2026 en 2027 gelaai (SARS PDF's). 2023–2025: kostetabel-metode geweier met waarskuwing — gebruik werklike koste. | constants `travel_cost_scale` |
+| T11 | Meer voertuie (tot 5): `tax_inputs.vehicles[]`, elk met eie logboek en metode; eise word opgetel, totaal nooit meer as vaste + vergoedende toelae nie; besigheidsdeel oor alle voertuie saam. Ou `tax_inputs.travel` (een voertuig) word steeds gelees. | `vehicleClaim`, `travelDeduction` |
+| T12 | Vereenvoudigde koers (Skedule §1.4): net vir 'n vergoedende toelaag (`reimbursive_travel`, IRP5 3702) as daar GEEN ander vergoeding is nie (geen vaste toelaag, geen ander terugbetaling behalwe parkering/tol). Aftrekking = besigheids-km × 476c (2026) / 495c (2027), maks die toelaag. Anders: waarskuwing en die voertuig-logboek word gebruik. Die bedrag bo die koers tel as vergoeding vir s11F. Nie-belasbare deel (3703) word nie as inkomste gevang nie. | `travelDeduction` |
 
 ## 2. Syfers en bronne (nagegaan 2026-12-07)
 
@@ -32,8 +34,8 @@ Nuwe jaar: kopieer die vorige blok, werk elke syfer by, voeg 'n goue toets by.
 
 | Wat | Lêer | Laaste uitslag |
 |---|---|---|
-| Goue gevalle met die hand uitgewerk (skale, grense, drempels, ouderdom, rente, mediese 25%/33,3%, s11F, s18A, KWB, voorlopig, reis-logboek: kostetabel, deeljaar, onderhoudsplan, plafon = toelaag, werklike koste, 2025 sonder tabel) | `tests/individual-tax-engine.test.js` | 27/27 |
-| E2E: skep opgawe → inkomste → inputs → berekening (R15 000 terugbetaling) → reistoelae + logboek (R86 557,20) → 2028 geweier → ander maatskappy geblok → gekanselleer gesluit → hersieningspak → oudit | `scripts/e2e/firmflow_individual_tax_e2e.js` | 33/33 co 51 |
+| Goue gevalle met die hand uitgewerk (skale, grense, drempels, ouderdom, rente, mediese 25%/33,3%, s11F, s18A, KWB, voorlopig, reis-logboek: kostetabel, deeljaar, onderhoudsplan, plafon = toelaag, werklike koste, 2025 sonder tabel) | `tests/individual-tax-engine.test.js` | 33/33 (incl. twee voertuie + vereenvoudigde koers) |
+| E2E: skep opgawe → inkomste → inputs → berekening (R15 000 terugbetaling) → reistoelae + logboek (R86 557,20) → 2028 geweier → ander maatskappy geblok → gekanselleer gesluit → hersieningspak → oudit | `scripts/e2e/firmflow_individual_tax_e2e.js` | 38/38 co 51 (incl. twee voertuie R96 557,20 + 2027 vereenvoudig R24 750) |
 
 ## 4. Bevindinge en status
 
@@ -45,10 +47,12 @@ Nuwe jaar: kopieer die vorige blok, werk elke syfer by, voeg 'n goue toets by.
 | Onbekende jaar → stilweg 2026 | Reggemaak (T2) |
 | Skale een rand af (237 101 i.p.v. 237 100) | Reggemaak (T3) |
 | Geen toetse | 18 jest + 28 E2E |
+| Kon nie van Individual Tax (of Tax Configs) na Dashboard/ander bladsye navigeer nie: `LAYOUT.init` is twee keer geroep (inline `<script>` + bladsy-JS) → twee kliek-luisteraars, kieslys gaan oop en dadelik toe | Reggemaak 2026-12-07: `_wireNav` idempotent (`data-lp-wired`), dubbele inline-oproep verwyder; headless Chrome-toets bevestig. Alle `*.html` geskandeer: geen ander dubbele init |
+| Tax Configs het `js/practice-api.js` gelaai (bestaan nie) → `PracticeAPI is not defined`, bladsy het nooit data gelaai nie | Reggemaak 2026-12-07: polyfills/auth/api.js soos ander bladsye; geen ander ontbrekende skrips in Firmflow nie |
 
 ## 5. TODO / nie gemodelleer nie
 
-- Reis-logboek GEBOU 2026-12-07 (T9/T10). Nog nie: vergoedende (reimbursive) toelae + vereenvoudigde koers (476c 2026 / 495c 2027), meer as een voertuig, kostetabelle 2023–2025 (laai uit amptelike bron).
+- Reis-logboek GEBOU 2026-12-07 (T9/T10). Vereenvoudigde koers + meer voertuie GEBOU 2026-12-07 (T11/T12). Nog nie: kostetabelle en vereenvoudigde koerse vir 2023–2025 (laai uit amptelike bron).
 - Kliënt-keuselys het "Client #26" gewys (las `display_name`, tabel het `name`) — reggemaak op individuele belasting, voorlopige belasting en belastingbetalerprofiele.
 - Buitelandse belastingkrediete (s6quat), buitelandse dividend-vrystelling, berekende verliese oorgedra, enkelbedrae, kapitaalverliese oorgedra.
 - Commander (`frontend-commander`, `modules/commander`) is 'n kopie — NIE bygewerk nie (Ruan: moenie aanraak tot die naamskuif nie).

@@ -122,6 +122,7 @@ const TAX_YEAR_CONSTANTS = {
         medical_credits_monthly: { main_and_first_dependant: 364, additional_dependant: 246 },
         thresholds: { below_65: 95750, age_65_74: 148217, age_75_plus: 165689 },
         travel_cost_scale: TRAVEL_COST_SCALE_2026,
+        travel_simplified_rate_c: 476,   // Schedule §1.4, effective 1 March 2025
     }),
 
     // ── 2027 (1 March 2026 – 28 February 2027) — Budget 2026 ────────────────
@@ -141,6 +142,7 @@ const TAX_YEAR_CONSTANTS = {
         cgt: { annual_exclusion: 50000, inclusion_rate: CGT_INCLUSION_RATE },
         retirement: { pct: RETIREMENT_PCT, cap: 430000 },
         travel_cost_scale: TRAVEL_COST_SCALE_2027,
+        travel_simplified_rate_c: 495,   // Schedule §1.4 rev 19, effective 1 March 2026
     }),
 };
 

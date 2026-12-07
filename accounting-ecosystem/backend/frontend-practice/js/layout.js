@@ -411,6 +411,11 @@
     // replaced), never to the individual buttons/links it renders. ─────────
 
     function _wireNav(navEl) {
+        // Idempotent: if init() runs twice on a page (e.g. inline <script> AND
+        // the page JS both call LAYOUT.init), a second click listener would
+        // toggle every menu open-then-closed in one click and the nav goes dead.
+        if (navEl.dataset.lpWired === '1') return;
+        navEl.dataset.lpWired = '1';
         navEl.addEventListener('click', function (e) {
             var hamburger = e.target.closest('.lp-hamburger');
             if (hamburger) { navEl.classList.toggle('lp-mobile-open'); return; }

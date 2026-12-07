@@ -189,7 +189,10 @@
         .it-ti-hint { font-size: 0.72rem; font-weight: 400; color: var(--text-muted); text-transform: none; letter-spacing: 0; }
         .it-ti-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 12px; }
         .it-ti-check { justify-content: flex-end; }
-        .it-tax-inputs.tv-actual .it-tv-deemed, .it-tax-inputs:not(.tv-actual) .it-tv-actual { display: none; }
+        .it-vehicle { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+        .it-vehicle-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+        .it-vehicle-head input { max-width: 240px; }
+        .it-vehicle.tv-actual .it-tv-deemed, .it-vehicle:not(.tv-actual) .it-tv-actual { display: none; }
         .it-ti-check label { display: flex; align-items: center; gap: 6px; text-transform: none; font-size: 0.8rem; }
         .it-form-grid {
             display: grid;
@@ -627,6 +630,7 @@
                                 <option value="capital_gain">Capital Gain (net gain for the year)</option>
                                 <option value="foreign_income">Foreign Income (incl. foreign interest / dividends)</option>
                                 <option value="travel_allowance">Travel Allowance (IRP5 3701)</option>
+                                <option value="reimbursive_travel">Reimbursive Travel — taxable part (IRP5 3702)</option>
                                 <option value="other">Other</option>
                             </select>
                         </div>
@@ -752,46 +756,25 @@
                             <label for="itTiDisability"><input type="checkbox" id="itTiDisability"> Disability (taxpayer, spouse or child)</label>
                         </div>
                     </div>
-                    <!-- Travel logbook (phase 2, 2026-12-07) — against a Travel Allowance (IRP5 3701) income entry -->
-                    <div class="it-ti-title" style="margin-top:14px">Travel logbook <span class="it-ti-hint">— one vehicle; needs a "Travel Allowance (IRP5 3701)" income entry</span></div>
+                    <!-- Travel (phase 2 + 3, 2026-12-07): logbook per vehicle + reimbursive / simplified rate -->
+                    <div class="it-ti-title" style="margin-top:14px">Travel logbook <span class="it-ti-hint">— per vehicle; for "Travel Allowance (IRP5 3701)" and "Reimbursive Travel (IRP5 3702)" income entries</span></div>
+                    <div id="itTvList"></div>
+                    <button type="button" class="btn btn-ghost btn-sm" id="itTvAddBtn" onclick="itAddVehicle()">+ Add vehicle</button>
+
+                    <div class="it-ti-title" style="margin-top:14px">Reimbursive allowance <span class="it-ti-hint">— paid per business km (IRP5 3702)</span></div>
                     <div class="it-ti-grid">
                         <div class="form-field">
-                            <label for="itTvMethod">Method</label>
-                            <select id="itTvMethod" title="Travel method" onchange="itTravelMethodChanged()">
-                                <option value="deemed">SARS cost scale</option>
-                                <option value="actual">Actual costs</option>
-                            </select>
+                            <label for="itRbKm">Business km paid for</label>
+                            <input type="number" id="itRbKm" min="0" step="1" placeholder="0">
                         </div>
-                        <div class="form-field">
-                            <label for="itTvTotalKm">Total km (year)</label>
-                            <input type="number" id="itTvTotalKm" min="0" step="1" placeholder="from the logbook">
+                        <div class="form-field it-ti-check">
+                            <label for="itRbSimplified"><input type="checkbox" id="itRbSimplified"> Use the SARS simplified rate</label>
                         </div>
-                        <div class="form-field">
-                            <label for="itTvBusinessKm">Business km</label>
-                            <input type="number" id="itTvBusinessKm" min="0" step="1" placeholder="from the logbook">
+                        <div class="form-field it-ti-check">
+                            <label for="itRbOther"><input type="checkbox" id="itRbOther"> Employer paid other travel compensation (not parking / tolls)</label>
                         </div>
-                        <div class="form-field it-tv-deemed">
-                            <label for="itTvValue">Vehicle value (incl. VAT)</label>
-                            <input type="number" id="itTvValue" min="0" step="0.01" placeholder="original cost">
-                        </div>
-                        <div class="form-field it-tv-deemed">
-                            <label for="itTvDays">Days used for business</label>
-                            <input type="number" id="itTvDays" min="0" max="365" step="1" placeholder="blank = full year">
-                        </div>
-                        <div class="form-field it-ti-check it-tv-deemed">
-                            <label for="itTvFuel"><input type="checkbox" id="itTvFuel" checked> Taxpayer paid all fuel</label>
-                        </div>
-                        <div class="form-field it-ti-check it-tv-deemed">
-                            <label for="itTvMaint"><input type="checkbox" id="itTvMaint" checked> Taxpayer paid all maintenance (no maintenance plan)</label>
-                        </div>
-                        <div class="form-field it-tv-actual"><label for="itTvCFuel">Fuel</label><input type="number" id="itTvCFuel" min="0" step="0.01" placeholder="0.00"></div>
-                        <div class="form-field it-tv-actual"><label for="itTvCMaint">Maintenance &amp; repairs</label><input type="number" id="itTvCMaint" min="0" step="0.01" placeholder="0.00"></div>
-                        <div class="form-field it-tv-actual"><label for="itTvCIns">Insurance</label><input type="number" id="itTvCIns" min="0" step="0.01" placeholder="0.00"></div>
-                        <div class="form-field it-tv-actual"><label for="itTvCLic">Licence</label><input type="number" id="itTvCLic" min="0" step="0.01" placeholder="0.00"></div>
-                        <div class="form-field it-tv-actual"><label for="itTvCFin">Finance charges</label><input type="number" id="itTvCFin" min="0" step="0.01" placeholder="0.00"></div>
-                        <div class="form-field it-tv-actual"><label for="itTvCLease">Lease payments</label><input type="number" id="itTvCLease" min="0" step="0.01" placeholder="0.00"></div>
-                        <div class="form-field it-tv-actual"><label for="itTvCWear">Wear &amp; tear</label><input type="number" id="itTvCWear" min="0" step="0.01" placeholder="0.00"></div>
                     </div>
+                    <div class="it-ti-hint" style="margin-top:4px">The simplified rate is only allowed when the reimbursive allowance is the only travel compensation. Otherwise the vehicle logbook is used.</div>
                     <div class="error-msg hidden" id="itTiError"></div>
                     <div style="display:flex;justify-content:flex-end;margin-top:8px">
                         <button type="button" class="btn btn-secondary btn-sm" id="itTiSaveBtn" onclick="itSaveTaxInputs()">Save Tax Inputs</button>
@@ -987,6 +970,7 @@
                         <option value="capital_gain">Capital Gain (net gain for the year)</option>
                         <option value="foreign_income">Foreign Income (incl. foreign interest / dividends)</option>
                                 <option value="travel_allowance">Travel Allowance (IRP5 3701)</option>
+                                <option value="reimbursive_travel">Reimbursive Travel — taxable part (IRP5 3702)</option>
                         <option value="other">Other</option>
                     </select>
                 </div>
@@ -1066,6 +1050,6 @@
 <script src="js/api.js"></script>
 <script src="js/layout.js"></script>
 <script src="js/individual-tax.js"></script>
-<script>LAYOUT.init('individual-tax');</script>
+
 </body>
 </html>
