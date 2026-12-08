@@ -27,6 +27,7 @@ const { generateAgingPdf, generateAnalysisPdf } = require('../services/reportPdf
 const { unappliedCreditBySupplier } = require('../services/supplierCreditNoteService');
 // Historical supplier documents (migration 209): sub-ledger history, never in the GL
 const { historicalOpenItemsByParty, ageBucket } = require('../services/historicalPartyDocs');
+const { toIdempotencyUuid } = require('../services/idempotencyKey');
 
 // ── Multer: in-memory file upload for OCR invoice scanning ────────────────────
 const invoiceUpload = multer({
@@ -2029,8 +2030,10 @@ router.post('/payments', authenticate, hasPermission('ap.payment.record'), async
   const companyId = req.companyId;
   const {
     supplierId, paymentDate, paymentMethod, reference, amount, notes,
-    allocations, bankLedgerAccountId, idempotencyKey,
+    allocations, bankLedgerAccountId, idempotencyKey: rawIdempotencyKey,
   } = req.body;
+  // Any key → UUID column-safe (bot keys like "xero-pay-…" used to fail after the GL post).
+  const idempotencyKey = toIdempotencyUuid(rawIdempotencyKey);
 
   if (!supplierId)  return res.status(400).json({ error: 'Supplier is required' });
   if (!paymentDate) return res.status(400).json({ error: 'Payment date is required' });

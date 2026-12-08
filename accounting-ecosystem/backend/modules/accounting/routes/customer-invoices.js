@@ -25,6 +25,7 @@ const AuditLogger = require('../services/auditLogger');
 const { authenticate, hasPermission } = require('../middleware/auth');
 const { generateAgingPdf, generateAnalysisPdf } = require('../services/reportPdfService');
 const { historicalOpenItemsByParty, ageBucket } = require('../services/historicalPartyDocs');
+const { toIdempotencyUuid } = require('../services/idempotencyKey');
 
 const {
   calcLineVAT, userId,
@@ -976,8 +977,10 @@ router.post('/payments', authenticate, hasPermission('ar.payment.record'), async
   const companyId = req.companyId;
   const {
     customerId, customerName, paymentDate, paymentMethod,
-    reference, amount, bankLedgerAccountId, notes, allocations, idempotencyKey,
+    reference, amount, bankLedgerAccountId, notes, allocations, idempotencyKey: rawIdempotencyKey,
   } = req.body;
+  // Any key → UUID column-safe (bot keys used to fail after the GL post; see services/idempotencyKey.js).
+  const idempotencyKey = toIdempotencyUuid(rawIdempotencyKey);
 
   if (!customerName) return res.status(400).json({ error: 'Customer name is required' });
   if (!paymentDate)  return res.status(400).json({ error: 'Payment date is required' });
