@@ -2161,7 +2161,8 @@ router.post('/payments', authenticate, hasPermission('ap.payment.record'), async
       // this payment. Reverse the duplicate GL journal we just posted and return
       // the winning payment record.
       if (idempotencyKey && payErr.code === '23505') {
-        await JournalService.reverseJournal(glJournal.id, companyId, reqUserId).catch(rErr => {
+        await JournalService.reverseJournal(glJournal.id, companyId, reqUserId,
+          `Auto-reversal: duplicate submission of supplier payment (${supRow.name}) — the first submission was kept`).catch(rErr => {
           console.error(`[Suppliers] IDEMPOTENCY: journal ${glJournal.id} reversed for concurrent duplicate key ${idempotencyKey}:`, rErr.message);
         });
         const { data: winnerPay } = await supabase
@@ -2175,10 +2176,23 @@ router.post('/payments', authenticate, hasPermission('ap.payment.record'), async
         }
       }
       // GL posted but payment row failed for a non-idempotency reason — reverse journal.
-      await JournalService.reverseJournal(glJournal.id, companyId, reqUserId).catch(rErr => {
+      // 2026-12-08: the reversal used to carry no reason ("Reason: undefined") and the
+      // user only saw the raw DB error, so it was not clear the payment was NOT recorded.
+      console.error(`[Suppliers] payment insert failed after GL post (journal ${glJournal.id}):`, payErr.code, payErr.message);
+      let reversed = true;
+      await JournalService.reverseJournal(glJournal.id, companyId, reqUserId,
+        `Auto-reversal: supplier payment to ${supRow.name} could not be saved after posting — ${payErr.message}`).catch(rErr => {
+        reversed = false;
         console.error(`[Suppliers] CRITICAL: journal ${glJournal.id} posted but payment insert failed AND reversal failed:`, rErr.message);
       });
-      throw new Error(payErr.message);
+      return res.status(500).json({
+        error: reversed
+          ? `The payment was NOT recorded: it could not be saved (${payErr.message}). The ledger entry was reversed automatically, so nothing changed — please try again.`
+          : `The payment was NOT recorded (${payErr.message}) and the automatic reversal of journal ${glJournal.id} also failed — reverse that journal manually before trying again.`,
+        errorCode: 'PAYMENT_NOT_SAVED',
+        journalId: glJournal.id,
+        journalReversed: reversed,
+      });
     }
 
     // ── Step 7: Apply allocations atomically under row-level locks ─────────────

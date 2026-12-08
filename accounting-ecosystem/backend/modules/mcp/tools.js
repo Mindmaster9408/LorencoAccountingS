@@ -175,17 +175,19 @@ const TOOLS = [
   },
   {
     name: 'get_unallocated_transactions',
-    description: 'Bank transactions that are not yet allocated to an account.',
+    description: 'Bank transactions that are not yet allocated to an account. "count" and "totalAmount" cover ALL matching lines; '
+      + 'when "hasMore" is true, call again with offset = offset + returned to get the next page.',
     inputSchema: { type: 'object', properties: {
       company_id: companyIdProp,
       bank_account_id: { type: 'integer' },
       date_from: isoDate, date_to: isoDate,
-      limit: { type: 'integer', minimum: 1, maximum: MAX_ROWS_CAP, description: 'Rows to return (default 100)' }
+      limit: { type: 'integer', minimum: 1, maximum: MAX_ROWS_CAP, description: 'Rows to return (default 100)' },
+      offset: { type: 'integer', minimum: 0, description: 'Rows to skip (for the next page)' }
     }, required: ['company_id'], additionalProperties: false },
     limitRows: true,
     async run(api, ctx, a) {
       return api.request(ctx, a.company_id, 'GET', '/api/accounting/reports/unallocated-bank-transactions' +
-        qs({ bankAccountId: a.bank_account_id, dateFrom: a.date_from, dateTo: a.date_to }));
+        qs({ bankAccountId: a.bank_account_id, dateFrom: a.date_from, dateTo: a.date_to, limit: rowsLimit(a), offset: a.offset || 0 }));
     }
   },
   {
@@ -869,7 +871,9 @@ const TOOLS = [
       start_date: isoDate, end_date: isoDate,
       as_of_date: Object.assign({}, isoDate, { description: 'YYYY-MM-DD — balance sheet / aging date (default: end_date or today)' }),
       account_id: { type: 'integer', description: 'general_ledger: one account (leave out for the full ledger)' },
-      period_key: { type: 'string', description: 'vat_report: the VAT period key (see leo_request GET /api/accounting/vat-recon/periods)' }
+      period_key: { type: 'string', description: 'vat_report: the VAT period key (see leo_request GET /api/accounting/vat-recon/periods)' },
+      bank_account_id: { type: 'integer', description: 'unallocated_bank: one bank account (leave out for all)' },
+      offset: { type: 'integer', minimum: 0, description: 'unallocated_bank: rows to skip — 200 rows per page; when hasMore is true ask again with offset + returned' }
     }, required: ['company_id', 'report'], additionalProperties: false },
     async run(api, ctx, a) {
       const from = a.start_date, to = a.end_date, asOf = a.as_of_date || a.end_date || today();
@@ -887,7 +891,10 @@ const TOOLS = [
         case 'customer_aging': path = base + '/customer-invoices/aging' + qs({ asAt: asOf }); break;
         case 'supplier_aging': path = base + '/suppliers/aging' + qs({ asAt: asOf }); break;
         case 'control_accounts': path = base + '/reports/control-account-reconciliation' + qs({ asAt: asOf }); break;
-        case 'unallocated_bank': path = base + '/reports/unallocated-bank-transactions'; break;
+        // 2026-12-08: used to send no filters at all (dates + bank ignored) and the 200-row
+        // display cap hid the rest. Now filtered and paged (200 per page = the display cap).
+        case 'unallocated_bank': path = base + '/reports/unallocated-bank-transactions' +
+          qs({ dateFrom: from, dateTo: to, bankAccountId: a.bank_account_id, limit: 200, offset: a.offset || 0 }); break;
       }
       return api.request(ctx, a.company_id, 'GET', path);
     }

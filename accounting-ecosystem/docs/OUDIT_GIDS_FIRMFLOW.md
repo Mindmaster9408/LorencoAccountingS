@@ -29,14 +29,22 @@ node scripts/e2e/firmflow_ui_sweep.js tasks.html,clients.html   # net sekere bla
 - Per bladsy: JS-foute, HTTP ≥ 400, kieslys werk (voor en ná al die klikke), elke `onclick` wys na 'n bestaande
   funksie, elke sigbare knoppie gedruk, elke venster moet sigbaar + bo-op wees en met sy close/cancel-knoppie toe gaan,
   knoppies binne vensters gedruk (behalwe delete/remove/archive).
-- `_seeded` skep eers 'n fiktiewe kliënt + belastingprofiel + ITR12 (met inkomste, voertuig, berekening) in 51 sodat
-  ry-knoppies en die opgaaf-oortjies ook getoets word, en vee alles daarna uit (ook `practice_entity_lifecycle_*`).
+- `_seeded` skep eers fiktiewe data in 51 sodat ry-knoppies ook getoets word:
+  - 'n individu: belastingprofiel + ITR12 (inkomste, voertuig, berekening);
+  - 'n maatskappy: Company Tax-opgaaf (items, aanpassing, berekening, review pack), secretarial-profiel, direkteur,
+    aandeelhouer, annual return, veranderingsaak + checklist, resolusie, vergadering + attendee, besluit,
+    statutêre verpligting + skedule, evidence checklist, integrity run en 'n belastinggeskil.
+  Elke stap word as `ok`/`FAIL` gedruk. Daarna vee dit alles uit deur die FK-grafiek van die kliënte af te stap
+  (een Postgres-transaksie, weier om enigiets buite maatskappy 51 te raak). "Sagte" skakels sonder FK word uit die
+  migrasie-kommentaar `-- plain integer, no FK — <tabel>` gelees.
+- As die opruiming onderbreek word (bv. databasis af): `node scripts/e2e/firmflow_ui_sweep_seeded.js --cleanup <id,id>`.
 - Verslag: `<tmp>/firmflow_ui_sweep_report.json`.
 - E2E's: `firmflow_individual_tax_e2e` (38), `firmflow_client_portal_e2e` (34), `practice_dividends_e2e` (33),
   `practice_dividends_leo_e2e` (20).
 
-**Laaste lopie 2026-12-07:** 72/72 bladsye skoon · 437 knoppies + 156 binne vensters · 129 vensters · 25 unieke
-skryf-roetes, almal bestaan · jest 2196 geslaag · E2E 125/125.
+**Laaste lopie 2026-12-08 (met Company Tax + Secretarial saad):** 72/72 bladsye skoon · 31/31 saadstappe ok ·
+448 knoppies + 170 binne vensters · 132 vensters · 26 unieke skryf-roetes, almal bestaan (`/alert-rules` = skuinsstreep-
+variant, bestaan) · opruiming 0 rye oor · jest 2242 geslaag.
 
 ## 3. Bevindinge en status (2026-12-07 sweep)
 
@@ -53,12 +61,13 @@ skryf-roetes, almal bestaan · jest 2196 geslaag · E2E 125/125.
 | `/api/practice/users` kies `first_name/last_name` (bestaan nie) | Profile "default assignee" + Team "link to login" leeg (500) | Reggemaak |
 | Planning Board + Resource Forecast 403 vir super-admin op rooster as `staff` | Ruan geblokkeer | Reggemaak (F6) |
 | My Work: embed `practice_clients:linked_client_id` sonder FK | Risiko's het stil uit My Work verdwyn | Reggemaak in kode (aparte opsoek) |
+| Migrasie 150 het drie `template_id`-FK's na `practice_workflow_templates` laat wys (moet na hul eie sjabloontabelle) | Secretarial Evidence → Generate checklist gee altyd 500; items/gebeure op belasting-checklist-sjablone stoor nie | Reggemaak — migrasie 215 GEHARDLOOP 2026-12-08 (Ruan se ja), FK's nagegaan |
 
 ## 4. Nie gedek / TODO
 
-- Ry-knoppies op bladsye waar maatskappy 51 geen data het nie (bv. Company Tax-opgawes, Secretarial-sake,
-  Disputes) is net so ver getoets as wat die leë bladsy wys. Volgende stap: brei die saad uit (company tax return,
-  taak, dispuut) — of Ruan toets hulle met die hand.
+- Saad uitgebrei vir Company Tax, Secretarial en Disputes (2026-12-07); volle lopie 2026-12-08 skoon (sien §2).
+- Migrasie 215 (`config/migrations/215_fix_practice_template_fks.sql`) gehardloop 2026-12-08; oorblywende toetskliënte
+  76 + 77 met `--cleanup` verwyder (0 rye oor).
 - Skryf-paaie self (wat gebeur ná Save op die bediener) word deur die sweep geblokkeer; dit dek net die E2E's.
 - **Migrasie-voorstel (wag vir Ruan se ja):** FK `practice_risks.linked_client_id → practice_clients(id)`, dan kan
   die embed terug. Nie nodig vir korrektheid nie — die kode-oplossing werk.

@@ -730,6 +730,18 @@ describe('Full Ledger Leo access — VAT codes, journals, reports, leo_routes / 
     await expect(t.run(api, ctxOf(), { company_id: 51, report: 'profit_loss' })).rejects.toMatchObject({ status: 400 });
   });
 
+  test('unallocated bank lines: dates + bank filter are passed on and the list can be paged (2026-12-08)', async () => {
+    await tool('get_report').run(api, ctxOf(), { company_id: 51, report: 'unallocated_bank', start_date: '2026-03-01', end_date: '2026-03-31', bank_account_id: 4, offset: 200 });
+    await tool('get_report').run(api, ctxOf(), { company_id: 51, report: 'unallocated_bank' });
+    await tool('get_unallocated_transactions').run(api, ctxOf(), { company_id: 51, bank_account_id: 4, date_from: '2026-03-01', date_to: '2026-03-31', limit: 50, offset: 100 });
+    expect(calls.map(c => c.path)).toEqual([
+      '/api/accounting/reports/unallocated-bank-transactions?dateFrom=2026-03-01&dateTo=2026-03-31&bankAccountId=4&limit=200&offset=200',
+      '/api/accounting/reports/unallocated-bank-transactions?limit=200&offset=0',
+      '/api/accounting/reports/unallocated-bank-transactions?bankAccountId=4&dateFrom=2026-03-01&dateTo=2026-03-31&limit=50&offset=100']);
+    expect(V(tool('get_report').inputSchema, { company_id: 51, report: 'unallocated_bank', offset: -1 })).toBeTruthy();
+    expect(V(tool('get_report').inputSchema, { company_id: 51, report: 'unallocated_bank', offset: 0, bank_account_id: 4 })).toBeFalsy();
+  });
+
   test('leo_routes lists Leo routes from the route files, without blocked ones', async () => {
     const r = await tool('leo_routes').run(api, ctxOf(), {});
     expect(r.count).toBeGreaterThan(150);

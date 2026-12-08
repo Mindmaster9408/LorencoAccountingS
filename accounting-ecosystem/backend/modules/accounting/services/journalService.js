@@ -674,6 +674,9 @@ class JournalService {
    * vat_period_id when one is required.
    */
   static async reverseJournal(originalJournalId, companyId, reversedByUserId, reason) {
+    // 2026-12-08: callers that passed no reason produced "Reason: undefined" in the GL.
+    // Every caller now passes one; this default only guards future callers.
+    if (reason === undefined || reason === null || String(reason).trim() === '') reason = 'no reason given';
     // ── Read + guard (supabase client — outside the transaction) ─────────────
     const { data: originalJournal, error: fetchErr } = await supabase
       .from('journals')

@@ -1115,47 +1115,67 @@ router.get('/division-profit-loss', authenticate, hasPermission('report.view'), 
 //   bankAccountId  — optional, filter to one bank account
 //   dateFrom       — optional YYYY-MM-DD
 //   dateTo         — optional YYYY-MM-DD
+//   limit, offset  — optional: which rows to return (count + totalAmount always
+//                    cover ALL matching rows, so a page never understates the gap)
+//
+// 2026-12-08: reads every matching row via the shared fetchAllRows helper
+// (PostgREST caps one request at 1000 rows, which silently cut count + total),
+// and rejects invalid filters with 400 instead of quietly ignoring them.
 // ─────────────────────────────────────────────────────────────────────────────
 router.get('/unallocated-bank-transactions', authenticate, hasPermission('report.view'), async (req, res) => {
   try {
     const { bankAccountId, dateFrom, dateTo } = req.query;
     const companyId = req.user.companyId;
+    const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+    if (dateFrom && !isoDate.test(dateFrom)) return res.status(400).json({ error: 'dateFrom must be YYYY-MM-DD' });
+    if (dateTo && !isoDate.test(dateTo))     return res.status(400).json({ error: 'dateTo must be YYYY-MM-DD' });
+    if (dateFrom && dateTo && dateFrom > dateTo) return res.status(400).json({ error: 'dateFrom is after dateTo' });
+    const bankId = bankAccountId ? parseInt(bankAccountId, 10) : null;
+    if (bankAccountId && !(bankId > 0)) return res.status(400).json({ error: 'bankAccountId must be a positive whole number' });
+    const limit  = req.query.limit  !== undefined ? parseInt(req.query.limit, 10)  : null;
+    const offset = req.query.offset !== undefined ? parseInt(req.query.offset, 10) : 0;
+    if (limit !== null && !(limit > 0))   return res.status(400).json({ error: 'limit must be a positive whole number' });
+    if (!(offset >= 0))                    return res.status(400).json({ error: 'offset must be 0 or more' });
 
-    let q = supabase
-      .from('bank_transactions')
-      .select(`
-        id,
-        date,
-        description,
-        amount,
-        reference,
-        bank_account_id,
-        bank_accounts!bank_transactions_bank_account_id_fkey(
+    const { data: allRows, error } = await fetchAllRows(() => {
+      let q = supabase
+        .from('bank_transactions')
+        .select(`
           id,
-          name,
-          account_number
-        )
-      `)
-      .eq('company_id', companyId)
-      .eq('status', 'unmatched')
-      .order('date', { ascending: false })
-      .order('id', { ascending: false });
-
-    if (bankAccountId) q = q.eq('bank_account_id', Number(bankAccountId));
-    if (dateFrom)      q = q.gte('date', dateFrom);
-    if (dateTo)        q = q.lte('date', dateTo);
-
-    const { data: txns, error } = await q;
+          date,
+          description,
+          amount,
+          reference,
+          bank_account_id,
+          bank_accounts!bank_transactions_bank_account_id_fkey(
+            id,
+            name,
+            account_number
+          )
+        `)
+        .eq('company_id', companyId)
+        .eq('status', 'unmatched');
+      if (bankId)   q = q.eq('bank_account_id', bankId);
+      if (dateFrom) q = q.gte('date', dateFrom);
+      if (dateTo)   q = q.lte('date', dateTo);
+      return q;
+    });
     if (error) throw new Error(error.message);
+    // fetchAllRows pages in id order; the report lists newest first
+    const rows = (allRows || []).sort((a, b) =>
+      (a.date < b.date ? 1 : a.date > b.date ? -1 : 0) || (b.id - a.id));
 
-    const rows = txns || [];
     const totalAmount = rows.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+    const shown = limit !== null ? rows.slice(offset, offset + limit) : rows.slice(offset);
 
     res.json({
-      transactions: rows,
+      transactions: shown,
       count:       rows.length,
+      returned:    shown.length,
+      offset,
+      hasMore:     offset + shown.length < rows.length,
       totalAmount: Number(totalAmount.toFixed(2)),
-      filters: { bankAccountId: bankAccountId || null, dateFrom: dateFrom || null, dateTo: dateTo || null },
+      filters: { bankAccountId: bankId, dateFrom: dateFrom || null, dateTo: dateTo || null },
       reportTruth: getBadge('mixed_gl_operational'),
     });
 

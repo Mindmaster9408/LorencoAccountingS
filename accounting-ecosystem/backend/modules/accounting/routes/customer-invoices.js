@@ -929,7 +929,8 @@ router.post('/:id/void', authenticate, hasPermission('ar.invoice.void'), async (
 
     if (invoice.journal_id) {
       try {
-        await JournalService.reverseJournal(invoice.journal_id, companyId, userId(req));
+        await JournalService.reverseJournal(invoice.journal_id, companyId, userId(req),
+          `Invoice ${invoice.invoice_number || invoiceId} voided`);
       } catch (revErr) {
         await supabase
           .from('customer_invoices')
@@ -1098,7 +1099,8 @@ router.post('/payments', authenticate, hasPermission('ar.payment.record'), async
       // this payment. Reverse the duplicate GL journal we just posted and return
       // the winning payment record.
       if (idempotencyKey && payErr.code === '23505') {
-        await JournalService.reverseJournal(glJournal.id, companyId, userId(req)).catch(rErr => {
+        await JournalService.reverseJournal(glJournal.id, companyId, userId(req),
+          'Auto-reversal: duplicate submission of customer receipt — the first submission was kept').catch(rErr => {
           console.error(`[CustomerAR] IDEMPOTENCY: journal ${glJournal.id} reversed for concurrent duplicate key ${idempotencyKey}:`, rErr.message);
         });
         const { data: winnerPay } = await supabase
@@ -1112,7 +1114,8 @@ router.post('/payments', authenticate, hasPermission('ar.payment.record'), async
         }
       }
       // GL posted but payment row failed for a non-idempotency reason — reverse journal.
-      await JournalService.reverseJournal(glJournal.id, companyId, userId(req)).catch(rErr => {
+      await JournalService.reverseJournal(glJournal.id, companyId, userId(req),
+        `Auto-reversal: customer receipt could not be saved after posting — ${payErr.message}`).catch(rErr => {
         console.error(`[CustomerAR] CRITICAL: journal ${glJournal.id} posted but payment insert failed AND reversal failed:`, rErr.message);
       });
       throw new Error(payErr.message);
