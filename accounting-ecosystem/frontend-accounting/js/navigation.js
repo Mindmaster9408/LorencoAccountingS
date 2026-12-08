@@ -53,6 +53,7 @@
       'verskaffers/betaal-verskaffer': { url: '/accounting/suppliers.html?tab=payments&do=supplier-payment', AF: "➕ Betaal nou 'n verskaffer", EN: '➕ Pay a supplier now' },
       'verskaffers/bestelling':        { url: '/accounting/suppliers.html?tab=orders&do=purchase-order', AF: "➕ Maak nou 'n bestelling", EN: '➕ Create a purchase order now' },
       'verskaffers/kredietnota':       { url: '/accounting/supplier-credit-notes.html?do=supplier-credit-note', AF: "➕ Boek nou 'n verskafferkredietnota", EN: '➕ Enter a supplier credit note now' },
+      'bank/bankreels':                { url: '/accounting/bank-rules.html?do=bank-rule', AF: "➕ Maak nou 'n bankreël", EN: '➕ Create a bank rule now' },
       'bank/bankrekening':             { url: '/accounting/bank.html?do=bank-account', AF: "➕ Voeg nou 'n bankrekening by", EN: '➕ Add a bank account now' },
       'rekeninge/joernaal':            { url: '/accounting/journals.html?do=journal', AF: "➕ Maak nou 'n joernaal", EN: '➕ Create a journal now' },
       'maatskappy/gebruikers':         { url: '/accounting/users-permissions.html?do=user', AF: "➕ Voeg nou 'n gebruiker by", EN: '➕ Add a user now' }

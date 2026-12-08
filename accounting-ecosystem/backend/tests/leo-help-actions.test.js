@@ -16,7 +16,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 const BOTS = [
-  { name: 'Lenny', config: 'frontend-accounting/js/navigation.js', articles: 'leo', count: 14 },
+  { name: 'Lenny', config: 'frontend-accounting/js/navigation.js', articles: 'leo', count: 15 },
   { name: 'Pip', config: 'frontend-payroll/js/help-chat.js', articles: 'paytime', count: 2 },
   { name: 'Felix', config: 'backend/frontend-practice/js/layout.js', articles: 'firmflow', count: 1 },
   { name: 'Wolfie', config: 'backend/frontend-insights/js/insights.js', articles: 'insights', count: 3 },
