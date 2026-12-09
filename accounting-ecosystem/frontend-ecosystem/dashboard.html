@@ -1559,10 +1559,14 @@
                             <input type="email" id="auEmail" required placeholder="john@company.co.za">
                         </div>
                     </div>
+                    <label style="display:flex;align-items:flex-start;gap:8px;font-size:0.85rem;cursor:pointer;margin:2px 0 14px;line-height:1.4;">
+                        <input type="checkbox" id="auInvite" checked onchange="toggleInviteMode('au')" style="margin-top:3px;">
+                        <span>✉️ <strong>Email an invite</strong> — they choose their own password (the link works once, for 7 days)</span>
+                    </label>
                     <div class="form-row">
-                        <div class="form-field">
+                        <div class="form-field" id="auPasswordField" style="display:none;">
                             <label>Password *</label>
-                            <input type="password" id="auPassword" required placeholder="Min 6 characters" minlength="6">
+                            <input type="password" id="auPassword" placeholder="Min 6 characters" minlength="6">
                         </div>
                         <div class="form-field">
                             <label>Role</label>
@@ -1908,7 +1912,7 @@
                     <!-- Add user section — hidden for non-managers via switchPracticeTab -->
                     <div id="addUserSection" style="border-top:1px solid var(--border);padding-top:20px;">
                         <div style="font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:16px;">Add New User</div>
-                        <form id="addUserForm" onsubmit="return addPracticeUser(event)">
+                        <form id="puAddUserForm" onsubmit="return addPracticeUser(event)">
                             <div class="form-row">
                                 <div class="form-field">
                                     <label>Full Name *</label>
@@ -1916,17 +1920,21 @@
                                 </div>
                                 <div class="form-field">
                                     <label>Email *</label>
-                                    <input type="email" id="auEmail" required placeholder="jane@practice.co.za">
+                                    <input type="email" id="puEmail" required placeholder="jane@practice.co.za">
                                 </div>
                             </div>
+                            <label style="display:flex;align-items:flex-start;gap:8px;font-size:0.85rem;cursor:pointer;margin:2px 0 14px;line-height:1.4;">
+                                <input type="checkbox" id="puInvite" checked onchange="toggleInviteMode('pu')" style="margin-top:3px;">
+                                <span>✉️ <strong>Email an invite</strong> — they choose their own password (the link works once, for 7 days)</span>
+                            </label>
                             <div class="form-row">
-                                <div class="form-field">
+                                <div class="form-field" id="puPasswordField" style="display:none;">
                                     <label>Password *</label>
-                                    <input type="password" id="auPassword" required placeholder="Min 6 characters" minlength="6">
+                                    <input type="password" id="puPassword" placeholder="Min 6 characters" minlength="6">
                                 </div>
                                 <div class="form-field">
                                     <label>Role *</label>
-                                    <select id="auRole" required>
+                                    <select id="puRole" required>
                                         <option value="business_owner">Business Owner</option>
                                         <option value="owner_viewer">Owner (read-only, Insights only)</option>
                                         <option value="practice_manager">Practice Manager</option>
@@ -1943,7 +1951,7 @@
                             <div class="form-row full">
                                 <div class="form-field">
                                     <label>App Access <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--text-muted);">(leave all unchecked to allow all company apps)</span></label>
-                                    <div class="app-checkboxes" id="auApps">
+                                    <div class="app-checkboxes" id="puApps">
                                         <label class="app-check" onclick="toggleAppCheck(this)">
                                             <input type="checkbox" name="userApps" value="pos">
                                             <span class="app-check-icon">🛒</span>
@@ -1968,7 +1976,7 @@
                                 </div>
                             </div>
                             <div class="form-actions">
-                                <button type="submit" class="btn-form save" id="auSaveBtn">Add User to Practice</button>
+                                <button type="submit" class="btn-form save" id="puSaveBtn">Add User to Practice</button>
                             </div>
                         </form>
                     </div>
@@ -5156,6 +5164,7 @@
                                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                                     <span style="font-weight:700;font-size:0.9rem;">${escHtml(u.full_name || u.username)}${isSelf ? ' <span style="font-size:0.72rem;color:var(--text-muted);font-weight:400;">(you)</span>' : ''}</span>
                                     <span style="padding:3px 10px;border-radius:20px;font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.3px;background:rgba(255,255,255,0.06);color:${roleColor};">${(u.role || 'user').replace(/_/g,' ')}</span>
+                                    ${_inviteBadge(u.invite_status)}
                                 </div>
                                 <div style="font-size:0.78rem;color:var(--text-muted);margin-top:1px;">${escHtml(u.email || '')}</div>
                                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;">${appChips}</div>
@@ -5166,6 +5175,7 @@
                                 <button type="button" onclick="changeUserRole(${u.id}, '${escHtml(u.full_name || u.username)}', '${u.role}')" style="padding:5px 10px;background:rgba(102,126,234,0.12);border:1px solid rgba(102,126,234,0.25);color:#a5b4fc;border-radius:8px;cursor:pointer;font-size:0.75rem;font-weight:600;white-space:nowrap;">Role</button>
                                 <button type="button" onclick="changeUserApps(${u.id}, '${escHtml(u.full_name || u.username)}', ${JSON.stringify(u.apps || [])})" style="padding:5px 10px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.2);color:#6ee7b7;border-radius:8px;cursor:pointer;font-size:0.75rem;font-weight:600;white-space:nowrap;">Apps</button>
                                 <button type="button" onclick="changeUserClients(${u.id}, '${escHtml(u.full_name || u.username)}', ${JSON.stringify(u.clients)})" style="padding:5px 10px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.2);color:#fbbf24;border-radius:8px;cursor:pointer;font-size:0.75rem;font-weight:600;white-space:nowrap;">Clients</button>
+                                <button type="button" onclick="sendPasswordLink(${Number(u.id)})" style="padding:5px 10px;background:rgba(59,130,246,0.1);border:1px solid rgba(59,130,246,0.25);color:#93c5fd;border-radius:8px;cursor:pointer;font-size:0.75rem;font-weight:600;white-space:nowrap;">✉️ Send link</button>
                                 <button type="button" onclick="openResetPasswordModal(${u.id}, '${escHtml(u.full_name || u.username)}')" style="padding:5px 10px;background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.2);color:#fde68a;border-radius:8px;cursor:pointer;font-size:0.75rem;font-weight:600;white-space:nowrap;">🔑 Reset PW</button>
                                 <button type="button" onclick="removePracticeUser(${u.id}, '${escHtml(u.full_name || u.username)}')" style="padding:5px 10px;background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.2);color:#fca5a5;border-radius:8px;cursor:pointer;font-size:0.75rem;font-weight:600;white-space:nowrap;">Remove</button>
                             </div>
@@ -5388,31 +5398,39 @@
         async function addPracticeUser(e) {
             e.preventDefault();
             const token = localStorage.getItem('eco_token');
-            const btn = document.getElementById('auSaveBtn');
+            const btn = document.getElementById('puSaveBtn');
             if (btn) { btn.disabled = true; btn.textContent = 'Adding...'; }
 
             const fullName = document.getElementById('auFullName').value.trim();
-            const email    = document.getElementById('auEmail').value.trim().toLowerCase();
-            const password = document.getElementById('auPassword').value;
-            const role     = document.getElementById('auRole').value;
+            const email    = document.getElementById('puEmail').value.trim().toLowerCase();
+            const invite   = document.getElementById('puInvite').checked;
+            const password = invite ? undefined : document.getElementById('puPassword').value;
+            const role     = document.getElementById('puRole').value;
+            if (!invite && !password) {
+                showToast('Type a password, or tick "Email an invite".', true);
+                if (btn) { btn.disabled = false; btn.textContent = 'Add User to Practice'; }
+                return false;
+            }
 
             const selectedApps = [];
-            document.querySelectorAll('#auApps input[name="userApps"]:checked').forEach(cb => selectedApps.push(cb.value));
+            document.querySelectorAll('#puApps input[name="userApps"]:checked').forEach(cb => selectedApps.push(cb.value));
             const apps = selectedApps.length > 0 ? selectedApps : null;
 
             try {
                 const res = await fetch(`${API_BASE}/api/users`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                    body: JSON.stringify({ username: email, email, password, full_name: fullName, role, apps })
+                    body: JSON.stringify({ username: email, email, password, full_name: fullName, role, apps, send_invite: invite })
                 });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Failed to add user');
 
                 const appMsg = apps ? ` (apps: ${apps.join(', ')})` : '';
                 showToast(`${fullName} added to practice${appMsg}`);
-                document.getElementById('addUserForm').reset();
-                document.querySelectorAll('#auApps .app-check').forEach(el => el.classList.remove('checked'));
+                _inviteToast(data.invite, email);
+                document.getElementById('puAddUserForm').reset();
+                toggleInviteMode('pu');
+                document.querySelectorAll('#puApps .app-check').forEach(el => el.classList.remove('checked'));
                 _usersCache = null; // new user added
                 await loadPracticeUsers();
             } catch (err) {
@@ -5509,13 +5527,14 @@
                                 : '<span class="access-chip all">✓ All Apps</span>';
                             return `
                                 <tr>
-                                    <td><div class="user-name-cell">${escHtml(u.full_name)}</div></td>
+                                    <td><div class="user-name-cell">${escHtml(u.full_name)} ${_inviteBadge(u.invite_status)}</div></td>
                                     <td><div class="user-email-cell">${escHtml(u.email || u.username)}</div></td>
                                     <td><span class="role-badge">${ROLE_LABELS[u.role] || u.role}</span></td>
                                     <td><div class="apps-access-chips">${appsChips}</div></td>
                                     <td>
                                         <div class="user-actions">
                                             <button class="btn-user-action" onclick="openEditUserModal(${u.id})">Edit</button>
+                                            <button class="btn-user-action" onclick="sendPasswordLink(${Number(u.id)})">✉️ Send link</button>
                                             <button class="btn-user-action" onclick="openResetPasswordModal(${u.id}, '${escHtml(u.full_name).replace(/'/g, "\\'")}')">🔑 Reset PW</button>
                                             <button class="btn-user-action danger" onclick="removeUser(${u.id}, '${escHtml(u.full_name).replace(/'/g, "\\'")}')">Remove</button>
                                         </div>
@@ -5532,6 +5551,7 @@
         function showAddUserModal() {
             if (!selectedCompany) { showToast('Please select a company first.', true); return; }
             document.getElementById('addUserForm').reset();
+            toggleInviteMode('au');
             document.querySelectorAll('#auApps .app-check').forEach(el => {
                 el.classList.remove('checked');
                 el.querySelector('input').checked = false;
@@ -5556,14 +5576,21 @@
             const selectedApps = [];
             document.querySelectorAll('#auApps input[name="auApps"]:checked').forEach(cb => selectedApps.push(cb.value));
 
+            const invite = document.getElementById('auInvite').checked;
             const payload = {
                 full_name: document.getElementById('auName').value.trim(),
                 email: document.getElementById('auEmail').value.trim(),
                 username: document.getElementById('auEmail').value.trim(),
-                password: document.getElementById('auPassword').value,
+                password: invite ? undefined : document.getElementById('auPassword').value,
+                send_invite: invite,
                 role: document.getElementById('auRole').value,
                 apps_access: selectedApps.length > 0 ? selectedApps : null
             };
+            if (!invite && !payload.password) {
+                showToast('Type a password, or tick "Email an invite".', true);
+                btn.disabled = false; btn.textContent = 'Add User';
+                return false;
+            }
 
             try {
                 const token = localStorage.getItem('eco_token');
@@ -5581,6 +5608,7 @@
 
                 closeAddUserModal();
                 showToast(`${payload.full_name} added to ${selectedCompany.trading_name || selectedCompany.company_name}!`);
+                _inviteToast(data.invite, payload.email);
 
                 if (document.getElementById('usersPanel').classList.contains('show')) {
                     _usersCache = null; // new user added
@@ -5593,6 +5621,49 @@
                 btn.textContent = 'Add User';
             }
             return false;
+        }
+
+        // ── Password invite links (2026-12-09) ──
+        // Invite on: no password typed; the person gets an email link (7 days, single use)
+        // and chooses their own — POST /api/users (send_invite) / POST /api/users/:id/send-link.
+        function toggleInviteMode(prefix) {
+            const on = document.getElementById(prefix + 'Invite').checked;
+            const field = document.getElementById(prefix + 'PasswordField');
+            const input = document.getElementById(prefix + 'Password');
+            field.style.display = on ? 'none' : '';
+            input.required = !on;
+            if (on) input.value = '';
+        }
+        function _inviteToast(invite, email) {
+            if (!invite) return;
+            if (invite.sent) {
+                setTimeout(() => showToast(`✉️ Invite emailed to ${email} — the link works for 7 days`), 400);
+            } else {
+                setTimeout(() => showToast(`⚠️ User added, but the invite email was NOT sent (${invite.message || 'email problem'}). Use "Send link" later, or "Reset PW".`, true), 400);
+            }
+        }
+        function _inviteBadge(status) {
+            if (status === 'pending') return '<span style="padding:2px 8px;border-radius:20px;font-size:0.68rem;font-weight:700;background:rgba(59,130,246,0.15);color:#93c5fd;white-space:nowrap;">✉️ Invite pending</span>';
+            if (status === 'expired') return '<span style="padding:2px 8px;border-radius:20px;font-size:0.68rem;font-weight:700;background:rgba(245,158,11,0.15);color:#fbbf24;white-space:nowrap;">⌛ Invite expired</span>';
+            return '';
+        }
+        async function sendPasswordLink(userId) {
+            if (!confirm('Email this person a link to choose their own password?\n\nThe link works once and expires in 7 days. Their current password keeps working until they use it.')) return;
+            const token = localStorage.getItem('eco_token');
+            try {
+                const res = await fetch(`${API_BASE}/api/users/${Number(userId)}/send-link`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${token}`, 'X-Company-Id': selectedCompany?.id }
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || 'Could not send the link');
+                showToast(`✉️ Link emailed to ${data.email}`);
+                _usersCache = null;
+                if (document.getElementById('usersPanel')?.classList.contains('show')) await loadUsers();
+                if (document.getElementById('practiceUsersList')) await loadPracticeUsers();
+            } catch (err) {
+                showToast('❌ ' + err.message, true);
+            }
         }
 
         // ── Remove user from practice ──

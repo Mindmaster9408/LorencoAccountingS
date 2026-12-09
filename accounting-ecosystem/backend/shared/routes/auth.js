@@ -25,6 +25,7 @@ const { recordActivity } = require('../services/loginActivity');
 const { normalizeLogin, loginOrFilter } = require('../utils/loginIdentity');
 const { loginLock, lockMessage, loginIpLimiter, registerIpLimiter, passwordResetIpLimiter } = require('../services/authThrottle');
 const { logAudit } = require('../../middleware/audit');
+const passwordLinks = require('../services/passwordLinks');
 
 const router = express.Router();
 
@@ -1004,10 +1005,8 @@ router.get('/companies', authenticateToken, async (req, res) => {
  * Always returns the same generic response regardless of whether the email
  * exists — prevents user enumeration attacks.
  *
- * The raw token is written to the server console so an administrator can
- * retrieve it from server logs and provide it to the requesting user.
- * WHEN AN EMAIL SERVICE IS AVAILABLE: replace the console.log block with
- * a call to your email provider (SendGrid / Resend / AWS SES).
+ * The one-time link (1 hour) is emailed to the account's own address
+ * (shared/services/passwordLinks.js, 2026-12-09).
  */
 router.post('/forgot-password/request', passwordResetIpLimiter, async (req, res) => {
   const { email } = req.body;
@@ -1015,7 +1014,7 @@ router.post('/forgot-password/request', passwordResetIpLimiter, async (req, res)
   // Generic response returned in ALL paths — success or failure
   const GENERIC_OK = {
     success: true,
-    message: 'If an account exists for that email address, a one-time reset code has been generated. Please contact your administrator to obtain the code.'
+    message: 'If an account exists for that email address, we have emailed it a link to choose a new password. The link works for 1 hour.'
   };
 
   if (!email || typeof email !== 'string' || !email.includes('@')) {
@@ -1035,39 +1034,13 @@ router.post('/forgot-password/request', passwordResetIpLimiter, async (req, res)
       return res.json(GENERIC_OK);
     }
 
-    // Invalidate any existing unused tokens for this user before issuing a new one
-    await supabase
-      .from('password_reset_tokens')
-      .update({ used_at: new Date().toISOString() })
-      .eq('user_id', user.id)
-      .is('used_at', null);
-
-    // Generate cryptographically secure token (64-char hex = 256 bits of entropy)
-    const rawToken   = crypto.randomBytes(32).toString('hex');
-    const tokenHash  = crypto.createHash('sha256').update(rawToken).digest('hex');
-    const expiresAt  = new Date(Date.now() + 60 * 60 * 1000); // 1 hour from now
-
+    // 2026-12-09: the one-time link is EMAILED to the account's own address (1 hour,
+    // single use) — shared/services/passwordLinks.js. Without an email service (local
+    // development) the link goes to the server console, as before.
+    const expiresAt = new Date(Date.now() + passwordLinks.TTL_MS.reset);
     const requestedIp = String(req.ip || req.headers['x-forwarded-for'] || '').slice(0, 45) || null;
-    const userAgent   = String(req.headers['user-agent'] || '').slice(0, 500) || null;
-
-    await supabase.from('password_reset_tokens').insert({
-      user_id:      user.id,
-      token_hash:   tokenHash,
-      expires_at:   expiresAt.toISOString(),
-      requested_ip: requestedIp,
-      user_agent:   userAgent
-    });
-
-    // ── EMAIL PLACEHOLDER ─────────────────────────────────────────────────────
-    // When an email service is configured, replace this block with:
-    //   await emailService.sendPasswordReset(user.email, rawToken, expiresAt);
-    // Until then, the raw token is logged server-side for administrator retrieval.
-    console.log('\n🔑 PASSWORD RESET REQUEST');
-    console.log(`   Email  : ${user.email}`);
-    console.log(`   Code   : ${rawToken}`);
-    console.log(`   Expiry : ${expiresAt.toISOString()} (1 hour)`);
-    console.log('   Action : Provide this code to the user. It is single-use.\n');
-    // ─────────────────────────────────────────────────────────────────────────
+    const sent = await passwordLinks.sendReset({ user, req });
+    if (!sent.sent) console.warn('[forgot-password] reset email not sent:', sent.message);
 
     await supabase.from('audit_log').insert({
       action:      'PASSWORD_RESET_REQUESTED',
@@ -1075,7 +1048,7 @@ router.post('/forgot-password/request', passwordResetIpLimiter, async (req, res)
       entity_id:   String(user.id),
       user_id:     user.id,
       metadata:    { email: user.email, requested_ip: requestedIp, expires_at: expiresAt.toISOString() }
-    }).catch(() => {});
+    }).then(() => {}, () => {}); // a Supabase query has no .catch() — that used to throw here
 
     return res.json(GENERIC_OK);
   } catch (err) {
@@ -1112,74 +1085,35 @@ router.post('/forgot-password/check', (_req, res) => {
 router.post('/forgot-password/reset', passwordResetIpLimiter, async (req, res) => {
   try {
     const { email, token, newPassword } = req.body;
-
     if (!email || !token || !newPassword) {
       return res.status(400).json({ error: 'email, token, and newPassword are required' });
     }
-    if (typeof newPassword !== 'string' || newPassword.length < 8) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters' });
-    }
-    if (typeof token !== 'string' || token.trim().length < 10) {
-      return res.status(400).json({ error: 'Invalid reset code' });
-    }
-
-    // Generic failure — used for all invalid-token paths to prevent enumeration
-    const FAIL = { error: 'Invalid or expired reset code. Please request a new one.' };
-
-    // Look up active user
-    const { data: user } = await supabase
-      .from('users')
-      .select('id, email')
-      .or(loginOrFilter(email, ['email', 'username']))
-      .eq('is_active', true)
-      .maybeSingle();
-
-    if (!user) return res.status(400).json(FAIL);
-
-    // Hash the provided raw token and look up in DB
-    const tokenHash = crypto.createHash('sha256').update(token.trim()).digest('hex');
-
-    const { data: resetRecord } = await supabase
-      .from('password_reset_tokens')
-      .select('id, expires_at, used_at')
-      .eq('user_id',    user.id)
-      .eq('token_hash', tokenHash)
-      .maybeSingle();
-
-    if (!resetRecord)                                   return res.status(400).json(FAIL);
-    if (resetRecord.used_at !== null)                   return res.status(400).json(FAIL);
-    if (new Date(resetRecord.expires_at) < new Date())  return res.status(400).json(FAIL);
-
-    // Mark token used BEFORE updating password — prevents race conditions
-    const { error: useErr } = await supabase
-      .from('password_reset_tokens')
-      .update({ used_at: new Date().toISOString() })
-      .eq('id', resetRecord.id)
-      .is('used_at', null); // CAS guard
-
-    if (useErr) return res.status(500).json({ error: 'Server error' });
-
-    // Hash new password and update user record
-    const password_hash = await bcrypt.hash(newPassword, 12);
-    const { error: updateErr } = await supabase
-      .from('users')
-      .update({ password_hash })
-      .eq('id', user.id);
-
-    if (updateErr) return res.status(500).json({ error: 'Failed to update password' });
-
-    await supabase.from('audit_log').insert({
-      action:      'PASSWORD_RESET_COMPLETED',
-      entity_type: 'user',
-      entity_id:   String(user.id),
-      user_id:     user.id,
-      metadata:    { email: user.email, method: 'token_based', token_id: resetRecord.id }
-    }).catch(() => {});
-
-    res.json({ success: true, message: 'Password updated successfully. You can now log in.' });
+    // 2026-12-09: one code path for reset AND invite links (shared/services/passwordLinks.js):
+    // single use (compare-and-set before the password changes), expiry, hashed token,
+    // sessions dropped, audit row. Same generic error for every invalid-link case.
+    const r = await passwordLinks.useLink({ email, rawToken: token, newPassword });
+    if (!r.ok) return res.status(r.status || 400).json({ error: r.error });
+    res.json({ success: true, purpose: r.purpose, email: r.user.email,
+      message: 'Password saved. You can now sign in.' });
   } catch (err) {
     console.error('Forgot password reset error:', err);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+/**
+ * POST /api/auth/password-link/check  (public)
+ * Body: { email, token } — is this invite/reset link still usable? Read-only; lets
+ * set-password.html greet the person or say "expired" before they type a password.
+ */
+router.post('/password-link/check', passwordResetIpLimiter, async (req, res) => {
+  try {
+    const live = await passwordLinks.findLiveLink(req.body && req.body.email, req.body && req.body.token);
+    if (!live) return res.json({ valid: false });
+    res.json({ valid: true, purpose: live.record.purpose, full_name: live.user.full_name || null,
+      email: live.user.email, expires_at: live.record.expires_at });
+  } catch (err) {
+    res.json({ valid: false });
   }
 });
 

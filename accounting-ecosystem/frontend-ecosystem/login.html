@@ -810,14 +810,33 @@
                         <span class="toggle-password" onclick="togglePassword()">&#128065;</span>
                     </div>
 
-                    <div class="remember-row">
+                    <div class="remember-row" style="display:flex;justify-content:space-between;align-items:center;">
                         <label><input type="checkbox" id="rememberMe" checked> Remember me</label>
+                        <a href="#" onclick="showForgot(event)" style="font-size:0.82rem;color:var(--primary2);text-decoration:none;">Forgot password?</a>
                     </div>
 
                     <button type="submit" class="btn-login" id="btnLogin">
                         <span class="btn-text">Sign In to Ecosystem</span>
                         <span class="spinner"></span>
                     </button>
+                </form>
+
+                <!-- Forgot password (2026-12-09): emails a 1-hour one-time link to the account's
+                     own address (POST /api/auth/forgot-password/request → set-password.html). -->
+                <form id="forgotForm" style="display:none;" onsubmit="handleForgot(event)">
+                    <p style="font-size:0.85rem;color:var(--muted);margin-bottom:14px;line-height:1.5;">
+                        Enter the email address you sign in with. We will email you a link to choose a new password.
+                    </p>
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input type="email" id="forgotEmail" placeholder="you@company.co.za" autocomplete="email">
+                    </div>
+                    <div id="forgotDone" style="display:none;padding:10px 12px;border-radius:10px;font-size:0.85rem;margin-bottom:14px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);color:#6ee7b7;line-height:1.45;"></div>
+                    <button type="submit" class="btn-login" id="btnForgot">
+                        <span class="btn-text">Email me a link</span>
+                        <span class="spinner"></span>
+                    </button>
+                    <button type="button" class="btn-register" onclick="hideForgot()">Back to Sign In</button>
                 </form>
 
                 <!-- 2FA login challenge — hidden until /login responds with requires2FA.
@@ -1169,6 +1188,61 @@
             }
         })();
 
+        // After set-password.html: show a confirmation and fill in the login (no storage).
+        (function passwordJustSet() {
+            const q = new URLSearchParams(window.location.search);
+            if (q.get('email')) document.getElementById('loginId').value = q.get('email');
+            if (q.get('pw') === 'set') {
+                const el = document.getElementById('errorMsg');
+                el.textContent = 'Password saved — sign in with your new password.';
+                el.style.background = 'rgba(16,185,129,0.12)';
+                el.style.borderColor = 'rgba(16,185,129,0.3)';
+                el.style.color = '#6ee7b7';
+                el.classList.add('show');
+                document.getElementById('password').focus();
+            }
+            if (q.get('pw') || q.get('email')) {
+                try { history.replaceState(null, '', window.location.pathname); } catch (e) { /* old browser */ }
+            }
+        })();
+
+        function showForgot(e) {
+            if (e) e.preventDefault();
+            document.getElementById('loginForm').style.display = 'none';
+            document.getElementById('btnCreateAccount').style.display = 'none';
+            document.getElementById('forgotForm').style.display = 'block';
+            document.getElementById('forgotDone').style.display = 'none';
+            const typed = document.getElementById('loginId').value.trim();
+            if (typed.includes('@')) document.getElementById('forgotEmail').value = typed;
+            document.getElementById('forgotEmail').focus();
+        }
+        function hideForgot() {
+            document.getElementById('forgotForm').style.display = 'none';
+            document.getElementById('loginForm').style.display = 'block';
+            document.getElementById('btnCreateAccount').style.display = '';
+        }
+        async function handleForgot(e) {
+            e.preventDefault();
+            const email = document.getElementById('forgotEmail').value.trim();
+            if (!email || !email.includes('@')) return showError('Please enter your email address.');
+            const btn = document.getElementById('btnForgot');
+            btn.classList.add('loading'); btn.disabled = true;
+            try {
+                const res = await fetch(`${API_BASE}/api/auth/forgot-password/request`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || 'Could not send the link');
+                const done = document.getElementById('forgotDone');
+                done.textContent = data.message || 'If an account exists for that email address, we have emailed it a link.';
+                done.style.display = 'block';
+            } catch (err) {
+                showError(err.message);
+            } finally {
+                btn.classList.remove('loading'); btn.disabled = false;
+            }
+        }
+
         function togglePassword() {
             const pw = document.getElementById('password');
             pw.type = pw.type === 'password' ? 'text' : 'password';
@@ -1176,6 +1250,7 @@
 
         function showError(msg) {
             const el = document.getElementById('errorMsg');
+            el.style.background = ''; el.style.borderColor = ''; el.style.color = '';
             el.textContent = msg;
             el.classList.add('show');
             setTimeout(() => el.classList.remove('show'), 5000);

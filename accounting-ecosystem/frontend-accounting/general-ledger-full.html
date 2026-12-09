@@ -386,5 +386,8 @@
         link.click();
     }
 </script>
+    <!-- 2026-12-09: dates re-run the report by themselves + Period picker (docs/OUDIT_GIDS_LEO_VERSLAE.md) -->
+    <script src="js/report-periods.js?v=20261209"></script>
+    <script>ReportPeriods.attach({ from: 'fromDate', to: 'toDate', run: () => load() });</script>
 </body>
 </html>

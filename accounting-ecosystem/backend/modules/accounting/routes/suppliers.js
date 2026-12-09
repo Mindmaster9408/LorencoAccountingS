@@ -28,6 +28,7 @@ const { unappliedCreditBySupplier } = require('../services/supplierCreditNoteSer
 // Historical supplier documents (migration 209): sub-ledger history, never in the GL
 const { historicalOpenItemsByParty, ageBucket } = require('../services/historicalPartyDocs');
 const { toIdempotencyUuid } = require('../services/idempotencyKey');
+const BankPartyLink = require('../services/bankPartyLink');
 
 // ── Multer: in-memory file upload for OCR invoice scanning ────────────────────
 const invoiceUpload = multer({
@@ -1860,6 +1861,13 @@ router.post('/payments/:id/void', authenticate, hasPermission('ap.payment.void')
       return res.status(409).json({ error: 'Payment has already been reversed', errorCode: 'PAYMENT_ALREADY_REVERSED' });
     }
 
+    // ── 2b. Bank line paid by this payment (Bank screen link, 2026-12-09) ─────
+    // A reconciled line is part of a finished bank reconciliation — unreconcile it first.
+    const linkedLine = await BankPartyLink.bankLineForJournal(companyId, payment.journal_id);
+    if (linkedLine && linkedLine.status === 'reconciled') {
+      return res.status(409).json({ error: 'This payment\'s bank line is reconciled. Unreconcile it on the Bank screen first, then void the payment.', errorCode: 'BANK_LINE_RECONCILED' });
+    }
+
     // ── 3. Load allocations for this payment ─────────────────────────────────
     const { data: allocations, error: allocFetchErr } = await supabase
       .from('supplier_payment_allocations')
@@ -1967,6 +1975,12 @@ router.post('/payments/:id/void', authenticate, hasPermission('ap.payment.void')
           .eq('id', paymentId)
           .eq('company_id', companyId);
 
+        // The journal is reversed — its bank line is free to be allocated again.
+        if (linkedLine) {
+          await BankPartyLink.freeBankLine(companyId, linkedLine.id).catch(e =>
+            console.error(`[Suppliers] payment ${paymentId} voided but bank line ${linkedLine.id} not freed:`, e.message));
+        }
+
       } catch (glErr) {
         // GL reversal failed after the DB commit. Payment is marked reversed
         // and invoice balances are correct, but the bank/AP GL entries still
@@ -2030,7 +2044,7 @@ router.post('/payments', authenticate, hasPermission('ap.payment.record'), async
   const companyId = req.companyId;
   const {
     supplierId, paymentDate, paymentMethod, reference, amount, notes,
-    allocations, bankLedgerAccountId, idempotencyKey: rawIdempotencyKey,
+    allocations, bankLedgerAccountId, idempotencyKey: rawIdempotencyKey, bankTransactionId,
   } = req.body;
   // Any key → UUID column-safe (bot keys like "xero-pay-…" used to fail after the GL post).
   const idempotencyKey = toIdempotencyUuid(rawIdempotencyKey);
@@ -2121,6 +2135,18 @@ router.post('/payments', authenticate, hasPermission('ap.payment.record'), async
             error: `Allocation of ${allocAmount.toFixed(2)} exceeds outstanding balance of ${remaining.toFixed(2)} on invoice ${inv.invoice_number || alloc.invoiceId}.`
           });
         }
+      }
+    }
+
+    // ── Step 4b: Paying a specific bank line (Bank screen, 2026-12-09) ───────
+    // The line must be unmatched, money out, the same amount and this bank account.
+    // Checked BEFORE anything is posted; the link is made after the payment commits.
+    if (bankTransactionId) {
+      try {
+        await BankPartyLink.checkBankLine(companyId, bankTransactionId, { kind: 'supplier', amount: paymentAmount, bankLedgerAccountId });
+      } catch (lineErr) {
+        if (lineErr.statusCode) return res.status(lineErr.statusCode).json({ error: lineErr.message, errorCode: lineErr.errorCode });
+        throw lineErr;
       }
     }
 
@@ -2291,6 +2317,18 @@ router.post('/payments', authenticate, hasPermission('ap.payment.record'), async
       }
     }
 
+    // ── Step 7b: Link the bank line to this payment's journal ────────────────
+    let bankLinked = null;
+    if (bankTransactionId) {
+      try {
+        bankLinked = await BankPartyLink.linkBankLine(companyId, bankTransactionId, glJournal.id, reqUserId,
+          { kind: 'supplier', controlAccountId: apAccount.id, controlAccountName: apAccount.name || 'Accounts Payable' });
+      } catch (linkErr) {
+        bankLinked = false;
+        console.error(`[Suppliers] payment ${payment.id} recorded but bank line ${bankTransactionId} link failed:`, linkErr.message);
+      }
+    }
+
     // ── Step 8: Audit log ────────────────────────────────────────────────────
     await AuditLogger.log({
       companyId,
@@ -2307,13 +2345,20 @@ router.post('/payments', authenticate, hasPermission('ap.payment.record'), async
         amount:         paymentAmount,
         allocationCount: allocations ? allocations.length : 0,
         journalId:      glJournal.id,
+        bankTransactionId: bankTransactionId ? parseInt(bankTransactionId, 10) : null,
+        bankLinked,
       },
       reason:    'Supplier payment recorded',
       ipAddress: req.ip,
       userAgent: req.get('user-agent'),
     });
 
-    res.status(201).json({ payment });
+    if (bankLinked === false) {
+      // Rare race: the line was allocated by someone else between the check and the link.
+      return res.status(201).json({ payment, bankLinked: false,
+        warning: 'The payment was recorded, but the bank line was allocated by someone else in the meantime — check that line on the Bank screen so the bank is not counted twice.' });
+    }
+    res.status(201).json({ payment, bankLinked });
   } catch (err) {
     console.error('POST /suppliers/payments error:', err);
     res.status(500).json({ error: err.message });

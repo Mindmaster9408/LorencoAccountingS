@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Profit & Loss Report - Ledger Leo</title>
     <script src="js/navigation.js"></script>
+    <script src="js/report-periods.js?v=20261209"></script>
     <script src="js/theme-guard.js"></script>
     <script src="js/polyfills.js"></script>
     <style>
@@ -522,6 +523,21 @@
                     <option value="">All Segments</option>
                 </select>
             </div>
+            <!-- 2026-12-09 compare (docs/OUDIT_GIDS_LEO_VERSLAE.md P1–P8): the same period in earlier years, one column each -->
+            <div class="control-group" style="flex-direction:row; align-items:center; gap:8px;">
+                <label style="margin:0; display:flex; align-items:center; gap:6px; cursor:pointer;">
+                    <input type="checkbox" id="plCompare" onchange="onCompareChange()"> Compare
+                </label>
+                <select id="plCompareYears" onchange="generateReport()" style="display:none; min-width:auto;">
+                    <option value="1">Last year</option>
+                    <option value="2">Last 2 years</option>
+                    <option value="3">Last 3 years</option>
+                    <option value="4">Last 4 years</option>
+                    <option value="5">Last 5 years</option>
+                    <option value="6">Last 6 years</option>
+                    <option value="7">Last 7 years</option>
+                </select>
+            </div>
         </div>
         <div id="plError" style="display:none;background:#fce4ec;color:#c62828;padding:10px 16px;border-radius:8px;margin:0 0 12px;font-weight:600;font-size:13px;"></div>
 
@@ -573,12 +589,12 @@
             <div class="report-header">
                 <h2 id="reportCompanyName"></h2>
                 <script>var _rcn=document.getElementById('reportCompanyName');if(_rcn)_rcn.textContent=localStorage.getItem('accounting_company_name')||localStorage.getItem('eco_company_name')||'My Company';</script>
-                <p>Profit & Loss Report - 01 January 2026 to 14 January 2026</p>
+                <p id="plPeriodLabel">Profit & Loss Report</p>
             </div>
             
             <div class="report-content">
                 <table class="report-table">
-                    <thead>
+                    <thead id="plHead">
                         <tr>
                             <th>Account</th>
                             <th class="amount">Amount (ZAR)</th>
@@ -701,6 +717,8 @@
         })();
 
         let lastResult = null;
+        let lastCompare = null;   // array of P&L results (current first) when "Compare" is on
+        let plRunSeq = 0;
 
         // ─── P&L Trend Chart ──────────────────────────────────────────────
         // Same conventions as historical-comparatives-charts.html (colorize/
@@ -968,26 +986,62 @@
             const tbody = document.getElementById('plBody');
             tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;padding:30px;color:#9aa0a6">Loading…</td></tr>';
 
+            if (fromDate > toDate) { errEl.textContent = '"Date From" is after "Date To".'; errEl.style.display = 'block'; return; }
+            const compareYears = document.getElementById('plCompare').checked
+                ? Math.min(7, Math.max(1, parseInt(document.getElementById('plCompareYears').value, 10) || 1)) : 0;
+            const mySeq = ++plRunSeq;
+
             try {
-                let url = `/api/accounting/reports/profit-loss?fromDate=${fromDate}&toDate=${toDate}`;
-                if (segmentValueId) url += `&segmentValueId=${encodeURIComponent(segmentValueId)}`;
-                const res = await fetch(url, { headers: authH() });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+                // One P&L request per column: the selected period, then the same period 1..N years back.
+                // Every column comes from the exact same /profit-loss calculation (spec P8).
+                const periods = [];
+                for (let k = 0; k <= compareYears; k++) {
+                    periods.push({ fromDate: ReportPeriods.shiftYears(fromDate, -k), toDate: ReportPeriods.shiftYears(toDate, -k) });
+                }
+                const results = await Promise.all(periods.map(async p => {
+                    let url = `/api/accounting/reports/profit-loss?fromDate=${p.fromDate}&toDate=${p.toDate}`;
+                    if (segmentValueId) url += `&segmentValueId=${encodeURIComponent(segmentValueId)}`;
+                    // Compare fires several requests at once; one transient server/DB hiccup (5xx or
+                    // network error) must not sink the whole report — retry that column once.
+                    for (let attempt = 0; ; attempt++) {
+                        try {
+                            const res = await fetch(url, { headers: authH() });
+                            const d = await res.json().catch(() => ({}));
+                            if (res.ok) return d;
+                            const e = new Error(d.error || 'HTTP ' + res.status);
+                            e.retryable = res.status >= 500;
+                            throw e;
+                        } catch (e) {
+                            const retryable = e.retryable !== false && !(e instanceof SyntaxError);
+                            if (attempt >= 1 || !retryable || mySeq !== plRunSeq) throw e;
+                            await new Promise(r => setTimeout(r, 700));
+                        }
+                    }
+                }));
+                if (mySeq !== plRunSeq) return;   // a newer run started (dates changed again) — drop this one
+                const data = results[0];
                 lastResult = data;
-                renderPL(data);
+                lastCompare = compareYears ? results : null;
+                if (compareYears) renderPLCompare(results); else renderPL(data);
                 loadProfitTrendChart(fromDate, toDate, segmentValueId);
 
                 // Update header subtitle
-                const hdr = document.querySelector('.report-header p');
+                // 2026-12-09: was querySelector('.report-header p') = the CHART card's subtitle, so the
+                // P&L card kept its hard-coded "01 January 2026 to 14 January 2026" whatever was shown.
+                const hdr = document.getElementById('plPeriodLabel');
                 if (hdr) {
                     const selEl = document.getElementById('segmentSelect');
                     const segLabel = segmentValueId && selEl ? selEl.options[selEl.selectedIndex].text : null;
-                    hdr.textContent = `Profit & Loss${segLabel ? ' — ' + segLabel : ''} — ${fromDate} to ${toDate}`;
+                    hdr.textContent = `Profit & Loss${segLabel ? ' — ' + segLabel : ''} — ${ReportPeriods.fmt(fromDate)} to ${ReportPeriods.fmt(toDate)}`
+                        + (compareYears ? ` — compared with the same period in the previous ${compareYears === 1 ? 'year' : compareYears + ' years'}` : '');
                 }
             } catch (err) {
+                if (mySeq !== plRunSeq) return;   // a newer run already replaced this one
                 errEl.textContent = 'Failed to generate report: ' + err.message;
                 errEl.style.display = 'block';
+                lastCompare = null;
+                const head = document.getElementById('plHead');   // don't leave a stale compare header above the error
+                if (head) head.innerHTML = '<tr><th>Account</th><th class="amount">Amount (ZAR)</th></tr>';
                 tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;padding:30px;color:#d32f2f">Error loading report.</td></tr>';
             }
         }
@@ -1015,6 +1069,7 @@
         }
 
         function renderPL(data) {
+            document.getElementById('plHead').innerHTML = '<tr><th>Account</th><th class="amount">Amount (ZAR)</th></tr>';
             const tbody = document.getElementById('plBody');
             const t = data.totals || {};
             const fromDate = data.fromDate;
@@ -1075,10 +1130,91 @@
             tbody.innerHTML = html;
         }
 
+        function onCompareChange() {
+            document.getElementById('plCompareYears').style.display = document.getElementById('plCompare').checked ? '' : 'none';
+            generateReport();
+        }
+
+        // Multi-column P&L: column 0 = the selected period, then the same period 1..N years back.
+        // Rows = the union of accounts across all columns (an account with figures in only one
+        // year still shows, with "-" elsewhere). Each amount drills into the GL for its own dates.
+        const PL_SECTIONS = [
+            ['operatingIncome',   'REVENUE',                     'Total Revenue',            'operatingIncome'],
+            ['costOfSales',       'COST OF SALES',               'Total Cost of Sales',      'costOfSales'],
+            ['__gross'],
+            ['otherIncome',       'OTHER INCOME',                'Total Other Income',       'otherIncome'],
+            ['operatingExpenses', 'OPERATING EXPENSES',          'Total Operating Expenses', 'operatingExpenses'],
+            ['depreciation',      'DEPRECIATION & AMORTISATION', 'Total Depreciation',       'depreciation'],
+            ['__operating'],
+            ['financeCosts',      'FINANCE COSTS',               'Total Finance Costs',      'financeCosts'],
+        ];
+        function compareRows(results) {
+            const rows = [];
+            for (const [key, hdr, totLabel, totKey] of PL_SECTIONS) {
+                if (key === '__gross') {
+                    if (results.some(r => (r.operatingIncome || []).length || (r.costOfSales || []).length)) rows.push({ kind: 'profit', label: 'GROSS PROFIT', vals: results.map(r => (r.totals || {}).grossProfit || 0) });
+                    continue;
+                }
+                if (key === '__operating') { rows.push({ kind: 'profit', label: 'OPERATING PROFIT', vals: results.map(r => (r.totals || {}).operatingProfit || 0) }); continue; }
+                const order = [], byId = new Map();
+                results.forEach((r, ci) => (r[key] || []).forEach(a => {
+                    if (!byId.has(a.id)) { byId.set(a.id, { id: a.id, code: a.code, name: a.name, vals: results.map(() => 0) }); order.push(a.id); }
+                    byId.get(a.id).vals[ci] = a.balance || 0;
+                }));
+                if (!order.length) continue;
+                order.sort((x, y) => String(byId.get(x).code).localeCompare(String(byId.get(y).code)));
+                rows.push({ kind: 'header', label: hdr });
+                order.forEach(id => rows.push(Object.assign({ kind: 'line' }, byId.get(id))));
+                rows.push({ kind: 'total', label: totLabel, vals: results.map(r => (r.totals || {})[totKey] || 0) });
+            }
+            rows.push({ kind: 'net', label: 'NET PROFIT', vals: results.map(r => (r.totals || {}).netProfit || 0) });
+            return rows;
+        }
+        function renderPLCompare(results) {
+            const n = results.length;
+            document.getElementById('plHead').innerHTML = '<tr><th>Account</th>' + results.map((r, i) =>
+                `<th class="amount" style="white-space:nowrap;">${i === 0 ? 'Selected period' : (i === 1 ? '1 year earlier' : i + ' years earlier')}<br><span style="font-weight:400;font-size:11px;opacity:0.75;">${ReportPeriods.fmt(r.fromDate)} – ${ReportPeriods.fmt(r.toDate)}</span></th>`).join('') + '</tr>';
+            const cell = (v, cls) => `<td class="amount ${cls || ''}">${v}</td>`;
+            let html = '';
+            for (const row of compareRows(results)) {
+                if (row.kind === 'header') { html += `<tr class="section-header"><td colspan="${n + 1}">${row.label}</td></tr>`; continue; }
+                if (row.kind === 'line') {
+                    html += `<tr><td class="indent-1">${esc(row.code)} — ${esc(row.name)}</td>` +
+                        row.vals.map((v, i) => cell(glLink(row.id, fmtAmt(v), results[i].fromDate, results[i].toDate))).join('') + '</tr>';
+                    continue;
+                }
+                if (row.kind === 'total') {
+                    html += `<tr class="section-total"><td><strong>${row.label}</strong></td>` + row.vals.map(v => cell(`<strong>${fmtTot(v)}</strong>`)).join('') + '</tr>';
+                    html += `<tr><td colspan="${n + 1}" style="height:15px"></td></tr>`;
+                    continue;
+                }
+                const trCls = row.kind === 'net' ? 'grand-total' : 'profit-subtotal';
+                html += `<tr class="${trCls}"><td><strong>${row.label}</strong></td>` +
+                    row.vals.map(v => cell(`<strong>${fmtTot(v)}</strong>`, (v || 0) >= 0 ? 'positive' : 'negative')).join('') + '</tr>';
+                if (row.kind === 'profit') html += `<tr><td colspan="${n + 1}" style="height:15px"></td></tr>`;
+            }
+            document.getElementById('plBody').innerHTML = html;
+        }
+
         function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
         function exportExcel() {
             if (!lastResult) { alert('Generate the report first.'); return; }
+            if (lastCompare) {
+                const q = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
+                let csv = ['Account Code', 'Account Name'].concat(lastCompare.map(r => `${r.fromDate} to ${r.toDate}`)).map(q).join(',') + '\n';
+                for (const row of compareRows(lastCompare)) {
+                    if (row.kind === 'header') { csv += q(row.label) + '\n'; continue; }
+                    const label = row.kind === 'line' ? [row.code, row.name] : ['', row.label];
+                    csv += label.map(q).join(',') + ',' + row.vals.map(v => Number(v || 0).toFixed(2)).join(',') + '\n';
+                }
+                const a = Object.assign(document.createElement('a'), {
+                    href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })),
+                    download: `profit-and-loss-compare-${lastCompare[0].fromDate}-to-${lastCompare[0].toDate}-${lastCompare.length - 1}y.csv`
+                });
+                a.click();
+                return;
+            }
             const d = lastResult;
             const t = d.totals || {};
             let csv = 'Section,Account Code,Account Name,Amount\n';
@@ -1138,6 +1274,8 @@
         }
 
         document.addEventListener('DOMContentLoaded', () => { loadSegments(); generateReport(); });
+        // 2026-12-09: dates re-run the report by themselves + Period picker (docs/OUDIT_GIDS_LEO_VERSLAE.md)
+        ReportPeriods.attach({ from: 'dateFrom', to: 'dateTo', run: () => generateReport() });
     </script>
     <script src="js/companyContextBadge.js"></script>
     <script src="js/cosmic-bg.js"></script>

@@ -624,6 +624,19 @@ router.get('/balance-sheet/pdf', authenticate, hasPermission('report.view'), asy
 /**
  * GET /api/reports/profit-loss
  */
+/**
+ * GET /api/accounting/reports/period-context  (2026-12-09)
+ * What the report period pickers need: the month (1-12) this company's financial
+ * year starts in, parsed by the same helper the trend/matrix use. Read-only.
+ */
+router.get('/period-context', authenticate, hasPermission('report.view'), async (req, res) => {
+  try {
+    res.json({ fyStartMonth: await fetchFyStartMonth(req.user.companyId) });
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to read the financial year' });
+  }
+});
+
 router.get('/profit-loss', authenticate, hasPermission('report.view'), async (req, res) => {
   try {
     const { fromDate, toDate, segmentValueId, journalSourceMode: rawMode } = req.query;

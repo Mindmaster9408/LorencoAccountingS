@@ -13,7 +13,8 @@ const { companyMayUseStockton } = require('../utils/ecoCompanies');
 const { isOwnerRole } = require('../services/clientAccess');
 const { authenticateToken, requireCompany, requirePermission, invalidateUserSessions } = require('../../middleware/auth');
 const { auditFromReq } = require('../../middleware/audit');
-const { canManageRole, getAllRoles } = require('../../config/permissions');
+const { canManageRole, getAllRoles, hasPermission } = require('../../config/permissions');
+const passwordLinks = require('../services/passwordLinks');
 const { normalizeLogin, loginOrFilter } = require('../utils/loginIdentity');
 
 const router = express.Router();
@@ -52,6 +53,42 @@ async function checkTargetMembership(req, targetUserId) {
     allowed: companyIds.includes(String(req.companyId)),
     sharedWithOtherCompanies: companyIds.some(id => id !== String(req.companyId)),
   };
+}
+
+// Resetting / sending a password link to SOMEONE ELSE (Ruan's rule, 2026-10-01): only the
+// company's actual owner — not any owner-equivalent/manager role — and only for a person who
+// works exclusively at that company. A person who also works elsewhere, another owner, or a
+// super admin can only be reset by a super admin; otherwise one company could take over that
+// person's access to their other companies. Returns null when allowed, else { status, error }.
+async function otherPasswordBlock(req, userId) {
+  const isPlatformAdmin = !!req.user.isSuperAdmin || req.user.role === 'super_admin';
+  if (isPlatformAdmin) return null;
+  if (req.user.role !== 'business_owner') {
+    return { status: 403, error: 'Only the company owner (or a super admin) can reset another user\'s password' };
+  }
+  const membership = await checkTargetMembership(req, userId);
+  if (!membership.allowed) return { status: 403, error: 'You can only reset passwords for users in your company' };
+  if (membership.sharedWithOtherCompanies) {
+    return { status: 403, error: 'This user also works at another company — only a super admin can reset their password' };
+  }
+  const [{ data: targetAccess }, { data: targetUser }] = await Promise.all([
+    supabase.from('user_company_access').select('role')
+      .eq('user_id', userId).eq('company_id', req.companyId).eq('is_active', true).maybeSingle(),
+    supabase.from('users').select('is_super_admin').eq('id', userId).maybeSingle(),
+  ]);
+  if ((targetAccess && targetAccess.role === 'business_owner') || (targetUser && targetUser.is_super_admin)) {
+    return { status: 403, error: 'Another owner\'s or a super admin\'s password can only be reset by a super admin' };
+  }
+  return null;
+}
+
+async function companyDisplayName(companyId) {
+  const { data } = await supabase.from('companies').select('company_name, trading_name').eq('id', companyId).maybeSingle();
+  return data ? (data.trading_name || data.company_name) : null;
+}
+async function callerName(req) {
+  const { data } = await supabase.from('users').select('full_name, username').eq('id', req.user.userId).maybeSingle();
+  return data ? (data.full_name || data.username || null) : null;
 }
 
 /**
@@ -109,6 +146,10 @@ router.get('/', requirePermission('USERS.VIEW'), async (req, res) => {
       clients: isOwnerRole(d.role) ? null : (clientsByUser[d.users.id] || []),
       apps_access: d.apps_access || null,
     }));
+
+    // 2026-12-09: 'pending' / 'expired' when the newest password link is an unused invite.
+    const inviteStatus = await passwordLinks.inviteStatusFor(users.map(u => u.id)).catch(() => ({}));
+    for (const u of users) u.invite_status = inviteStatus[u.id] || null;
 
     res.json({ users });
   } catch (err) {
@@ -229,12 +270,20 @@ router.get('/:id', requirePermission('USERS.VIEW'), async (req, res) => {
 router.post('/', requirePermission('USERS.CREATE'), async (req, res) => {
   try {
     const { password, full_name, role, apps, apps_access } = req.body;
+    // 2026-12-09: send_invite = no password from the manager; the person gets an email link
+    // (7 days, single use) and chooses their own (shared/services/passwordLinks.js).
+    const sendInvite = req.body.send_invite === true;
     // logins are stored trimmed + lower-case (shared/utils/loginIdentity.js)
     const email = normalizeLogin(req.body.email);
     const username = normalizeLogin(req.body.username);
 
-    if (!email || !password || !full_name || !role) {
-      return res.status(400).json({ error: 'email, password, full_name, and role are required' });
+    if (!email || !full_name || !role || (!sendInvite && !password)) {
+      return res.status(400).json({ error: sendInvite
+        ? 'email, full_name, and role are required'
+        : 'email, password, full_name, and role are required' });
+    }
+    if (sendInvite && !email.includes('@')) {
+      return res.status(400).json({ error: 'An invite needs a real email address' });
     }
     const resolvedUsername = username || email;
 
@@ -254,7 +303,7 @@ router.post('/', requirePermission('USERS.CREATE'), async (req, res) => {
       return res.status(409).json({ error: 'Username or email already exists' });
     }
 
-    const password_hash = await bcrypt.hash(password, 12);
+    const password_hash = sendInvite ? await passwordLinks.unusablePasswordHash() : await bcrypt.hash(password, 12);
 
     const { data: newUser, error } = await supabase
       .from('users')
@@ -296,11 +345,23 @@ router.post('/', requirePermission('USERS.CREATE'), async (req, res) => {
       }
     }
 
+    let invite = null;
+    if (sendInvite) {
+      try {
+        invite = await passwordLinks.sendInvite({
+          user: newUser, companyName: await companyDisplayName(req.companyId), invitedByName: await callerName(req), req,
+        });
+      } catch (e) {
+        invite = { sent: false, message: e.message };
+      }
+    }
+
     await auditFromReq(req, 'CREATE', 'user', newUser.id, {
-      newValue: { username, email, full_name, role, apps: apps || null }
+      newValue: { username, email, full_name, role, apps: apps || null, invite_sent: invite ? invite.sent : undefined }
     });
 
     res.status(201).json({
+      invite,
       user: {
         id: newUser.id,
         username: newUser.username,
@@ -508,6 +569,47 @@ router.put('/:id', requirePermission('USERS.EDIT'), async (req, res) => {
 });
 
 /**
+ * POST /api/users/:id/send-link  (2026-12-09)
+ * Email this person a link to choose their own password (7 days, single use).
+ * Allowed for: the company owner / a super admin (same rule as resetting a password), or —
+ * for an account that has NEVER signed in (a fresh invite) — any user who may create users
+ * and manage that person's role. A link only ever goes to the account's own email address.
+ */
+router.post('/:id/send-link', async (req, res) => {
+  try {
+    const userId = parseInt(req.params.id, 10);
+    if (!userId) return res.status(400).json({ error: 'Invalid user' });
+    if (userId === req.user.userId) return res.status(400).json({ error: 'Use "Forgot password?" on the login page for your own account' });
+
+    const [{ data: target }, { data: access }] = await Promise.all([
+      supabase.from('users').select('id, email, full_name, username, is_active, is_super_admin, last_login_at').eq('id', userId).maybeSingle(),
+      supabase.from('user_company_access').select('role').eq('user_id', userId).eq('company_id', req.companyId).eq('is_active', true).maybeSingle(),
+    ]);
+    if (!target || !target.is_active) return res.status(404).json({ error: 'User not found' });
+
+    let block = await otherPasswordBlock(req, userId);
+    if (block && !target.last_login_at && !target.is_super_admin && access
+        && access.role !== 'business_owner'
+        && hasPermission(req.user.role, 'USERS', 'CREATE') && canManageRole(req.user.role, access.role)) {
+      const membership = await checkTargetMembership(req, userId);
+      if (membership.allowed && !membership.sharedWithOtherCompanies) block = null;
+    }
+    if (block) return res.status(block.status).json({ error: block.error });
+
+    const r = await passwordLinks.sendInvite({
+      user: target, companyName: await companyDisplayName(req.companyId), invitedByName: await callerName(req), req,
+    });
+    await auditFromReq(req, 'UPDATE', 'user', userId, {
+      fieldName: 'password_link', metadata: { sentBy: req.user.userId, sent: r.sent, message: r.message || null }
+    });
+    if (!r.sent) return res.status(502).json({ error: r.message || 'The email could not be sent' });
+    res.json({ success: true, email: target.email, expires_at: r.expires_at });
+  } catch (err) {
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+/**
  * PUT /api/users/:id/password
  * Change password
  */
@@ -516,32 +618,11 @@ router.put('/:id/password', async (req, res) => {
     const userId = req.params.id;
     const { current_password, new_password } = req.body;
     const isSelf = req.user.userId === parseInt(userId);
-    const isPlatformAdmin = !!req.user.isSuperAdmin || req.user.role === 'super_admin';
 
-    // Resetting SOMEONE ELSE's password (Ruan's rule, 2026-10-01): only the company's
-    // actual owner — not any owner-equivalent/manager role — and only for a person who
-    // works exclusively at that company. A person who also works elsewhere, another
-    // owner, or a super admin can only be reset by a super admin; otherwise one
-    // company could take over that person's access to their other companies.
-    if (!isSelf && !isPlatformAdmin) {
-      if (req.user.role !== 'business_owner') {
-        return res.status(403).json({ error: 'Only the company owner (or a super admin) can reset another user\'s password' });
-      }
-      const membership = await checkTargetMembership(req, userId);
-      if (!membership.allowed) {
-        return res.status(403).json({ error: 'You can only reset passwords for users in your company' });
-      }
-      if (membership.sharedWithOtherCompanies) {
-        return res.status(403).json({ error: 'This user also works at another company — only a super admin can reset their password' });
-      }
-      const [{ data: targetAccess }, { data: targetUser }] = await Promise.all([
-        supabase.from('user_company_access').select('role')
-          .eq('user_id', userId).eq('company_id', req.companyId).eq('is_active', true).maybeSingle(),
-        supabase.from('users').select('is_super_admin').eq('id', userId).maybeSingle(),
-      ]);
-      if ((targetAccess && targetAccess.role === 'business_owner') || (targetUser && targetUser.is_super_admin)) {
-        return res.status(403).json({ error: 'Another owner\'s or a super admin\'s password can only be reset by a super admin' });
-      }
+    // Someone else's password: the shared owner/super-admin rule (otherPasswordBlock above).
+    if (!isSelf) {
+      const block = await otherPasswordBlock(req, userId);
+      if (block) return res.status(block.status).json({ error: block.error });
     }
 
     if (!new_password || new_password.length < 8) {

@@ -2288,7 +2288,8 @@
                         <option value="vat">VAT Payment</option>
                         <option value="account">Account</option>
                     </select>
-                    <div style="font-size:11px;color:#9aa0a6;margin-top:2px;">Customer/supplier invoice payment? Use Record Payment on the Customers/Suppliers page.</div>
+                    <button type="button" class="action-btn" style="margin-top:4px;padding:3px 8px;font-size:11px;" onclick="openPartyPayment('${txn.id}')"
+                        title="Settle supplier / customer invoices with this bank line — oldest invoices first">${isIn ? '🧾 Customer receipt' : '💳 Pay supplier invoices'}</button>
                 </td>
                 <td>
                     <select class="allocation-select" onchange="updateAccount(this,'${txn.id}')">
@@ -4581,6 +4582,150 @@
             };
         }
 
+        // ═══ Bank line → supplier payment / customer receipt (2026-12-09) ═══════════
+        // Records the payment through the normal Suppliers / Customers payment route with
+        // bankTransactionId, so the invoices are settled AND this line is matched to the
+        // payment's journal in one step (backend: services/bankPartyLink.js).
+        // Allocation defaults to the OLDEST open invoices first (Ruan 2026-12-09); every
+        // amount can be changed before saving. Nothing is kept in browser storage.
+        let _pp = null;
+        const _ppR2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+        const _ppFmt = n => 'R ' + _ppR2(n).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        async function openPartyPayment(txnId) {
+            const txn = getTransactionData(txnId);
+            if (!txn) { alert('Bank line not found — refresh the page.'); return; }
+            const bankAcct = bankAccountsData.find(b => b.id === txn.bank_account_id);
+            if (!bankAcct || !bankAcct.ledger_account_id) {
+                alert('This bank account has no linked General Ledger account. Edit the bank account card at the top and choose a Ledger Account first.');
+                return;
+            }
+            const kind = Number(txn.amount) < 0 ? 'supplier' : 'customer';
+            _pp = { txn, kind, ledger: bankAcct.ledger_account_id, amount: _ppR2(Math.abs(Number(txn.amount))), invoices: [], key: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : null };
+            document.getElementById('ppTitle').textContent = kind === 'supplier' ? '💳 Pay supplier invoices' : '🧾 Customer receipt';
+            document.getElementById('ppPartyLabel').textContent = kind === 'supplier' ? 'Supplier' : 'Customer';
+            document.getElementById('ppSub').innerHTML = `${escapeHtml(formatDisplayDate(txn.date))} · ${escapeHtml(txn.description || '')} · <b>${_ppFmt(_pp.amount)}</b> ${kind === 'supplier' ? 'out of' : 'into'} ${escapeHtml(bankAcct.name || 'the bank')}`
+                + '<br>The oldest open invoices are filled first. The bank line is matched to this payment automatically.';
+            document.getElementById('ppRef').value = (txn.reference || txn.description || '').slice(0, 100);
+            document.getElementById('ppInvoices').innerHTML = '';
+            document.getElementById('ppErr').textContent = '';
+            document.getElementById('ppSave').disabled = true;
+            const sel = document.getElementById('ppParty');
+            sel.innerHTML = '<option value="">Loading…</option>';
+            document.getElementById('partyPayModal').style.display = 'flex';
+            try {
+                const url = kind === 'supplier' ? '/api/accounting/suppliers?status=active' : '/api/accounting/customer-invoices/customers';
+                const res = await fetch(url, { headers: getAuthHeaders() });
+                const j = await res.json();
+                if (!res.ok) throw new Error(j.error || ('HTTP ' + res.status));
+                const list = (kind === 'supplier' ? j.suppliers : j.customers) || [];
+                list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+                // Pre-select a party whose name appears in the bank description (e.g. "Turkstra Bakkery").
+                const desc = String(txn.description || '').toLowerCase();
+                const guess = list.find(p => p.name && p.name.length > 3 && desc.includes(String(p.name).toLowerCase().split(' (')[0].split(' pty')[0].trim()));
+                sel.innerHTML = '<option value="">— choose —</option>' + list.map(p =>
+                    `<option value="${p.id}"${guess && guess.id === p.id ? ' selected' : ''}>${escapeHtml(p.name || ('#' + p.id))}</option>`).join('');
+                if (guess) ppLoadInvoices();
+            } catch (e) {
+                sel.innerHTML = '<option value="">—</option>';
+                document.getElementById('ppErr').textContent = 'Could not load the list: ' + e.message;
+            }
+        }
+
+        function closePartyPayment() { document.getElementById('partyPayModal').style.display = 'none'; _pp = null; }
+
+        async function ppLoadInvoices() {
+            if (!_pp) return;
+            const partyId = document.getElementById('ppParty').value;
+            const box = document.getElementById('ppInvoices');
+            document.getElementById('ppErr').textContent = '';
+            _pp.invoices = [];
+            if (!partyId) { box.innerHTML = ''; ppRecalc(); return; }
+            box.innerHTML = '<div class="pp-sub">Loading open invoices…</div>';
+            try {
+                const url = _pp.kind === 'supplier'
+                    ? `/api/accounting/suppliers/invoices?supplierId=${encodeURIComponent(partyId)}`
+                    : `/api/accounting/customer-invoices?customerId=${encodeURIComponent(partyId)}&limit=1000`;
+                const res = await fetch(url, { headers: getAuthHeaders() });
+                const j = await res.json();
+                if (!res.ok) throw new Error(j.error || ('HTTP ' + res.status));
+                const closed = ['draft', 'void', 'cancelled', 'paid'];
+                const open = (j.invoices || [])
+                    .map(i => ({ id: i.id, number: i.invoice_number || ('#' + i.id), date: i.date || '', due: i.due_date || '',
+                        balance: _ppR2(Number(i.total_amount || 0) - Number(i.amount_paid || 0)), status: i.status }))
+                    .filter(i => !closed.includes(String(i.status || '').toLowerCase()) && i.balance > 0.005)
+                    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || (a.id - b.id));   // oldest first
+                let left = _pp.amount;
+                open.forEach(i => { i.alloc = _ppR2(Math.min(i.balance, Math.max(left, 0))); left = _ppR2(left - i.alloc); });
+                _pp.invoices = open;
+                if (!open.length) { box.innerHTML = '<div class="pp-sub pp-warn">No open invoices for this ' + _pp.kind + '.</div>'; ppRecalc(); return; }
+                box.innerHTML = '<table><thead><tr><th>Invoice</th><th>Date</th><th>Due</th><th class="num">Open</th><th class="num">Pay now</th></tr></thead><tbody>'
+                    + open.map((i, idx) => `<tr><td>${escapeHtml(i.number)}</td><td>${escapeHtml(formatDisplayDate(i.date))}</td><td>${i.due ? escapeHtml(formatDisplayDate(i.due)) : '—'}</td>`
+                        + `<td class="num">${_ppFmt(i.balance)}</td><td class="num"><input class="pp-alloc" type="number" step="0.01" min="0" max="${i.balance}" value="${i.alloc ? i.alloc.toFixed(2) : ''}" oninput="ppSetAlloc(${idx}, this.value)"></td></tr>`).join('')
+                    + '</tbody></table><div class="pp-total" id="ppTotals"></div>';
+                ppRecalc();
+            } catch (e) {
+                box.innerHTML = '';
+                document.getElementById('ppErr').textContent = 'Could not load the invoices: ' + e.message;
+            }
+        }
+
+        function ppSetAlloc(idx, v) {
+            if (!_pp || !_pp.invoices[idx]) return;
+            _pp.invoices[idx].alloc = _ppR2(parseFloat(v) || 0);
+            ppRecalc();
+        }
+
+        function ppRecalc() {
+            const btn = document.getElementById('ppSave');
+            const err = document.getElementById('ppErr');
+            if (!_pp) return;
+            const allocated = _ppR2(_pp.invoices.reduce((s, i) => s + (i.alloc || 0), 0));
+            const left = _ppR2(_pp.amount - allocated);
+            const over = _pp.invoices.find(i => i.alloc > i.balance + 0.005 || i.alloc < 0);
+            const tot = document.getElementById('ppTotals');
+            if (tot) tot.innerHTML = `<span>Bank line <b>${_ppFmt(_pp.amount)}</b></span><span>Allocated <b>${_ppFmt(allocated)}</b></span>`
+                + `<span class="${Math.abs(left) < 0.005 ? 'pp-ok' : 'pp-warn'}">Left <b>${_ppFmt(left)}</b></span>`;
+            let msg = '';
+            if (!document.getElementById('ppParty').value) msg = '';
+            else if (over) msg = `Invoice ${over.number}: the amount must be between 0 and its open balance.`;
+            else if (!_pp.invoices.length) msg = 'There are no open invoices to settle.';
+            else if (Math.abs(left) >= 0.005) msg = left > 0
+                ? `R ${left.toFixed(2)} is not allocated. The amounts must add up to the bank line exactly — the open invoices total less than the payment.`
+                : `R ${(-left).toFixed(2)} too much is allocated.`;
+            err.textContent = msg;
+            btn.disabled = !document.getElementById('ppParty').value || !!msg;
+        }
+
+        async function ppSave() {
+            if (!_pp) return;
+            const sel = document.getElementById('ppParty');
+            const partyId = parseInt(sel.value, 10);
+            const partyName = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '';
+            const allocations = _pp.invoices.filter(i => i.alloc > 0).map(i => ({ invoiceId: i.id, amount: i.alloc }));
+            const common = { paymentDate: String(_pp.txn.date).slice(0, 10), paymentMethod: 'bank_transfer', reference: document.getElementById('ppRef').value || null,
+                amount: _pp.amount, bankLedgerAccountId: _pp.ledger, allocations, bankTransactionId: _pp.txn.id, idempotencyKey: _pp.key,
+                notes: 'Recorded from bank line ' + _pp.txn.id };
+            const body = _pp.kind === 'supplier' ? Object.assign({ supplierId: partyId }, common)
+                : Object.assign({ customerId: partyId, customerName: partyName }, common);
+            const url = _pp.kind === 'supplier' ? '/api/accounting/suppliers/payments' : '/api/accounting/customer-invoices/payments';
+            const btn = document.getElementById('ppSave');
+            btn.disabled = true; btn.textContent = 'Saving…';
+            try {
+                const res = await fetch(url, { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify(body) });
+                const j = await res.json();
+                if (!res.ok) throw new Error(j.error || ('HTTP ' + res.status));
+                closePartyPayment();
+                if (j.warning) alert(j.warning);
+                await loadTransactions();
+            } catch (e) {
+                document.getElementById('ppErr').textContent = 'Not recorded: ' + e.message;
+                btn.disabled = false;
+            } finally {
+                btn.textContent = 'Record payment';
+            }
+        }
+
         function closeBankActionModal() {
             const modal = document.getElementById('bankActionModal');
             if (!modal) return;
@@ -5921,6 +6066,50 @@
     </script>
     
     <!-- Bank Account Create / Edit Modal -->
+    <!-- Bank line → supplier payment / customer receipt (bankPartyLink, 2026-12-09). Dark-native. -->
+    <style>
+        #partyPayModal { display:none; position:fixed; inset:0; z-index:10001; background:rgba(8,6,24,0.88); align-items:flex-start; justify-content:center; overflow-y:auto; padding:30px 12px; }
+        #partyPayModal .pp-box { background:#1e1b3a; color:#fff; border:1px solid rgba(255,255,255,0.12); border-radius:14px; max-width:820px; width:100%; padding:24px; box-shadow:0 20px 60px rgba(0,0,0,0.6); }
+        #partyPayModal h3 { margin:0; font-size:1.2rem; color:#fff; }
+        #partyPayModal .pp-sub { color:rgba(255,255,255,0.7); font-size:13px; margin:6px 0 14px; }
+        #partyPayModal label { display:block; font-size:12px; color:rgba(255,255,255,0.65); margin-bottom:4px; }
+        #partyPayModal select, #partyPayModal input { background:#14122b; color:#fff; border:1px solid rgba(255,255,255,0.2); border-radius:6px; padding:7px 9px; font-size:13px; }
+        #partyPayModal table { width:100%; border-collapse:collapse; margin-top:12px; font-size:13px; }
+        #partyPayModal th, #partyPayModal td { padding:7px 8px; border-bottom:1px solid rgba(255,255,255,0.08); text-align:left; }
+        #partyPayModal th { color:rgba(255,255,255,0.6); font-weight:600; font-size:12px; }
+        #partyPayModal td.num, #partyPayModal th.num { text-align:right; }
+        #partyPayModal input.pp-alloc { width:120px; text-align:right; }
+        #partyPayModal .pp-total { display:flex; gap:18px; flex-wrap:wrap; margin-top:12px; font-size:13px; }
+        #partyPayModal .pp-total b { color:#fff; }
+        #partyPayModal .pp-err { color:#ff8a95; margin-top:10px; font-size:13px; white-space:pre-wrap; }
+        #partyPayModal .pp-warn { color:#fbbf24; }
+        #partyPayModal .pp-ok { color:#6ee7b7; }
+        #partyPayModal .pp-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:18px; }
+        #partyPayModal button.pp-btn { border:none; border-radius:8px; padding:9px 16px; font-weight:600; cursor:pointer; }
+        #partyPayModal button.pp-primary { background:#10b981; color:#06281d; }
+        #partyPayModal button.pp-primary:disabled { opacity:0.45; cursor:not-allowed; }
+        #partyPayModal button.pp-secondary { background:rgba(255,255,255,0.1); color:#fff; }
+    </style>
+    <div id="partyPayModal" onclick="if(event.target===this) closePartyPayment()">
+        <div class="pp-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+                <h3 id="ppTitle">Pay supplier invoices</h3>
+                <button class="pp-btn pp-secondary" onclick="closePartyPayment()">Close</button>
+            </div>
+            <div class="pp-sub" id="ppSub"></div>
+            <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;">
+                <div style="flex:1;min-width:260px;"><label id="ppPartyLabel">Supplier</label><select id="ppParty" style="width:100%;" onchange="ppLoadInvoices()"></select></div>
+                <div><label>Reference</label><input id="ppRef" maxlength="100" style="width:220px;"></div>
+            </div>
+            <div id="ppInvoices"></div>
+            <div class="pp-err" id="ppErr"></div>
+            <div class="pp-actions">
+                <button class="pp-btn pp-secondary" onclick="closePartyPayment()">Cancel</button>
+                <button class="pp-btn pp-primary" id="ppSave" onclick="ppSave()" disabled>Record payment</button>
+            </div>
+        </div>
+    </div>
+
     <div id="bankActionModal" class="modal-overlay" style="display:none;" onclick="if(event.target===this) closeBankActionModal()">
         <div class="modal bank-action-modal" style="width:520px;">
             <div class="modal-header">

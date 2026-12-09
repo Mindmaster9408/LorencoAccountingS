@@ -20,6 +20,7 @@ const { matchBankRule } = require('../services/bankRuleMatcher');
 const { normalizeBankDescription } = require('../services/bankDescriptionNormalizer');
 const OFXParserService = require('../services/ofxParserService');
 const PayrollBankMatching = require('../services/payrollBankMatching');
+const BankPartyLink = require('../services/bankPartyLink'); // bank line ↔ supplier payment / customer receipt
 
 const router = express.Router();
 
@@ -2046,6 +2047,15 @@ async function allocateBankTransaction(req, bankTransactionId, body) {
 async function _clearBankTransactionAllocation(bankTxn, companyId, userId, reasonPrefix) {
   if (bankTxn.status === 'unmatched') return { alreadyUnmatched: true };
 
+  // A line that IS a supplier payment / customer receipt (bankPartyLink) must be undone by
+  // voiding that payment — reversing only its journal here would leave the invoices settled.
+  const linkedPayment = await BankPartyLink.partyPaymentForJournal(companyId, bankTxn.matched_entity_id);
+  if (linkedPayment) {
+    const err = new Error(BankPartyLink.linkedPaymentMessage(linkedPayment));
+    err.statusCode = 409;
+    throw err;
+  }
+
   if (bankTxn.matched_entity_id) {
     const vatLock = await JournalService.isVatPeriodLocked(bankTxn.matched_entity_id);
     if (vatLock.locked) {
@@ -2777,8 +2787,13 @@ router.delete('/transactions/bulk', authenticate, hasPermission('bank.manage'), 
     const eligible = [];
 
     for (const txn of found) {
+      const linkedPayment = txn.status === 'matched'
+        ? await BankPartyLink.partyPaymentForJournal(companyId, txn.matched_entity_id) : null;
       if (txn.status === 'reconciled') {
         blocked.push({ id: txn.id, reason: 'reconciled' });
+      } else if (linkedPayment) {
+        // Even with force: void the payment instead (bankPartyLink).
+        blocked.push({ id: txn.id, reason: 'party_payment', detail: BankPartyLink.linkedPaymentMessage(linkedPayment) });
       } else if (txn.status === 'matched' && !force) {
         blocked.push({ id: txn.id, reason: 'allocated', journalRef: txn.matched_entity_id });
       } else {
@@ -2895,6 +2910,14 @@ router.delete('/transactions/:id', authenticate, hasPermission('bank.manage'), a
         error: 'Cannot delete a reconciled transaction. Reverse the reconciliation first.',
         code: 'RECONCILED'
       });
+    }
+
+    // A line that IS a supplier payment / customer receipt: void that payment instead, even with force.
+    if (txn.status === 'matched') {
+      const linkedPayment = await BankPartyLink.partyPaymentForJournal(req.user.companyId, txn.matched_entity_id);
+      if (linkedPayment) {
+        return res.status(409).json({ error: BankPartyLink.linkedPaymentMessage(linkedPayment), code: 'PARTY_PAYMENT' });
+      }
     }
 
     if (txn.status === 'matched' && !forceDelete) {
