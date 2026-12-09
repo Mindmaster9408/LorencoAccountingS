@@ -1183,6 +1183,16 @@ async function start() {
     }
   }
 
+  // 4m. Paytime UIF declaration replies (migration 039) — reads the dedicated reply mailbox over
+  // IMAP every UIF_IMAP_POLL_MINUTES (default 15); does nothing until UIF_IMAP_* is set.
+  if (connected) {
+    try {
+      require('./modules/payroll/services/uifSubmission').startUifReplyScheduler();
+    } catch (schedErr) {
+      console.warn('  ⚠️  UIF reply mailbox scheduler not started:', schedErr.message);
+    }
+  }
+
   // 5. Startup work done — let API traffic through (the port has been open since step 0b).
   appReady = true;
   {

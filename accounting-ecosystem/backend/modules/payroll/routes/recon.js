@@ -19,6 +19,10 @@ const { employeeTaxIssues } = require('../../../shared/utils/saIdentity');
 const { supabase } = require('../../../config/database');
 const Irp5ItemCheck = require('../services/irp5ItemCheck');
 const Easyfile = require('../services/easyfileExport');
+const UifDeclaration = require('../services/uifDeclaration');
+const UifSubmission = require('../services/uifSubmission');
+const Email = require('../../../shared/services/email');
+const { auditFromReq } = require('../../../middleware/audit');
 // Audit 2026-11-18 H2: Supabase returns at most 1000 rows per request — page through.
 const { fetchAllRows } = require('../services/fetchAllRows');
 const { authenticateToken, requireCompany, requirePermission } = require('../../../middleware/auth');
@@ -648,6 +652,278 @@ router.post('/easyfile', requirePermission('PAYROLL.PROCESS'), async (req, res) 
     if (/taxYear/.test(err.message)) return res.status(400).json({ error: err.message });
     console.error('e@syFile export error:', err);
     res.status(500).json({ error: 'Failed to build the e@syFile file: ' + err.message });
+  }
+});
+
+// ─── UIF declaration file — uFiling (spec 09 RS-08) ─────────────────────────
+
+/** Company, employees, the month's locked snapshots (latest per employee) and item codes. */
+async function loadUifData(companyId, period) {
+  const win = UifDeclaration.monthWindow(period);   // throws on a bad period
+  const [{ data: company, error: cErr }, { data: employees, error: eErr }, { data: snaps, error: sErr }] = await Promise.all([
+    supabase.from('companies').select('*').eq('id', companyId).maybeSingle(),
+    fetchAllRows(() => supabase.from('employees').select('*').eq('company_id', companyId)),
+    fetchAllRows(() => supabase.from('payroll_snapshots')
+      .select('id, employee_id, period_key, calculation_input, calculation_output, created_at')
+      .eq('company_id', companyId).eq('is_locked', true).eq('period_key', win.period))
+  ]);
+  if (cErr || eErr || sErr) throw new Error((cErr || eErr || sErr).message);
+  if (!company) throw new Error('Company not found');
+  const latest = {};
+  (snaps || []).forEach(sn => {
+    if (!latest[sn.employee_id] || sn.created_at > latest[sn.employee_id].created_at) latest[sn.employee_id] = sn;
+  });
+  const codeSource = await Irp5ItemCheck.loadCodeSource(supabase, companyId);
+  return { company, employees: employees || [], snapshots: Object.values(latest), codeSource };
+}
+
+const uifParams = (src) => ({
+  period: String(src.period || ''),
+  mode: String(src.mode || '').toUpperCase() === 'TEST' ? 'TEST' : 'LIVE',
+  statusCodes: src.statusCodes && typeof src.statusCodes === 'object' ? src.statusCodes : {},
+  nonContributionCodes: src.nonContributionCodes && typeof src.nonContributionCodes === 'object' ? src.nonContributionCodes : {}
+});
+
+/**
+ * GET /api/payroll/recon/uif-declaration?period=YYYY-MM
+ * Preview: every employee to declare, the amounts, and what still needs a choice or a fix.
+ * Nothing is written.
+ */
+router.get('/uif-declaration', requirePermission('PAYROLL.VIEW'), async (req, res) => {
+  const p = uifParams(req.query);
+  try {
+    const data = await loadUifData(req.companyId, p.period);
+    const result = UifDeclaration.build({ ...data, ...p });
+    res.json({
+      window: result.window, reference: result.reference,
+      companyIssues: result.companyIssues, companyWarnings: result.companyWarnings,
+      summary: result.summary,
+      defaultFileNumber: UifDeclaration.defaultFileNumber(result.window.period),
+      statusCodes: UifDeclaration.STATUS_CODES,
+      nonContributionCodes: UifDeclaration.NON_CONTRIBUTION_CODES,
+      employees: result.employees.map(r => ({
+        employee_id: r.employee_id, name: r.name, employee_number: r.employee_number,
+        status: r.status, statusText: r.statusText, nonContribution: r.nonContribution,
+        needsStatus: r.needsStatus, needsReason: r.needsReason, terminationDate: r.terminationDate,
+        amounts: r.amounts, ready: r.ready, issues: r.issues, warnings: r.warnings
+      }))
+    });
+  } catch (err) {
+    if (/period must be/.test(err.message)) return res.status(400).json({ error: err.message });
+    console.error('UIF declaration preview error:', err);
+    res.status(500).json({ error: 'Failed to prepare the UIF declaration: ' + err.message });
+  }
+});
+
+/**
+ * POST /api/payroll/recon/uif-declaration
+ *   { period: 'YYYY-MM', mode: LIVE|TEST, fileNumber?: 1-999, statusCodes?: {empId: '06'},
+ *     nonContributionCodes?: {empId: '01'}, includeReadyOnly?: boolean }
+ * Returns the declaration file (uuuuuuuu.nnn) for upload on uFiling. Company problems always
+ * block; employees that still need a choice or a fix block unless includeReadyOnly is true.
+ * The chosen leaving / non-contribution codes are kept in the audit log of the export.
+ */
+/**
+ * Build the declaration file for a request — ONE path for the download and the e-mail.
+ * @returns {{ok: true, result, name, text}|{ok: false, status: number, body: object}}
+ */
+async function prepareUifFile(companyId, body, extra) {
+  const p = uifParams(body);
+  const data = await loadUifData(companyId, p.period);
+  const result = UifDeclaration.build({ ...data, ...p, ...(extra || {}) });
+  if (result.companyIssues.length) return { ok: false, status: 422, body: { error: 'Fix the company details first', companyIssues: result.companyIssues } };
+  if (!result.summary.ready) return { ok: false, status: 422, body: { error: 'No employee is ready to declare', summary: result.summary } };
+  if (result.summary.blocked && body.includeReadyOnly !== true) {
+    return { ok: false, status: 422, body: { error: `${result.summary.blocked} employee(s) still need attention`, summary: result.summary } };
+  }
+  let fileNumber = UifDeclaration.defaultFileNumber(result.window.period);
+  if (body.fileNumber != null && body.fileNumber !== '') {
+    const n = parseInt(body.fileNumber, 10);
+    if (!(n >= 1 && n <= 999)) return { ok: false, status: 400, body: { error: 'fileNumber must be 1–999' } };
+    fileNumber = String(n).padStart(3, '0');
+  }
+  // §5: ASCII — characters outside it (é, ë …) become '?' rather than breaking the upload
+  const text = UifDeclaration.writeFile(result).replace(/[^\x20-\x7E\r\n]/g, '?');
+  return { ok: true, p, result, name: UifDeclaration.fileName(result.reference, fileNumber), text };
+}
+
+router.post('/uif-declaration', requirePermission('PAYROLL.PROCESS'), async (req, res) => {
+  const body = req.body || {};
+  try {
+    const f = await prepareUifFile(req.companyId, body);
+    if (!f.ok) return res.status(f.status).json(f.body);
+    const { p, result, name, text } = f;
+
+    try {
+      await auditFromReq(req, 'EXPORT', 'uif_declaration', null, { module: 'payroll', metadata: {
+        period: result.window.period, mode: result.mode, file: name, employees: result.summary.ready,
+        excluded: result.summary.blocked, uif: result.summary.uif,
+        statusCodes: p.statusCodes, nonContributionCodes: p.nonContributionCodes
+      } });
+    } catch (_) { /* audit is best effort */ }
+
+    res.setHeader('Content-Type', 'text/plain; charset=us-ascii');
+    res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+    res.setHeader('X-Employees', String(result.summary.ready));
+    res.setHeader('X-Excluded', String(result.summary.blocked));
+    res.send(Buffer.from(text, 'ascii'));
+  } catch (err) {
+    if (/period must be/.test(err.message)) return res.status(400).json({ error: err.message });
+    console.error('UIF declaration export error:', err);
+    res.status(500).json({ error: 'Failed to build the UIF declaration: ' + err.message });
+  }
+});
+
+// ─── UIF declaration — e-mail to the Fund + replies (spec 09 RS-08b) ──────────
+
+const SUBMISSION_COLS = 'id, period_key, mode, file_name, uif_reference, employee_count, total_gross, total_uif_base, total_uif, '
+  + 'sent_to, reply_mailbox, status, status_detail, sent_at, last_reply_at, created_at';
+
+/**
+ * POST /api/payroll/recon/uif-declaration/send — same body as the download, plus confirmResend.
+ * E-mails the file to the Fund (subject "Declaration", spec §3) with 8060/8160 set to the reply
+ * mailbox Paytime reads, and records the submission. A second send of the same file name for the
+ * same month needs confirmResend: true (the Fund overwrites a file with the same name, §13).
+ */
+router.post('/uif-declaration/send', requirePermission('PAYROLL.PROCESS'), async (req, res) => {
+  const body = req.body || {};
+  const cfg = UifSubmission.config();
+  if (!UifSubmission.canSend(cfg)) {
+    return res.status(409).json({ error: 'Sending to the UIF is not set up yet: the reply mailbox (UIF_REPLY_EMAIL) is missing on the server.' });
+  }
+  if (!Email.isEmailConfigured()) return res.status(409).json({ error: 'The e-mail service is not configured on the server.' });
+  try {
+    const f = await prepareUifFile(req.companyId, body, { replyEmail: cfg.replyEmail });
+    if (!f.ok) return res.status(f.status).json(f.body);
+    const { p, result, name, text } = f;
+
+    const { data: earlier, error: eErr } = await supabase.from('payroll_uif_submissions')
+      .select('id, status, sent_at').eq('company_id', req.companyId).eq('period_key', result.window.period)
+      .eq('file_name', name).eq('mode', result.mode).in('status', ['sent', 'received', 'accepted', 'accepted_with_warnings', 'rejected']);
+    if (eErr) throw new Error(eErr.message);
+    if ((earlier || []).length && body.confirmResend !== true) {
+      return res.status(409).json({ error: `File ${name} was already sent for ${result.window.period}. Sending it again replaces it at the UIF.`,
+        needsConfirm: true, earlier });
+    }
+
+    const ins = await supabase.from('payroll_uif_submissions').insert({
+      company_id: req.companyId, period_key: result.window.period, mode: result.mode, file_name: name,
+      uif_reference: result.reference, employee_count: result.summary.ready,
+      total_gross: result.summary.gross, total_uif_base: result.summary.uifBase, total_uif: result.summary.uif,
+      file_content: text, sent_to: cfg.to, reply_mailbox: cfg.replyEmail, status: 'sending',
+      sent_by: (req.user && req.user.userId) || null
+    }).select('id').single();
+    if (ins.error) throw new Error(ins.error.message);
+
+    const companyName = (await supabase.from('companies').select('company_name, trading_name').eq('id', req.companyId).maybeSingle()).data || {};
+    const sent = await Email.sendEmail({
+      to: cfg.to,
+      subject: 'Declaration',
+      body: `UIF electronic declaration (E03)${result.mode === 'TEST' ? ' — TEST' : ''}\n`
+        + `Employer: ${companyName.trading_name || companyName.company_name || ''}\nUIF reference: ${result.reference}\n`
+        + `Payroll month: ${result.window.payrollMonth}\nFile: ${name}\nEmployees: ${result.summary.ready}\n`
+        + `Please send the receipt and any rejection / warning messages to ${cfg.replyEmail}.`,
+      attachments: [{ filename: name, content: Buffer.from(text, 'ascii') }],
+      replyTo: cfg.replyEmail
+    });
+    const now = new Date().toISOString();
+    await supabase.from('payroll_uif_submissions').update(sent.success
+      ? { status: 'sent', sent_at: now, message_id: sent.id || null, updated_at: now }
+      : { status: 'failed', status_detail: String(sent.message || 'send failed').slice(0, 500), updated_at: now }).eq('id', ins.data.id);
+
+    try {
+      await auditFromReq(req, 'SUBMIT', 'uif_declaration', ins.data.id, { module: 'payroll', metadata: {
+        period: result.window.period, mode: result.mode, file: name, to: cfg.to, sent: !!sent.success,
+        employees: result.summary.ready, excluded: result.summary.blocked, uif: result.summary.uif,
+        statusCodes: p.statusCodes, nonContributionCodes: p.nonContributionCodes
+      } });
+    } catch (_) { /* audit is best effort */ }
+
+    if (!sent.success) return res.status(502).json({ error: 'The e-mail could not be sent: ' + sent.message, submissionId: ins.data.id });
+    res.json({ ok: true, submissionId: ins.data.id, file: name, to: cfg.to, replyMailbox: cfg.replyEmail,
+      readsReplies: UifSubmission.canRead(cfg) });
+  } catch (err) {
+    if (/period must be/.test(err.message)) return res.status(400).json({ error: err.message });
+    console.error('UIF declaration send error:', err);
+    res.status(500).json({ error: 'Failed to send the UIF declaration: ' + err.message });
+  }
+});
+
+/**
+ * GET /api/payroll/recon/uif-declaration/submissions?period=YYYY-MM (period optional → last 24)
+ * Sent declarations of this company with the Fund's replies.
+ */
+router.get('/uif-declaration/submissions', requirePermission('PAYROLL.VIEW'), async (req, res) => {
+  try {
+    let q = supabase.from('payroll_uif_submissions').select(SUBMISSION_COLS).eq('company_id', req.companyId)
+      .order('created_at', { ascending: false }).limit(24);
+    if (req.query.period) q = q.eq('period_key', String(req.query.period));
+    const { data: subs, error } = await q;
+    if (error) throw new Error(error.message);
+    const ids = (subs || []).map(s => s.id);
+    let replies = [];
+    if (ids.length) {
+      const r = await supabase.from('payroll_uif_replies')
+        .select('id, submission_id, from_address, subject, received_at, body_text, attachment_names, classification')
+        .eq('company_id', req.companyId).in('submission_id', ids).order('received_at', { ascending: true });
+      if (r.error) throw new Error(r.error.message);
+      replies = r.data || [];
+    }
+    const cfg = UifSubmission.config();
+    res.json({
+      canSend: UifSubmission.canSend(cfg) && Email.isEmailConfigured(), readsReplies: UifSubmission.canRead(cfg),
+      sendTo: cfg.to, replyMailbox: cfg.replyEmail || null,
+      submissions: (subs || []).map(s => ({ ...s, replies: replies.filter(r => r.submission_id === s.id) }))
+    });
+  } catch (err) {
+    console.error('UIF submissions error:', err);
+    res.status(500).json({ error: 'Failed to load sent declarations: ' + err.message });
+  }
+});
+
+/** POST /api/payroll/recon/uif-declaration/check-replies — read the reply mailbox now. */
+router.post('/uif-declaration/check-replies', requirePermission('PAYROLL.PROCESS'), async (req, res) => {
+  try {
+    res.json(await UifSubmission.pollReplies());
+  } catch (err) {
+    console.error('UIF reply check error:', err);
+    res.status(502).json({ error: 'Could not read the reply mailbox: ' + err.message });
+  }
+});
+
+/**
+ * Replies that could not be tied to a declaration span companies, so only super users see and
+ * assign them. GET …/replies/unmatched · POST …/replies/:id/assign { submissionId }
+ */
+router.get('/uif-declaration/replies/unmatched', requirePermission('PAYROLL.VIEW'), async (req, res) => {
+  if (!(req.user && req.user.isSuperAdmin)) return res.status(403).json({ error: 'Super users only' });
+  const { data, error } = await supabase.from('payroll_uif_replies')
+    .select('id, from_address, subject, received_at, body_text, attachment_names, classification')
+    .is('submission_id', null).order('received_at', { ascending: false }).limit(100);
+  if (error) return res.status(500).json({ error: error.message });
+  res.json({ replies: data || [] });
+});
+
+router.post('/uif-declaration/replies/:id/assign', requirePermission('PAYROLL.PROCESS'), async (req, res) => {
+  if (!(req.user && req.user.isSuperAdmin)) return res.status(403).json({ error: 'Super users only' });
+  const replyId = parseInt(req.params.id, 10), subId = parseInt((req.body || {}).submissionId, 10);
+  if (!replyId || !subId) return res.status(400).json({ error: 'reply id and submissionId are required' });
+  try {
+    const [{ data: reply }, { data: sub }] = await Promise.all([
+      supabase.from('payroll_uif_replies').select('id, classification, received_at, subject, submission_id').eq('id', replyId).maybeSingle(),
+      supabase.from('payroll_uif_submissions').select('id, company_id, status').eq('id', subId).maybeSingle()
+    ]);
+    if (!reply || !sub) return res.status(404).json({ error: 'Reply or submission not found' });
+    if (reply.submission_id) return res.status(409).json({ error: 'This reply is already assigned' });
+    await supabase.from('payroll_uif_replies').update({ submission_id: sub.id, company_id: sub.company_id, match_method: 'manual' }).eq('id', reply.id);
+    const status = UifSubmission.nextStatus(sub.status, reply.classification);
+    const upd = { last_reply_at: reply.received_at, updated_at: new Date().toISOString() };
+    if (status !== sub.status) { upd.status = status; upd.status_detail = `${reply.classification} reply: ${reply.subject || ''}`.slice(0, 500); }
+    await supabase.from('payroll_uif_submissions').update(upd).eq('id', sub.id);
+    try { await auditFromReq(req, 'UPDATE', 'uif_declaration_reply', reply.id, { module: 'payroll', metadata: { submissionId: sub.id, status } }); } catch (_) { /* best effort */ }
+    res.json({ ok: true, status });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to assign the reply: ' + err.message });
   }
 });
 

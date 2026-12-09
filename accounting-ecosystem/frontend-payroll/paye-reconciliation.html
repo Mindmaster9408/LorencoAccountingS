@@ -254,6 +254,7 @@
                     <button class="btn btn-info btn-sm" onclick="exportCSV()">📥 Export CSV</button>
                     <button class="btn btn-info btn-sm" onclick="exportEmployeeAnnualTotals()" title="Per-employee annual totals (gross/PAYE/UIF/SDL/net) for the selected tax year — a quick reference list. For the SARS file use e@syFile Export.">📥 Export Employee Totals</button>
                     <button class="btn btn-success btn-sm" onclick="openEasyfile()" title="IRP5 / IT3(a) import file for SARS e@syFile Employer, built from the finalized payslips">🧾 e@syFile Export</button>
+                    <button class="btn btn-success btn-sm" onclick="openUifDeclaration()" title="Monthly UIF declaration file for uFiling (UI-19), built from the finalized payslips">📄 UIF Declaration (uFiling)</button>
                     <button class="btn btn-secondary btn-sm" onclick="window.print()">🖨️ Print</button>
                 </div>
             </div>
@@ -433,6 +434,70 @@
             <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;flex-wrap:wrap;">
                 <button id="ef-download" class="btn btn-success" onclick="downloadEasyfile()" disabled>📥 Download e@syFile file</button>
             </div>
+        </div>
+    </div>
+
+    <!-- UIF declaration (uFiling) — spec 09 RS-08. Dark-native like the e@syFile dialog above. -->
+    <style>
+        #uif-modal { display:none; position:fixed; inset:0; z-index:10000; background:rgba(8,6,24,0.92);
+            align-items:flex-start; justify-content:center; overflow-y:auto; padding:30px 12px; }
+        #uif-modal .ef-box { background:#1e1b3a; color:#fff; border:1px solid rgba(255,255,255,0.12); border-radius:14px;
+            max-width:1080px; width:100%; padding:26px; box-shadow:0 20px 60px rgba(0,0,0,0.6); }
+        #uif-modal h2 { margin:0; font-size:1.3rem; color:#fff; }
+        #uif-modal .ef-sub { color:rgba(255,255,255,0.7); font-size:0.88rem; margin:6px 0 16px; }
+        #uif-modal .ef-company { background:rgba(220,53,69,0.12); border:1px solid rgba(220,53,69,0.5); border-radius:8px; padding:12px 16px; margin-bottom:14px; }
+        #uif-modal .ef-company strong { color:#ff8a95; }
+        #uif-modal .ef-note { background:rgba(251,191,36,0.10); border:1px solid rgba(251,191,36,0.45); border-radius:8px; padding:10px 16px; margin-bottom:14px; color:#fde68a; }
+        #uif-modal a { color:#6ee7b7; }
+        #uif-modal .ef-tiles { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+        #uif-modal .ef-tile { background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); border-radius:8px; padding:8px 14px; }
+        #uif-modal .ef-tile-label { font-size:0.72rem; color:rgba(255,255,255,0.55); text-transform:uppercase; }
+        #uif-modal .ef-tile-value { font-weight:700; color:#fff; }
+        #uif-modal .ef-issue { color:#ff8a95; }
+        #uif-modal .ef-warn { color:#fbbf24; }
+        #uif-modal .ef-ok { color:#6ee7b7; font-weight:700; }
+        #uif-modal .ef-msg { padding:30px; text-align:center; color:rgba(255,255,255,0.6); }
+        #uif-modal .ef-error { color:#ff8a95; padding:16px; }
+        #uif-modal table.recon-table td { vertical-align:top; }
+        #uif-modal select, #uif-modal input { background:#14122b; color:#fff; border:1px solid rgba(255,255,255,0.2); border-radius:6px; padding:6px 8px; }
+        #uif-modal .uif-pick { max-width:260px; margin-top:6px; }
+        #uif-modal .uif-badge { display:inline-block; padding:2px 10px; border-radius:999px; font-size:0.78rem; font-weight:700; }
+        #uif-modal .uif-s-sending, #uif-modal .uif-s-sent { background:rgba(96,165,250,0.18); color:#93c5fd; }
+        #uif-modal .uif-s-received { background:rgba(167,139,250,0.2); color:#c4b5fd; }
+        #uif-modal .uif-s-accepted { background:rgba(16,185,129,0.2); color:#6ee7b7; }
+        #uif-modal .uif-s-accepted_with_warnings { background:rgba(251,191,36,0.18); color:#fbbf24; }
+        #uif-modal .uif-s-rejected, #uif-modal .uif-s-failed { background:rgba(220,53,69,0.2); color:#ff8a95; }
+        #uif-modal details.uif-reply { margin-top:6px; }
+        #uif-modal details.uif-reply summary { cursor:pointer; color:rgba(255,255,255,0.8); font-size:0.82rem; }
+        #uif-modal details.uif-reply pre { white-space:pre-wrap; background:#14122b; border:1px solid rgba(255,255,255,0.1); border-radius:6px;
+            padding:10px; max-height:260px; overflow:auto; font-size:0.78rem; color:rgba(255,255,255,0.85); }
+    </style>
+    <div id="uif-modal">
+        <div class="ef-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+                <h2>📄 UIF Declaration — uFiling (UI-19)</h2>
+                <button class="btn btn-secondary btn-sm" onclick="closeUifDeclaration()">Close</button>
+            </div>
+            <p class="ef-sub">Monthly declaration of every employee to the Unemployment Insurance Fund, built only from <strong>finalized</strong> payslips
+                (Dept of Labour electronic declaration format E03). Upload the downloaded file on <strong>uFiling</strong> by the 7th of the next month.</p>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:16px;">
+                <div class="filter-group"><label>Payroll month</label><input type="month" id="uif-period" onchange="loadUifPreview()"></div>
+                <div class="filter-group"><label>Submission</label>
+                    <select id="uif-mode"><option value="LIVE">LIVE</option><option value="TEST">TEST</option></select></div>
+                <div class="filter-group"><label>File number</label><input type="number" id="uif-fileno" min="1" max="999" style="width:90px;"
+                    title="Same month = same number, so a corrected file replaces the earlier one at the UIF. Change it to add a separate file."></div>
+                <button class="btn btn-primary btn-sm" onclick="loadUifPreview()">🔄 Check again</button>
+            </div>
+            <div id="uif-body"><div class="ef-msg">Loading…</div></div>
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;flex-wrap:wrap;">
+                <button id="uif-download" class="btn btn-secondary" onclick="downloadUifDeclaration()" disabled>📥 Download file</button>
+                <button id="uif-send" class="btn btn-success" onclick="sendUifDeclaration()" disabled title="E-mail the file to the UIF and track its reply">📧 Send to UIF</button>
+            </div>
+            <h3 style="margin:22px 0 8px;font-size:1.05rem;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <span>Sent declarations &amp; UIF replies</span>
+                <button class="btn btn-secondary btn-sm" onclick="checkUifReplies()" title="Read the reply mailbox now (it is also checked automatically)">📬 Check for replies now</button>
+            </h3>
+            <div id="uif-history"><div class="ef-msg">—</div></div>
         </div>
     </div>
 
@@ -1414,6 +1479,213 @@
                 alert('e@syFile file not built:\n' + e.message);
             }).then(function() {
                 btn.textContent = '📥 Download e@syFile file';
+                btn.disabled = false;
+            });
+        };
+
+        // ─── UIF declaration — uFiling (spec 09 RS-08) ───────────────────────
+        // Preview = GET /payroll/recon/uif-declaration (nothing written); download = POST.
+        // Leaving / non-contribution codes chosen here live only in this page's memory and are
+        // sent with the download (the server keeps them in the export's audit log) — never in
+        // browser storage (CLAUDE.md Part D).
+        var _uifPreview = null;
+        var _uifChoices = { statusCodes: {}, nonContributionCodes: {} };
+        window.openUifDeclaration = function() {
+            var inp = document.getElementById('uif-period');
+            if (!inp.value) {
+                var d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);   // last month by default
+                inp.value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+            }
+            _uifChoices = { statusCodes: {}, nonContributionCodes: {} };
+            document.getElementById('uif-fileno').value = '';
+            document.getElementById('uif-modal').style.display = 'flex';
+            loadUifPreview();
+        };
+        window.closeUifDeclaration = function() { document.getElementById('uif-modal').style.display = 'none'; };
+
+        function _uifOptions(codes, selected, exclude) {
+            return '<option value="">— choose —</option>' + Object.keys(codes).filter(function(c) { return !exclude || exclude.indexOf(c) < 0; })
+                .map(function(c) { return '<option value="' + c + '"' + (c === selected ? ' selected' : '') + '>' + c + ' — ' + _esc(codes[c]) + '</option>'; }).join('');
+        }
+        window.uifChoose = function(kind, empId, value) {
+            var bag = kind === 'status' ? _uifChoices.statusCodes : _uifChoices.nonContributionCodes;
+            if (value) bag[empId] = value; else delete bag[empId];
+            loadUifPreview();
+        };
+
+        window.loadUifPreview = function() {
+            var body = document.getElementById('uif-body');
+            var btn = document.getElementById('uif-download');
+            var period = document.getElementById('uif-period').value;
+            btn.disabled = true;
+            _uifPreview = null;
+            if (!period) { body.innerHTML = '<div class="ef-msg">Choose the payroll month.</div>'; return; }
+            body.innerHTML = '<div class="ef-msg">Checking every finalized payslip of ' + _esc(period) + '…</div>';
+            var qs = '?period=' + encodeURIComponent(period)
+                + '&' + Object.keys(_uifChoices.statusCodes).map(function(k) { return 'statusCodes[' + encodeURIComponent(k) + ']=' + encodeURIComponent(_uifChoices.statusCodes[k]); }).join('&')
+                + '&' + Object.keys(_uifChoices.nonContributionCodes).map(function(k) { return 'nonContributionCodes[' + encodeURIComponent(k) + ']=' + encodeURIComponent(_uifChoices.nonContributionCodes[k]); }).join('&');
+            apiGet('/payroll/recon/uif-declaration' + qs).then(function(d) {
+                if (d.error) { body.innerHTML = '<div class="ef-error">' + _esc(d.error) + '</div>'; return; }
+                _uifPreview = d;
+                var fileNo = document.getElementById('uif-fileno');
+                if (!fileNo.value) fileNo.value = parseInt(d.defaultFileNumber, 10);
+                var s = d.summary, html = '';
+                if (d.companyIssues.length) {
+                    html += '<div class="ef-company"><strong>Company details to fix first</strong> <a href="company-details.html" style="font-size:0.85rem;">→ Company Details</a><ul style="margin:6px 0 0 18px;">'
+                        + d.companyIssues.map(function(i) { return '<li>' + _esc(i) + '</li>'; }).join('') + '</ul></div>';
+                }
+                if (d.companyWarnings.length) {
+                    html += '<div class="ef-note"><ul style="margin:0 0 0 18px;">' + d.companyWarnings.map(function(i) { return '<li>' + _esc(i) + '</li>'; }).join('') + '</ul></div>';
+                }
+                html += '<div class="ef-tiles">'
+                    + [['UIF ref', d.reference || '—'], ['Employees', s.employees], ['Ready', s.ready], ['Need attention', s.blocked],
+                       ['Gross taxable', fmt(s.gross)], ['Subject to UIF', fmt(s.uifBase)], ['UIF (2%)', fmt(s.uif)]].map(function(x) {
+                        return '<div class="ef-tile"><div class="ef-tile-label">' + x[0] + '</div><div class="ef-tile-value">' + x[1] + '</div></div>';
+                    }).join('') + '</div>';
+                if (!d.employees.length) {
+                    html += '<div class="ef-msg">No employees to declare for this month.</div>';
+                } else {
+                    html += '<table class="recon-table"><thead><tr><th>Employee</th><th>Status</th><th class="num">Gross taxable</th><th class="num">Subject to UIF</th><th class="num">UIF</th><th>Check</th></tr></thead><tbody>'
+                        + d.employees.map(function(e) {
+                            var pick = '';
+                            if (e.needsStatus) pick += '<div><select class="uif-pick" onchange="uifChoose(\'status\',' + e.employee_id + ',this.value)">'
+                                + _uifOptions(d.statusCodes, _uifChoices.statusCodes[e.employee_id], ['01', '09', '10']) + '</select></div>';
+                            if (e.needsReason || _uifChoices.nonContributionCodes[e.employee_id]) pick += '<div><select class="uif-pick" onchange="uifChoose(\'reason\',' + e.employee_id + ',this.value)">'
+                                + _uifOptions(d.nonContributionCodes, _uifChoices.nonContributionCodes[e.employee_id]) + '</select></div>';
+                            var notes = e.issues.map(function(i) { return '<div class="ef-issue">⛔ ' + _esc(i) + '</div>'; }).join('')
+                                + e.warnings.map(function(w) { return '<div class="ef-warn">⚠ ' + _esc(w) + '</div>'; }).join('');
+                            return '<tr><td><a href="employee-detail.html?id=' + encodeURIComponent(e.employee_id) + '">' + _esc(e.name || ('#' + e.employee_id)) + '</a>'
+                                + (e.employee_number ? ' <span style="opacity:0.6;font-size:0.8rem;">' + _esc(e.employee_number) + '</span>' : '')
+                                + (e.terminationDate ? '<div style="font-size:0.78rem;opacity:0.7;">left ' + _esc(e.terminationDate) + '</div>' : '') + '</td>'
+                                + '<td style="font-size:0.85rem;">' + (e.statusText ? _esc(e.status + ' ' + e.statusText) : '—')
+                                + (e.nonContribution ? '<div style="opacity:0.7;">No UIF: ' + _esc(e.nonContribution) + '</div>' : '') + '</td>'
+                                + numTd(e.amounts.gross) + numTd(e.amounts.uifBase) + numTd(e.amounts.uif)
+                                + '<td style="font-size:0.82rem;">' + (e.ready ? '<span class="ef-ok">✓ Ready</span>' : '') + notes + pick + '</td></tr>';
+                        }).join('') + '</tbody></table>';
+                }
+                body.innerHTML = html;
+                btn.disabled = !(d.companyIssues.length === 0 && s.ready > 0);
+                document.getElementById('uif-send').disabled = btn.disabled || !_uifCanSend;
+            }).catch(function(e) {
+                body.innerHTML = '<div class="ef-error">Could not check the payslips: ' + _esc(e.message) + '</div>';
+            });
+            loadUifHistory();
+        };
+
+        // ── sent declarations + the Fund's replies ──
+        var _uifCanSend = false;
+        var UIF_STATUS = { sending: 'Sending…', sent: 'Sent — waiting for UIF', failed: 'Not sent', received: 'Received by UIF',
+            accepted: 'Accepted', accepted_with_warnings: 'Accepted with warnings', rejected: 'Rejected' };
+        function _uifPost(path, payload) {
+            var token = safeLocalStorage.getItem('token');
+            return fetch(window.location.origin + '/api/payroll/recon' + path, {
+                method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                body: JSON.stringify(payload || {})
+            }).then(function(r) { return r.json().then(function(j) { j._status = r.status; return j; }); });
+        }
+        window.loadUifHistory = function() {
+            var box = document.getElementById('uif-history');
+            var period = document.getElementById('uif-period').value;
+            apiGet('/payroll/recon/uif-declaration/submissions' + (period ? '?period=' + encodeURIComponent(period) : '')).then(function(d) {
+                if (d.error) { box.innerHTML = '<div class="ef-error">' + _esc(d.error) + '</div>'; return; }
+                _uifCanSend = !!d.canSend;
+                var sendBtn = document.getElementById('uif-send');
+                sendBtn.disabled = document.getElementById('uif-download').disabled || !_uifCanSend;
+                sendBtn.title = _uifCanSend ? ('E-mail to ' + d.sendTo + '; replies are read from ' + d.replyMailbox)
+                    : 'Sending is not set up on the server yet (reply mailbox / e-mail service)';
+                var head = '<div class="ef-sub" style="margin:0 0 10px;">'
+                    + (_uifCanSend ? 'Sends to <strong>' + _esc(d.sendTo) + '</strong>. The UIF replies to <strong>' + _esc(d.replyMailbox) + '</strong>'
+                        + (d.readsReplies ? ', which Paytime checks automatically.' : ' — <span class="ef-warn">reading that mailbox is not set up yet, so statuses will not update.</span>')
+                        : '<span class="ef-warn">Sending to the UIF is not set up on the server yet — use Download and upload on uFiling.</span>') + '</div>';
+                if (!d.submissions.length) { box.innerHTML = head + '<div class="ef-msg">Nothing sent for this month yet.</div>'; return; }
+                box.innerHTML = head + '<table class="recon-table"><thead><tr><th>Sent</th><th>File</th><th>Mode</th><th class="num">Employees</th><th class="num">UIF</th><th>Status</th></tr></thead><tbody>'
+                    + d.submissions.map(function(s) {
+                        var replies = s.replies.map(function(r) {
+                            return '<details class="uif-reply"><summary>' + _esc((r.received_at || '').slice(0, 16).replace('T', ' ')) + ' · ' + _esc(r.classification)
+                                + ' · ' + _esc(r.subject || '(no subject)') + '</summary><pre>' + _esc(r.body_text || '') + '</pre></details>';
+                        }).join('');
+                        return '<tr><td style="font-size:0.85rem;">' + _esc(((s.sent_at || s.created_at) || '').slice(0, 16).replace('T', ' ')) + '</td>'
+                            + '<td>' + _esc(s.file_name) + '</td><td>' + _esc(s.mode) + '</td>'
+                            + '<td class="num">' + s.employee_count + '</td>' + numTd(s.total_uif)
+                            + '<td><span class="uif-badge uif-s-' + _esc(s.status) + '">' + _esc(UIF_STATUS[s.status] || s.status) + '</span>'
+                            + (s.status_detail ? '<div style="font-size:0.78rem;opacity:0.75;margin-top:4px;">' + _esc(s.status_detail) + '</div>' : '')
+                            + replies + '</td></tr>';
+                    }).join('') + '</tbody></table>';
+            }).catch(function(e) { box.innerHTML = '<div class="ef-error">Could not load sent declarations: ' + _esc(e.message) + '</div>'; });
+        };
+
+        window.sendUifDeclaration = function(confirmResend) {
+            var d = _uifPreview;
+            if (!d) return;
+            var includeReadyOnly = false;
+            if (d.summary.blocked) {
+                if (!confirm(d.summary.blocked + ' employee(s) still need attention and will NOT be declared.\n\nSend the ' + d.summary.ready + ' ready employee(s) now?')) return;
+                includeReadyOnly = true;
+            }
+            var mode = document.getElementById('uif-mode').value;
+            if (!confirmResend && !confirm('E-mail the ' + mode + ' UIF declaration for ' + d.window.period + ' (' + d.summary.ready + ' employees, UIF ' + fmt(d.summary.uif) + ') to the UIF now?'
+                + (mode === 'TEST' ? '\n\nTEST: the UIF checks the file but does not store it.' : ''))) return;
+            var btn = document.getElementById('uif-send');
+            btn.disabled = true; btn.textContent = 'Sending…';
+            _uifPost('/uif-declaration/send', { period: d.window.period, mode: mode, fileNumber: document.getElementById('uif-fileno').value,
+                includeReadyOnly: includeReadyOnly, confirmResend: !!confirmResend,
+                statusCodes: _uifChoices.statusCodes, nonContributionCodes: _uifChoices.nonContributionCodes })
+            .then(function(j) {
+                if (j._status === 409 && j.needsConfirm) {
+                    if (confirm(j.error + '\n\nSend it again?')) return sendUifDeclaration(true);
+                    return;
+                }
+                if (!j.ok) throw new Error((j.error || ('HTTP ' + j._status)) + (j.companyIssues ? '\n- ' + j.companyIssues.join('\n- ') : ''));
+                alert('Sent ' + j.file + ' to ' + j.to + '.\n\n' + (j.readsReplies
+                    ? 'Paytime will watch ' + j.replyMailbox + ' for the UIF\'s reply and update the status here.'
+                    : 'Replies go to ' + j.replyMailbox + ' — reading that mailbox is not set up yet.'));
+            }).catch(function(e) { alert('UIF declaration not sent:\n' + e.message); })
+            .then(function() { btn.textContent = '📧 Send to UIF'; btn.disabled = false; loadUifHistory(); });
+        };
+
+        window.checkUifReplies = function() {
+            _uifPost('/uif-declaration/check-replies').then(function(j) {
+                if (j.error) throw new Error(j.error);
+                alert(j.skipped ? j.skipped : ('Checked ' + j.checked + ' new message(s): ' + j.stored + ' stored, ' + j.matched + ' matched to a declaration.'));
+                loadUifHistory();
+            }).catch(function(e) { alert(e.message); });
+        };
+
+        window.downloadUifDeclaration = function() {
+            var d = _uifPreview;
+            if (!d) return;
+            var includeReadyOnly = false;
+            if (d.summary.blocked) {
+                if (!confirm(d.summary.blocked + ' employee(s) still need attention and will NOT be in the file.\n\nDownload the '
+                    + d.summary.ready + ' ready employee(s) now? (Declare the others in a separate file once fixed — use another file number.)')) return;
+                includeReadyOnly = true;
+            }
+            var btn = document.getElementById('uif-download');
+            btn.disabled = true; btn.textContent = 'Building…';
+            var token = safeLocalStorage.getItem('token');
+            fetch(window.location.origin + '/api/payroll/recon/uif-declaration', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                body: JSON.stringify({ period: document.getElementById('uif-period').value, mode: document.getElementById('uif-mode').value,
+                    fileNumber: document.getElementById('uif-fileno').value, includeReadyOnly: includeReadyOnly,
+                    statusCodes: _uifChoices.statusCodes, nonContributionCodes: _uifChoices.nonContributionCodes })
+            }).then(function(r) {
+                if (!r.ok) return r.json().then(function(j) {
+                    throw new Error((j.error || ('HTTP ' + r.status)) + (j.companyIssues ? '\n- ' + j.companyIssues.join('\n- ') : ''));
+                });
+                var cd = r.headers.get('Content-Disposition') || '';
+                var m = /filename="([^"]+)"/.exec(cd);
+                return r.blob().then(function(b) { return { blob: b, name: m ? m[1] : 'uif-declaration.txt' }; });
+            }).then(function(f) {
+                var a = document.createElement('a');
+                a.href = URL.createObjectURL(f.blob);
+                a.download = f.name;
+                a.click();
+                URL.revokeObjectURL(a.href);
+            }).catch(function(e) {
+                alert('UIF declaration not built:\n' + e.message);
+            }).then(function() {
+                btn.textContent = '📥 Download file';
                 btn.disabled = false;
             });
         };
