@@ -450,8 +450,23 @@
                 <input type="date" id="bsAsAtDate">
             </div>
             <div class="control-group">
-                <label>Year Start (P&amp;L from)</label>
+                <label title="Leave blank: current year earnings start at the company's financial year start">Current year from (optional)</label>
                 <input type="date" id="bsFromDate">
+            </div>
+            <!-- 2026-12-09 compare (docs/OUDIT_GIDS_LEO_VERSLAE.md B5): the same date in earlier years, one column each -->
+            <div class="control-group" style="flex-direction:row; align-items:center; gap:8px;">
+                <label style="margin:0; display:flex; align-items:center; gap:6px; cursor:pointer;">
+                    <input type="checkbox" id="bsCompare" onchange="onCompareChange()"> Compare
+                </label>
+                <select id="bsCompareYears" onchange="generateReport()" style="display:none; min-width:auto;">
+                    <option value="1">Last year</option>
+                    <option value="2">Last 2 years</option>
+                    <option value="3">Last 3 years</option>
+                    <option value="4">Last 4 years</option>
+                    <option value="5">Last 5 years</option>
+                    <option value="6">Last 6 years</option>
+                    <option value="7">Last 7 years</option>
+                </select>
             </div>
             <button class="btn-primary" onclick="generateReport()">Generate Report</button>
             <button class="btn-secondary" onclick="exportExcel()">Export CSV</button>
@@ -464,12 +479,12 @@
             <div class="report-header">
                 <h2 id="reportCompanyName"></h2>
                 <script>var _rcn=document.getElementById('reportCompanyName');if(_rcn)_rcn.textContent=localStorage.getItem('accounting_company_name')||localStorage.getItem('eco_company_name')||'My Company';</script>
-                <p>Balance Sheet - As at 14 January 2026</p>
+                <p id="bsPeriodLabel">Balance Sheet</p>
             </div>
             
             <div class="report-content">
                 <table class="report-table">
-                    <thead>
+                    <thead id="bsHead">
                         <tr>
                             <th>Account</th>
                             <th class="amount">Amount (ZAR)</th>
@@ -621,7 +636,14 @@
         if (!token) window.location.href = '/';
 
         function authH() { return { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }; }
-        function fmtAmt(n) { if (!n || n === 0) return '-'; return 'R ' + Math.abs(n).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+        // 2026-12-09: signed. Was Math.abs, so a loss, an overdrawn bank or accumulated
+        // depreciation showed as a positive figure. Negatives now show in brackets.
+        function fmtAmt(n) {
+            const v = Number(n) || 0;
+            if (Math.abs(v) < 0.005) return '-';
+            const s = 'R ' + Math.abs(v).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            return v < 0 ? '(' + s + ')' : s;
+        }
         // Drill-down: an account's balance links through to its General Ledger detail,
         // showing every transaction up to the report's As At date (no fromDate — a
         // balance sheet figure is a cumulative-since-inception balance, not a period movement).
@@ -631,15 +653,16 @@
             return `<a class="amount-link" href="${url}">${amountHtml}</a>`;
         }
 
-        // Set default dates: today as asOfDate, year start as fromDate
+        // Default: today. "Current year from" stays blank = the server uses the start of the
+        // company's financial year (2026-12-09 — the old default of 1 Jan LAST year made
+        // "current year earnings" span two years and could drop unclosed profit).
         (function() {
-            const now = new Date();
-            const today = now.toISOString().slice(0, 10);
-            document.getElementById('bsAsAtDate').value = today;
-            document.getElementById('bsFromDate').value = `${now.getFullYear() - 1}-01-01`;
+            document.getElementById('bsAsAtDate').value = new Date().toISOString().slice(0, 10);
         })();
 
         let lastResult = null;
+        let lastCompare = null;   // [{asOfDate, data}, ...] when Compare is on
+        let bsRunSeq = 0;
 
         function renderTruthBadge(badge) {
             const wrap = document.getElementById('truthBadgeWrap');
@@ -649,6 +672,30 @@
             wrap.style.display = 'flex';
         }
 
+        function onCompareChange() {
+            document.getElementById('bsCompareYears').style.display = document.getElementById('bsCompare').checked ? '' : 'none';
+            generateReport();
+        }
+
+        async function fetchSheet(asOfDate, fromDate, mySeq) {
+            let url = `/api/accounting/reports/balance-sheet?asOfDate=${asOfDate}`;
+            if (fromDate) url += `&fromDate=${fromDate}`;
+            // Compare sends several requests at once — retry a transient 5xx/network error once.
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    const res = await fetch(url, { headers: authH() });
+                    const d = await res.json().catch(() => ({}));
+                    if (res.ok) return d;
+                    const e = new Error(d.error || 'HTTP ' + res.status);
+                    e.retryable = res.status >= 500;
+                    throw e;
+                } catch (e) {
+                    if (attempt >= 1 || e.retryable === false || mySeq !== bsRunSeq) throw e;
+                    await new Promise(r => setTimeout(r, 700));
+                }
+            }
+        }
+
         async function generateReport() {
             const asOfDate = document.getElementById('bsAsAtDate').value;
             const fromDate = document.getElementById('bsFromDate').value;
@@ -656,104 +703,146 @@
             errEl.style.display = 'none';
 
             if (!asOfDate) { errEl.textContent = 'Please select an As At Date.'; errEl.style.display = 'block'; return; }
+            if (fromDate && fromDate > asOfDate) { errEl.textContent = '"Current year from" must be on or before the As At date.'; errEl.style.display = 'block'; return; }
+
+            const compareYears = document.getElementById('bsCompare').checked
+                ? Math.min(7, Math.max(1, parseInt(document.getElementById('bsCompareYears').value, 10) || 1)) : 0;
+            const mySeq = ++bsRunSeq;
 
             const tbody = document.getElementById('bsBody');
             tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;padding:30px;color:#9aa0a6">Loading…</td></tr>';
 
             try {
-                let url = `/api/accounting/reports/balance-sheet?asOfDate=${asOfDate}`;
-                if (fromDate) url += `&fromDate=${fromDate}`;
-                const res = await fetch(url, { headers: authH() });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
-                lastResult = data;
-                renderBalanceSheet(data, asOfDate);
-                renderTruthBadge(data.reportTruth);
+                // Column 0 = the selected date, then the same date 1..N years back (a month-end stays a month-end).
+                const cols = [];
+                for (let k = 0; k <= compareYears; k++) {
+                    cols.push({ asOfDate: ReportPeriods.shiftYears(asOfDate, -k), fromDate: fromDate ? ReportPeriods.shiftYears(fromDate, -k) : '' });
+                }
+                const results = await Promise.all(cols.map(c => fetchSheet(c.asOfDate, c.fromDate, mySeq).then(data => ({ asOfDate: c.asOfDate, data }))));
+                if (mySeq !== bsRunSeq) return;   // a newer run started — drop this one
+                lastResult = results[0].data;
+                lastCompare = compareYears ? results : null;
+                renderBalanceSheet(results);
+                renderTruthBadge(lastResult.reportTruth);
 
-                const hdr = document.querySelector('.report-header p');
-                if (hdr) hdr.textContent = `Balance Sheet — As at ${asOfDate}`;
+                const hdr = document.getElementById('bsPeriodLabel');
+                if (hdr) {
+                    hdr.textContent = `Balance Sheet — As at ${ReportPeriods.fmt(asOfDate)}`
+                        + (lastResult.currentYearFrom ? `  •  current year from ${ReportPeriods.fmt(lastResult.currentYearFrom)}` : '')
+                        + (compareYears ? ` — compared with the same date in the previous ${compareYears === 1 ? 'year' : compareYears + ' years'}` : '');
+                }
             } catch (err) {
+                if (mySeq !== bsRunSeq) return;
+                lastCompare = null;
                 errEl.textContent = 'Failed to generate report: ' + err.message;
                 errEl.style.display = 'block';
+                document.getElementById('bsHead').innerHTML = '<tr><th>Account</th><th class="amount">Amount (ZAR)</th></tr>';
                 tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;padding:30px;color:#d32f2f">Error loading report.</td></tr>';
             }
         }
 
-        function renderBalanceSheet(data, asOfDate) {
-            const tbody = document.getElementById('bsBody');
-            let html = '';
+        // Rows = the union of accounts across all columns (an account that only had a balance
+        // in one year still shows, with "-" in the others). Works for 1 column too.
+        function sectionRows(results, key) {
+            const byId = new Map();
+            results.forEach((r, i) => (r.data[key] || []).forEach(a => {
+                if (!byId.has(a.id)) byId.set(a.id, { id: a.id, code: a.code, name: a.name, parent_id: a.parent_id, vals: results.map(() => 0) });
+                byId.get(a.id).vals[i] = Number(a.balance) || 0;
+            }));
+            return [...byId.values()].sort((a, b) => String(a.code).localeCompare(String(b.code)));
+        }
 
-            // Render a list of accounts with child-account indentation.
-            // Parent accounts (those that have children) are bolded.
-            // Child accounts (parent_id set) are indented with a ↳ marker.
-            function renderSection(accounts) {
-                const childParentIds = new Set(
-                    accounts.filter(a => a.parent_id).map(a => a.parent_id)
-                );
-                let rows = '';
-                accounts.forEach(acc => {
-                    const isChild  = !!acc.parent_id;
-                    const isParent = childParentIds.has(acc.id);
-                    const amt = glLink(acc.id, fmtAmt(acc.balance), asOfDate);
+        function renderBalanceSheet(results) {
+            const n = results.length;
+            const span = n + 1;
+            document.getElementById('bsHead').innerHTML = n === 1
+                ? '<tr><th>Account</th><th class="amount">Amount (ZAR)</th></tr>'
+                : '<tr><th>Account</th>' + results.map((r, i) =>
+                    `<th class="amount">${i === 0 ? 'Selected date' : (i === 1 ? '1 year earlier' : i + ' years earlier')}<br><span style="font-weight:400;font-size:11px;opacity:.8">${ReportPeriods.fmt(r.asOfDate)}</span></th>`).join('') + '</tr>';
+
+            const tbody = document.getElementById('bsBody');
+            const cells = (vals, bold, ids, isAccount) => vals.map((v, i) => {
+                let h = fmtAmt(v);
+                if (isAccount) h = glLink(ids, h, results[i].asOfDate);
+                return `<td class="amount">${bold ? '<strong>' + h + '</strong>' : h}</td>`;
+            }).join('');
+            const col = f => results.map(r => Number(f(r.data)) || 0);
+
+            function renderSection(rows) {
+                const parentIds = new Set(rows.filter(a => a.parent_id).map(a => a.parent_id));
+                let out = '';
+                rows.forEach(acc => {
+                    const isChild = !!acc.parent_id, isParent = parentIds.has(acc.id);
                     if (isChild) {
-                        rows += `<tr class="account-child"><td class="indent-1"><span style="padding-left:16px;color:#5f6368">↳ ${acc.code} — ${acc.name}</span></td><td class="amount">${amt}</td></tr>`;
+                        out += `<tr class="account-child"><td class="indent-1"><span style="padding-left:16px;color:#5f6368">↳ ${acc.code} — ${acc.name}</span></td>${cells(acc.vals, false, acc.id, true)}</tr>`;
                     } else if (isParent) {
-                        rows += `<tr class="account-parent"><td class="indent-1"><strong>${acc.code} — ${acc.name}</strong></td><td class="amount"><strong>${amt}</strong></td></tr>`;
+                        out += `<tr class="account-parent"><td class="indent-1"><strong>${acc.code} — ${acc.name}</strong></td>${cells(acc.vals, true, acc.id, true)}</tr>`;
                     } else {
-                        rows += `<tr><td class="indent-1">${acc.code} — ${acc.name}</td><td class="amount">${amt}</td></tr>`;
+                        out += `<tr><td class="indent-1">${acc.code} — ${acc.name}</td>${cells(acc.vals, false, acc.id, true)}</tr>`;
                     }
                 });
-                return rows;
+                return out;
             }
+            const totalRow = (label, vals, cls) => `<tr class="${cls}"><td><strong>${label}</strong></td>${cells(vals, true)}</tr>`;
+            const spacer = h => `<tr><td colspan="${span}" style="height:${h}px"></td></tr>`;
 
-            // ── ASSETS ──────────────────────────────────────────────────────
-            html += '<tr class="section-header"><td colspan="2">ASSETS</td></tr>';
-            html += renderSection(data.assets || []);
-            html += `<tr class="section-total"><td><strong>TOTAL ASSETS</strong></td><td class="amount"><strong>${fmtAmt(data.totals.assets)}</strong></td></tr>`;
-            html += '<tr><td colspan="2" style="height:20px"></td></tr>';
+            let html = '';
+            html += `<tr class="section-header"><td colspan="${span}">ASSETS</td></tr>`;
+            html += renderSection(sectionRows(results, 'assets'));
+            html += totalRow('TOTAL ASSETS', col(d => d.totals.assets), 'section-total') + spacer(20);
 
-            // ── LIABILITIES ──────────────────────────────────────────────────
-            html += '<tr class="section-header"><td colspan="2">LIABILITIES</td></tr>';
-            html += renderSection(data.liabilities || []);
-            html += `<tr class="section-total"><td><strong>TOTAL LIABILITIES</strong></td><td class="amount"><strong>${fmtAmt(data.totals.liabilities)}</strong></td></tr>`;
-            html += '<tr><td colspan="2" style="height:20px"></td></tr>';
+            html += `<tr class="section-header"><td colspan="${span}">LIABILITIES</td></tr>`;
+            html += renderSection(sectionRows(results, 'liabilities'));
+            html += totalRow('TOTAL LIABILITIES', col(d => d.totals.liabilities), 'section-total') + spacer(20);
 
-            // ── EQUITY ───────────────────────────────────────────────────────
-            html += '<tr class="section-header"><td colspan="2">EQUITY</td></tr>';
-            html += renderSection(data.equity || []);
-            if (data.currentYearEarnings !== 0) {
-                html += `<tr><td class="indent-1">Current Year Earnings</td><td class="amount">${fmtAmt(data.currentYearEarnings)}</td></tr>`;
+            html += `<tr class="section-header"><td colspan="${span}">EQUITY</td></tr>`;
+            html += renderSection(sectionRows(results, 'equity'));
+            const prior = col(d => d.priorYearsUnclosedEarnings);
+            if (prior.some(v => Math.abs(v) >= 0.005)) {
+                html += `<tr><td class="indent-1" title="Profit/loss of earlier financial years that has not been closed to retained earnings with a year-end close yet">Retained Earnings — prior years not yet closed</td>${cells(prior)}</tr>`;
             }
-            html += `<tr class="section-total"><td><strong>TOTAL EQUITY</strong></td><td class="amount"><strong>${fmtAmt(data.totals.equity)}</strong></td></tr>`;
-            html += '<tr><td colspan="2" style="height:15px"></td></tr>';
-
-            // ── TOTAL L + E ──────────────────────────────────────────────────
-            html += `<tr class="grand-total"><td><strong>TOTAL LIABILITIES + EQUITY</strong></td><td class="amount"><strong>${fmtAmt(data.totals.liabilitiesAndEquity)}</strong></td></tr>`;
-
-            if (!data.isBalanced) {
-                const diff = Math.abs(data.totals.assets - data.totals.liabilitiesAndEquity);
-                html += `<tr class="error-row"><td colspan="2" style="text-align:center;padding:15px">
-                    ⚠️ Warning: Balance Sheet is out of balance by R ${diff.toFixed(2)}
-                </td></tr>`;
+            const cye = col(d => d.currentYearEarnings);
+            if (cye.some(v => Math.abs(v) >= 0.005)) {
+                html += `<tr><td class="indent-1">Current Year Earnings</td>${cells(cye)}</tr>`;
             }
+            html += totalRow('TOTAL EQUITY', col(d => d.totals.equity), 'section-total') + spacer(15);
+
+            html += totalRow('TOTAL LIABILITIES + EQUITY', col(d => d.totals.liabilitiesAndEquity), 'grand-total');
+
+            results.forEach(r => {
+                if (!r.data.isBalanced) {
+                    const diff = Math.abs(r.data.totals.assets - r.data.totals.liabilitiesAndEquity);
+                    html += `<tr class="error-row"><td colspan="${span}" style="text-align:center;padding:15px">
+                        ⚠️ Warning: Balance Sheet as at ${ReportPeriods.fmt(r.asOfDate)} is out of balance by R ${diff.toFixed(2)}
+                    </td></tr>`;
+                }
+            });
 
             tbody.innerHTML = html;
         }
 
         function exportExcel() {
             if (!lastResult) { alert('Generate the report first.'); return; }
-            let csv = 'Section,Account,Amount\n';
-            (lastResult.assets || []).forEach(a => { csv += `"ASSETS","${a.code} — ${a.name}",${a.balance.toFixed(2)}\n`; });
-            csv += `"ASSETS","TOTAL ASSETS",${lastResult.totals.assets.toFixed(2)}\n`;
-            (lastResult.liabilities || []).forEach(a => { csv += `"LIABILITIES","${a.code} — ${a.name}",${a.balance.toFixed(2)}\n`; });
-            csv += `"LIABILITIES","TOTAL LIABILITIES",${lastResult.totals.liabilities.toFixed(2)}\n`;
-            (lastResult.equity || []).forEach(a => { csv += `"EQUITY","${a.code} — ${a.name}",${a.balance.toFixed(2)}\n`; });
-            csv += `"EQUITY","Current Year Earnings",${(lastResult.currentYearEarnings || 0).toFixed(2)}\n`;
-            csv += `"EQUITY","TOTAL EQUITY",${lastResult.totals.equity.toFixed(2)}\n`;
-            csv += `"","TOTAL LIABILITIES + EQUITY",${lastResult.totals.liabilitiesAndEquity.toFixed(2)}\n`;
+            const results = lastCompare || [{ asOfDate: document.getElementById('bsAsAtDate').value, data: lastResult }];
+            const q = s => '"' + String(s).replace(/"/g, '""') + '"';
+            const nums = vals => vals.map(v => (Number(v) || 0).toFixed(2)).join(',');
+            const col = f => results.map(r => f(r.data));
+            let csv = 'Section,Account,' + results.map(r => q('As at ' + r.asOfDate)).join(',') + '\n';
+            const sec = (label, key, totalLabel, totalF) => {
+                sectionRows(results, key).forEach(a => { csv += `${q(label)},${q(a.code + ' — ' + a.name)},${nums(a.vals)}\n`; });
+                if (key === 'equity') {
+                    csv += `${q(label)},${q('Retained Earnings — prior years not yet closed')},${nums(col(d => d.priorYearsUnclosedEarnings))}\n`;
+                    csv += `${q(label)},${q('Current Year Earnings')},${nums(col(d => d.currentYearEarnings))}\n`;
+                }
+                csv += `${q(label)},${q(totalLabel)},${nums(col(totalF))}\n`;
+            };
+            sec('ASSETS', 'assets', 'TOTAL ASSETS', d => d.totals.assets);
+            sec('LIABILITIES', 'liabilities', 'TOTAL LIABILITIES', d => d.totals.liabilities);
+            sec('EQUITY', 'equity', 'TOTAL EQUITY', d => d.totals.equity);
+            csv += `"",${q('TOTAL LIABILITIES + EQUITY')},${nums(col(d => d.totals.liabilitiesAndEquity))}\n`;
             const a = Object.assign(document.createElement('a'), {
                 href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })),
-                download: 'balance-sheet.csv'
+                download: lastCompare ? 'balance-sheet-compare.csv' : 'balance-sheet.csv'
             });
             a.click();
         }

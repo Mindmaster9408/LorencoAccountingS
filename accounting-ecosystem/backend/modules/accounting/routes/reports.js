@@ -31,6 +31,7 @@ const {
   aggregateLines,
   balanceOf,
 } = require('../services/glReportData');
+const { getBalanceSheet } = require('../services/balanceSheetService'); // 2026-12-09: one BS builder for JSON + PDF
 
 // Shared by every /*/pdf route below — same company fields, same lookup.
 async function fetchCompanyForPdf(companyId) {
@@ -511,59 +512,12 @@ router.get('/balance-sheet', authenticate, hasPermission('report.view'), async (
   try {
     const { asOfDate, fromDate } = req.query;
     if (!asOfDate) return res.status(400).json({ error: 'asOfDate is required' });
-
-    const companyId = req.user.companyId;
-
-    // Balance sheet accounts
-    // Post-closing view (includeYearEndClose): closed years' profit sits in Retained
-    // Earnings, current year earnings only covers what is not closed yet.
-    const { accounts: bsAccounts, lines: bsLines } = await fetchAccountBalances(companyId, {
-      asOfDate, types: ['asset', 'liability', 'equity'], includeYearEndClose: true
-    });
-    const bsAgg = aggregateLines(bsLines);
-
-    // P&L accounts for current year earnings
-    const { accounts: plAccounts, lines: plLines } = await fetchAccountBalances(companyId, {
-      asOfDate, fromDate, types: ['income', 'expense'], includeYearEndClose: true
-    });
-    const plAgg = aggregateLines(plLines);
-
-    let totalIncome = 0, totalExpense = 0;
-    for (const a of plAccounts) {
-      const d = parseFloat(plAgg[a.id]?.debit  || 0);
-      const c = parseFloat(plAgg[a.id]?.credit || 0);
-      if (a.type === 'income')  totalIncome  += c - d;
-      if (a.type === 'expense') totalExpense += d - c;
-    }
-    const netIncome = totalIncome - totalExpense;
-
-    const assets = [], liabilities = [], equity = [];
-    for (const a of bsAccounts) {
-      const d = parseFloat(bsAgg[a.id]?.debit  || 0);
-      const c = parseFloat(bsAgg[a.id]?.credit || 0);
-      const entry = { id: a.id, code: a.code, name: a.name, type: a.type, parent_id: a.parent_id,
-                      total_debit: d, total_credit: c,
-                      balance: a.type === 'asset' ? (d - c) : (c - d) };
-      if (a.type === 'asset')          assets.push(entry);
-      else if (a.type === 'liability') liabilities.push(entry);
-      else                             equity.push(entry);
-    }
-
-    const totalAssets      = assets.reduce((s, a) => s + a.balance, 0);
-    const totalLiabilities = liabilities.reduce((s, a) => s + a.balance, 0);
-    const totalEquity      = equity.reduce((s, a) => s + a.balance, 0) + netIncome;
-
-    res.json({
-      asOfDate, fromDate: fromDate || null,
-      assets, liabilities, equity,
-      currentYearEarnings: netIncome,
-      totals: { assets: totalAssets, liabilities: totalLiabilities, equity: totalEquity,
-                liabilitiesAndEquity: totalLiabilities + totalEquity },
-      isBalanced: Math.abs(totalAssets - (totalLiabilities + totalEquity)) < 0.01,
-      reportTruth: getBadge('posted_gl_only'),
-    });
-
+    // Shared builder (services/balanceSheetService.js): current year earnings from the
+    // financial-year start, unclosed earlier profit on its own line — always balances.
+    const sheet = await getBalanceSheet(req.user.companyId, { asOfDate, fromDate });
+    res.json({ ...sheet, reportTruth: getBadge('posted_gl_only') });
   } catch (error) {
+    if (error.status === 400) return res.status(400).json({ error: error.message });
     console.error('Error generating balance sheet:', error);
     res.status(500).json({ error: 'Failed to generate balance sheet' });
   }
@@ -578,44 +532,21 @@ router.get('/balance-sheet/pdf', authenticate, hasPermission('report.view'), asy
     const { asOfDate, fromDate } = req.query;
     if (!asOfDate) return res.status(400).json({ error: 'asOfDate is required' });
     const companyId = req.user.companyId;
-
-    const { accounts: bsAccounts, lines: bsLines } = await fetchAccountBalances(companyId, { asOfDate, types: ['asset', 'liability', 'equity'], includeYearEndClose: true });
-    const bsAgg = aggregateLines(bsLines);
-    const { accounts: plAccounts, lines: plLines } = await fetchAccountBalances(companyId, { asOfDate, fromDate, types: ['income', 'expense'], includeYearEndClose: true });
-    const plAgg = aggregateLines(plLines);
-
-    let totalIncome = 0, totalExpense = 0;
-    for (const a of plAccounts) {
-      const d = parseFloat(plAgg[a.id]?.debit  || 0);
-      const c = parseFloat(plAgg[a.id]?.credit || 0);
-      if (a.type === 'income')  totalIncome  += c - d;
-      if (a.type === 'expense') totalExpense += d - c;
-    }
-    const netIncome = totalIncome - totalExpense;
-
-    const assets = [], liabilities = [], equity = [];
-    for (const a of bsAccounts) {
-      const d = parseFloat(bsAgg[a.id]?.debit  || 0);
-      const c = parseFloat(bsAgg[a.id]?.credit || 0);
-      const entry = { code: a.code, name: a.name, balance: a.type === 'asset' ? (d - c) : (c - d) };
-      if (a.type === 'asset') assets.push(entry);
-      else if (a.type === 'liability') liabilities.push(entry);
-      else equity.push(entry);
-    }
-    const totalAssets      = assets.reduce((s, a) => s + a.balance, 0);
-    const totalLiabilities = liabilities.reduce((s, a) => s + a.balance, 0);
-    const totalEquity      = equity.reduce((s, a) => s + a.balance, 0) + netIncome;
-
+    const sheet = await getBalanceSheet(companyId, { asOfDate, fromDate });
     const company = await fetchCompanyForPdf(companyId);
     const pdfBuffer = await generateBalanceSheetPdf({
-      company, asOfDate, assets, liabilities, equity, currentYearEarnings: netIncome,
-      totals: { assets: totalAssets, liabilities: totalLiabilities, equity: totalEquity, liabilitiesAndEquity: totalLiabilities + totalEquity },
+      company, asOfDate,
+      assets: sheet.assets, liabilities: sheet.liabilities, equity: sheet.equity,
+      currentYearEarnings: sheet.currentYearEarnings,
+      priorYearsUnclosedEarnings: sheet.priorYearsUnclosedEarnings,
+      totals: sheet.totals,
     });
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="balance-sheet-${asOfDate}.pdf"`);
     res.send(pdfBuffer);
   } catch (error) {
+    if (error.status === 400) return res.status(400).json({ error: error.message });
     console.error('Error generating balance sheet PDF:', error);
     res.status(500).json({ error: 'Failed to generate balance sheet PDF' });
   }

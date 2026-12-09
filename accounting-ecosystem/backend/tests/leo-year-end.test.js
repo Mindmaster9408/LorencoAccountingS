@@ -93,10 +93,16 @@ describe('reports and closing journals', () => {
     for (const sql of mockQueries) expect(sql).not.toMatch(/year_end_close/);
   });
 
-  test('the balance sheet (JSON + PDF) uses the post-closing view for both its queries', () => {
+  test('the balance sheet (JSON + PDF) uses the post-closing view for all its queries', () => {
+    // 2026-12-09: both routes build the sheet through services/balanceSheetService.js
     const src = read('backend/modules/accounting/routes/reports.js');
     const bs = src.slice(src.indexOf("router.get('/balance-sheet'"), src.indexOf("router.get('/profit-loss'"));
-    expect((bs.match(/includeYearEndClose: true/g) || []).length).toBe(4);
+    expect((bs.match(/getBalanceSheet\(/g) || []).length).toBe(2);
+    expect(bs).not.toMatch(/fetchAccountBalances\(/);
+    const svc = read('backend/modules/accounting/services/balanceSheetService.js');
+    const calls = svc.match(/fetchAccountBalances\(companyId, \{[^}]*\}/g) || [];
+    expect(calls).toHaveLength(3);
+    for (const c of calls) expect(c).toMatch(/includeYearEndClose: true/);
     const pl = src.slice(src.indexOf("router.get('/profit-loss'"));
     expect(pl.slice(0, 2000)).not.toMatch(/includeYearEndClose/);
   });

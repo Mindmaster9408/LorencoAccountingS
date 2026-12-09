@@ -465,6 +465,21 @@
                     <option value="system">System Only</option>
                 </select>
             </div>
+            <!-- 2026-12-09 compare (docs/OUDIT_GIDS_LEO_VERSLAE.md T1–T3): the same period in earlier years, one column each -->
+            <div class="control-group" style="flex-direction:row; align-items:center; gap:8px;">
+                <label style="margin:0; display:flex; align-items:center; gap:6px; cursor:pointer;">
+                    <input type="checkbox" id="tbCompare" onchange="onCompareChange()"> Compare
+                </label>
+                <select id="tbCompareYears" onchange="generateReport()" style="display:none; min-width:auto;">
+                    <option value="1">Last year</option>
+                    <option value="2">Last 2 years</option>
+                    <option value="3">Last 3 years</option>
+                    <option value="4">Last 4 years</option>
+                    <option value="5">Last 5 years</option>
+                    <option value="6">Last 6 years</option>
+                    <option value="7">Last 7 years</option>
+                </select>
+            </div>
             <button class="btn-primary" onclick="generateReport()">Generate Report</button>
             <button class="btn-secondary" onclick="exportExcel()">Export CSV</button>
             <button class="btn-secondary" id="exportPdfBtn" onclick="exportPdf()">Export PDF</button>
@@ -476,12 +491,12 @@
             <div class="report-header">
                 <h2 id="reportCompanyName"></h2>
                 <script>var _rcn=document.getElementById('reportCompanyName');if(_rcn)_rcn.textContent=localStorage.getItem('accounting_company_name')||localStorage.getItem('eco_company_name')||'My Company';</script>
-                <p>Trial Balance - As at 14 January 2026</p>
+                <p id="tbPeriodLabel">Trial Balance</p>
             </div>
             
             <div class="report-content">
                 <table class="report-table">
-                    <thead>
+                    <thead id="tbHead">
                         <tr>
                             <th>Account Code</th>
                             <th>Account Name</th>
@@ -718,6 +733,32 @@
             wrap.style.display = 'flex';
         }
 
+        let lastCompare = null;   // [{fromDate, toDate, data}, ...] when Compare is on
+        let tbRunSeq = 0;
+
+        function onCompareChange() {
+            document.getElementById('tbCompareYears').style.display = document.getElementById('tbCompare').checked ? '' : 'none';
+            generateReport();
+        }
+
+        async function fetchTB(fromDate, toDate, sourceMode, mySeq) {
+            const url = `/api/accounting/reports/trial-balance?fromDate=${fromDate}&toDate=${toDate}&journalSourceMode=${sourceMode}`;
+            // Compare sends several requests at once — retry a transient 5xx/network error once.
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    const res = await fetch(url, { headers: authH() });
+                    const d = await res.json().catch(() => ({}));
+                    if (res.ok) return d;
+                    const e = new Error(d.error || 'HTTP ' + res.status);
+                    e.retryable = res.status >= 500;
+                    throw e;
+                } catch (e) {
+                    if (attempt >= 1 || e.retryable === false || mySeq !== tbRunSeq) throw e;
+                    await new Promise(r => setTimeout(r, 700));
+                }
+            }
+        }
+
         async function generateReport() {
             const fromDate       = document.getElementById('tbFromDate').value;
             const toDate         = document.getElementById('tbToDate').value;
@@ -727,32 +768,126 @@
 
             if (!fromDate || !toDate) { errEl.textContent = 'Please select From Date and To Date.'; errEl.style.display = 'block'; return; }
 
+            const compareYears = document.getElementById('tbCompare').checked
+                ? Math.min(7, Math.max(1, parseInt(document.getElementById('tbCompareYears').value, 10) || 1)) : 0;
+            const mySeq = ++tbRunSeq;
+
             const tbody = document.getElementById('trialBalanceBody');
             tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:30px;color:#9aa0a6">Loading…</td></tr>';
 
             try {
-                const url = `/api/accounting/reports/trial-balance?fromDate=${fromDate}&toDate=${toDate}&journalSourceMode=${sourceMode}`;
-                const res = await fetch(url, { headers: authH() });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+                // One request per column: the selected period, then the same period 1..N years back.
+                const cols = [];
+                for (let k = 0; k <= compareYears; k++) {
+                    cols.push({ fromDate: ReportPeriods.shiftYears(fromDate, -k), toDate: ReportPeriods.shiftYears(toDate, -k) });
+                }
+                const results = await Promise.all(cols.map(c => fetchTB(c.fromDate, c.toDate, sourceMode, mySeq).then(data => ({ ...c, data }))));
+                if (mySeq !== tbRunSeq) return;   // a newer run started — drop this one
+                const data = results[0].data;
                 lastResult = data;
-                renderTrialBalance(data);
+                lastCompare = compareYears ? results : null;
+                if (compareYears) renderTBCompare(results); else renderTrialBalance(data);
                 renderTruthBadge(data.reportTruth);
 
-                // Update report header date + journal count
-                const hdr = document.querySelector('.report-header p');
+                // 2026-12-09: header in words + compare note (was the raw ISO dates; hard-coded until the first run)
+                const hdr = document.getElementById('tbPeriodLabel');
                 if (hdr) {
                     const jc = data.journalCount || 0;
-                    hdr.textContent = `Trial Balance — ${fromDate} to ${toDate}  •  ${jc} posted journal${jc !== 1 ? 's' : ''} found`;
+                    hdr.textContent = `Trial Balance — ${ReportPeriods.fmt(fromDate)} to ${ReportPeriods.fmt(toDate)}  •  ${jc} posted journal${jc !== 1 ? 's' : ''} found`
+                        + (compareYears ? ` — compared with the same period in the previous ${compareYears === 1 ? 'year' : compareYears + ' years'}` : '');
                 }
             } catch (err) {
+                if (mySeq !== tbRunSeq) return;
+                lastCompare = null;
                 errEl.textContent = 'Failed to generate report: ' + err.message;
                 errEl.style.display = 'block';
+                document.getElementById('tbHead').innerHTML = '<tr><th>Account Code</th><th>Account Name</th><th class="amount">Debit (ZAR)</th><th class="amount">Credit (ZAR)</th></tr>';
                 tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:30px;color:#d32f2f">Error loading report.</td></tr>';
             }
         }
 
+        // Compare view: one column per period. balance = Dr − Cr, shown as "R x Dr" / "R x Cr"
+        // (two Dr/Cr columns per year would be 16 columns for 7 years). Total Debit and Total
+        // Credit rows per column prove each year balances on its own.
+        function tbCompareRows(results) {
+            const TYPE_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
+            const byId = new Map();
+            results.forEach((r, i) => (r.data.accounts || []).forEach(a => {
+                if (!byId.has(a.id)) byId.set(a.id, { id: a.id, code: a.code, name: a.name, type: a.type, parent_id: a.parent_id, vals: results.map(() => 0) });
+                byId.get(a.id).vals[i] = parseFloat(a.balance || 0);
+            }));
+            return [...byId.values()]
+                .filter(a => TYPE_ORDER.includes(a.type))
+                .sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type) || String(a.code).localeCompare(String(b.code)));
+        }
+        function fmtDrCr(v) {
+            if (!v || Math.abs(v) < 0.005) return '-';
+            return fmtAmt(v) + (v > 0 ? ' Dr' : ' Cr');
+        }
+
+        function renderTBCompare(results) {
+            const n = results.length, span = n + 2;
+            document.getElementById('tbHead').innerHTML = '<tr><th>Account Code</th><th>Account Name</th>' + results.map((r, i) =>
+                `<th class="amount">${i === 0 ? 'Selected period' : (i === 1 ? '1 year earlier' : i + ' years earlier')}<br><span style="font-weight:400;font-size:11px;opacity:.8">${ReportPeriods.fmt(r.fromDate)} – ${ReportPeriods.fmt(r.toDate)}</span></th>`).join('') + '</tr>';
+
+            const LABELS = { asset: 'ASSETS', liability: 'LIABILITIES', equity: 'EQUITY', income: 'INCOME', expense: 'EXPENSES' };
+            const rows = tbCompareRows(results);
+            const parentIds = new Set(rows.filter(a => a.parent_id).map(a => a.parent_id));
+            const dr = results.map(() => 0), cr = results.map(() => 0);
+            let html = '', lastType = null;
+            rows.forEach(acc => {
+                if (acc.type !== lastType) {
+                    if (lastType) html += `<tr><td colspan="${span}" style="height:10px"></td></tr>`;
+                    html += `<tr class="section-header"><td colspan="${span}">${LABELS[acc.type]}</td></tr>`;
+                    lastType = acc.type;
+                }
+                const isChild = !!acc.parent_id, isParent = parentIds.has(acc.id);
+                const code = isChild ? `<span style="padding-left:18px">${acc.code}</span>` : (isParent ? `<strong>${acc.code}</strong>` : acc.code);
+                const name = isChild ? `<span style="padding-left:18px;color:#5f6368">↳ ${acc.name}</span>` : (isParent ? `<strong>${acc.name}</strong>` : acc.name);
+                const cells = acc.vals.map((v, i) => {
+                    if (v > 0) dr[i] += v; else cr[i] -= v;
+                    const txt = fmtDrCr(v);
+                    if (txt === '-') return '<td class="amount">-</td>';
+                    const glUrl = `/accounting/general-ledger.html?accountId=${acc.id}&fromDate=${results[i].fromDate}&toDate=${results[i].toDate}`;
+                    return `<td class="amount"><a class="amount-link" href="${glUrl}">${txt}</a></td>`;
+                }).join('');
+                html += `<tr${isChild ? ' class="account-child"' : (isParent ? ' class="account-parent"' : '')}><td>${code}</td><td>${name}</td>${cells}</tr>`;
+            });
+            html += `<tr><td colspan="${span}" style="height:10px"></td></tr>`;
+            html += `<tr class="grand-total"><td colspan="2"><strong>TOTAL DEBIT</strong></td>${dr.map(v => `<td class="amount"><strong>${fmtAmt(v)}</strong></td>`).join('')}</tr>`;
+            html += `<tr class="grand-total"><td colspan="2"><strong>TOTAL CREDIT</strong></td>${cr.map(v => `<td class="amount"><strong>${fmtAmt(v)}</strong></td>`).join('')}</tr>`;
+            results.forEach((r, i) => {
+                if (Math.abs(dr[i] - cr[i]) >= 0.01) {
+                    html += `<tr class="error-row"><td colspan="${span}" style="text-align:center;padding:15px">
+                        ⚠️ Warning: ${ReportPeriods.fmt(r.fromDate)} – ${ReportPeriods.fmt(r.toDate)} is out of balance by R ${Math.abs(dr[i] - cr[i]).toFixed(2)}
+                    </td></tr>`;
+                }
+            });
+            if (!rows.length) html = `<tr><td colspan="${span}" style="text-align:center;padding:30px;color:#9aa0a6">No posted journals in any of these periods.</td></tr>`;
+            document.getElementById('trialBalanceBody').innerHTML = html;
+        }
+
+        // CSV of the compare view: signed balance per period (Dr positive, Cr negative).
+        function exportCompareCsv() {
+            const results = lastCompare;
+            const q = s => '"' + String(s).replace(/"/g, '""') + '"';
+            let csv = 'Account Code,Account Name,' + results.map(r => q(`${r.fromDate} to ${r.toDate} (Dr +, Cr -)`)).join(',') + '\n';
+            const dr = results.map(() => 0), cr = results.map(() => 0);
+            tbCompareRows(results).forEach(a => {
+                a.vals.forEach((v, i) => { if (v > 0) dr[i] += v; else cr[i] -= v; });
+                csv += `${q(a.code)},${q(a.name)},${a.vals.map(v => v.toFixed(2)).join(',')}\n`;
+            });
+            csv += `"TOTAL DEBIT","",${dr.map(v => v.toFixed(2)).join(',')}\n`;
+            csv += `"TOTAL CREDIT","",${cr.map(v => v.toFixed(2)).join(',')}\n`;
+            const a = Object.assign(document.createElement('a'), {
+                href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })),
+                download: 'trial-balance-compare.csv'
+            });
+            a.click();
+        }
+
         function renderTrialBalance(data) {
+            document.getElementById('tbHead').innerHTML = '<tr><th>Account Code</th><th>Account Name</th><th class="amount">Debit (ZAR)</th><th class="amount">Credit (ZAR)</th></tr>';
             const fromDate = document.getElementById('tbFromDate').value;
             const toDate   = document.getElementById('tbToDate').value;
             const tbody = document.getElementById('trialBalanceBody');
@@ -856,6 +991,7 @@
 
         function exportExcel() {
             if (!lastResult) { alert('Generate the report first.'); return; }
+            if (lastCompare) return exportCompareCsv();
             let csv = 'Account Code,Account Name,Debit,Credit\n';
             let csvDr = 0, csvCr = 0;
             (lastResult.accounts || []).forEach(acc => {

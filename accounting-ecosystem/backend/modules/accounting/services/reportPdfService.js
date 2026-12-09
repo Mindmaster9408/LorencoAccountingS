@@ -165,10 +165,11 @@ function generateTrialBalancePdf({ company, fromDate, toDate, accounts }) {
  * @param {string} params.asOfDate
  * @param {object[]} params.assets, params.liabilities, params.equity - [{code, name, balance}]
  * @param {number} params.currentYearEarnings
+ * @param {number} [params.priorYearsUnclosedEarnings] - earlier P&L never closed to retained earnings
  * @param {object} params.totals - {assets, liabilities, equity, liabilitiesAndEquity}
  * @returns {Promise<Buffer>}
  */
-function generateBalanceSheetPdf({ company, asOfDate, assets, liabilities, equity, currentYearEarnings, totals }) {
+function generateBalanceSheetPdf({ company, asOfDate, assets, liabilities, equity, currentYearEarnings, priorYearsUnclosedEarnings = 0, totals }) {
   return new Promise((resolve, reject) => {
     try {
       const doc = new PDFDocument({ size: 'A4', margin: 45, info: { Title: 'Balance Sheet', Author: company.trading_name || company.company_name || 'Ledger Leo' } });
@@ -182,7 +183,7 @@ function generateBalanceSheetPdf({ company, asOfDate, assets, liabilities, equit
       const nameW = W - 130;
       let y = drawReportHeader(doc, company, 'BALANCE SHEET', `As at ${fmtDate(asOfDate)}`);
 
-      const section = (label, rows, total, extraRow) => {
+      const section = (label, rows, total, extraRows = []) => {
         if (y > doc.page.height - 100) { doc.addPage(); y = doc.page.margins.top; }
         y = drawSectionHeader(doc, L, W, y, label);
         let zebra = false;
@@ -194,7 +195,8 @@ function generateBalanceSheetPdf({ company, asOfDate, assets, liabilities, equit
           y += 16;
           zebra = !zebra;
         }
-        if (extraRow) {
+        for (const extraRow of extraRows) {
+          if (y > doc.page.height - 60) { doc.addPage(); y = doc.page.margins.top; }
           doc.fontSize(8).font('Helvetica-Oblique').fillColor(MUTED).text(extraRow.label, L + 8, y + 4, { width: nameW - 8, lineBreak: false });
           doc.text(fmtMoney(extraRow.value), L + nameW, y + 4, { width: 130 - 8, align: 'right', lineBreak: false });
           y += 16;
@@ -207,7 +209,10 @@ function generateBalanceSheetPdf({ company, asOfDate, assets, liabilities, equit
 
       section('ASSETS', assets, totals.assets);
       section('LIABILITIES', liabilities, totals.liabilities);
-      section('EQUITY', equity, totals.equity, { label: 'Current Year Earnings', value: currentYearEarnings });
+      const equityExtras = [];
+      if (Math.abs(priorYearsUnclosedEarnings || 0) >= 0.005) equityExtras.push({ label: 'Retained Earnings — prior years not yet closed', value: priorYearsUnclosedEarnings });
+      equityExtras.push({ label: 'Current Year Earnings', value: currentYearEarnings });
+      section('EQUITY', equity, totals.equity, equityExtras);
 
       if (y > doc.page.height - 60) { doc.addPage(); y = doc.page.margins.top; }
       doc.rect(L, y, W, 20).fill('#111827');

@@ -107,6 +107,44 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await ev(`(function(){const e=document.getElementById('bsAsAtDate');e.value='2026-11-30';e.dispatchEvent(new Event('change'));return true;})()`);
     await sleep(3500);
     ok(reqs.some(u => u.startsWith('/balance-sheet?asOfDate=2026-11-30')), 'balance-sheet.html: as-at date change re-ran the report');
+    ok(!reqs.some(u => /\/balance-sheet\?.*fromDate=/.test(u)), 'BS: no screen "year start" sent by default (server uses FY start)');
+    const bsApi = await (await fetch(`http://localhost:${PORT}/api/accounting/reports/balance-sheet?asOfDate=2026-11-30`, { headers: { Authorization: 'Bearer ' + TOKEN } })).json();
+    ok(bsApi.isBalanced === true && /^\d{4}-\d{2}-01$/.test(bsApi.currentYearFrom || ''), `BS API: balanced, current year from ${bsApi.currentYearFrom}`);
+    const fmtSigned = n => { const f = 'R ' + Math.abs(n || 0).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return (n || 0) < 0 ? '(' + f + ')' : f; };
+    const cyeCell = await ev(`(function(){const r=[...document.querySelectorAll('#bsBody tr')].find(x=>/Current Year Earnings/.test(x.textContent));return r?r.lastElementChild.textContent.trim():null;})()`);
+    if (Math.abs(bsApi.currentYearEarnings) >= 0.005) {
+      ok(cyeCell && cyeCell.replace(/\s/g, '') === fmtSigned(bsApi.currentYearEarnings).replace(/\s/g, ''), `BS: current year earnings shown WITH its sign (${cyeCell} vs ${fmtSigned(bsApi.currentYearEarnings)})`);
+    }
+    const bsHdr = await ev(`document.getElementById('bsPeriodLabel').textContent`);
+    ok(/As at 30 Nov 2026/.test(bsHdr || ''), 'BS: header shows the as-at date (' + bsHdr + ')');
+    // BS compare 2 years
+    reqs.length = 0;
+    await ev(`(function(){const c=document.getElementById('bsCompare');c.checked=true;c.dispatchEvent(new Event('change'));return true;})()`); await sleep(2000);
+    await ev(`(function(){const s=document.getElementById('bsCompareYears');s.value='2';s.dispatchEvent(new Event('change'));return true;})()`);
+    let bths = null;
+    for (let k = 0; k < 24; k++) { bths = await ev(`[...document.querySelectorAll('#bsHead th')].map(t=>t.textContent.replace(/\\s+/g,' ').trim())`); if (bths && bths.length === 4) break; await sleep(500); }
+    ok(bths && bths.length === 4, 'BS compare 2 years: Account + 3 date columns (' + (bths || []).length + ')');
+    ok(bths && /30 Nov 2024/.test(bths[3] || ''), 'BS compare: last column = 30 Nov 2024 (' + (bths && bths[3]) + ')');
+    ok(['2026', '2025', '2024'].every(y => reqs.some(u => u.startsWith(`/balance-sheet?asOfDate=${y}-11-30`))), 'BS compare: one request per year');
+    const bsTot = await ev(`(function(){const r=[...document.querySelectorAll('#bsBody tr')].find(x=>/TOTAL ASSETS/.test(x.textContent));return r?[...r.querySelectorAll('td')].slice(1).map(td=>td.textContent.trim()):null;})()`);
+    ok(bsTot && bsTot.length === 3 && bsTot[0].replace(/\s/g, '') === fmtSigned(bsApi.totals.assets).replace(/\s/g, '').replace(/^R0,00$/, '-'), 'BS compare: first column total assets = single BS (' + (bsTot && bsTot[0]) + ')');
+    ok(!(await ev(`!!document.querySelector('#bsBody tr.error-row')`)), 'BS compare: every column balances');
+
+    // TB compare 2 years
+    await go('trial-balance.html');
+    await setDates('tbFromDate', 'tbToDate', '2026-03-01', '2026-11-30'); await sleep(2500);
+    reqs.length = 0;
+    await ev(`(function(){const c=document.getElementById('tbCompare');c.checked=true;c.dispatchEvent(new Event('change'));return true;})()`); await sleep(2000);
+    await ev(`(function(){const s=document.getElementById('tbCompareYears');s.value='2';s.dispatchEvent(new Event('change'));return true;})()`);
+    let tths = null;
+    for (let k = 0; k < 24; k++) { tths = await ev(`[...document.querySelectorAll('#tbHead th')].map(t=>t.textContent.replace(/\\s+/g,' ').trim())`); if (tths && tths.length === 5) break; await sleep(500); }
+    ok(tths && tths.length === 5, 'TB compare 2 years: code + name + 3 period columns (' + (tths || []).length + ')');
+    ok(tths && /1 Mar 2024 – 30 Nov 2024/.test(tths[4] || ''), 'TB compare: last column = Mar–Nov 2024 (' + (tths && tths[4]) + ')');
+    ok(['2026', '2025', '2024'].every(y => reqs.some(u => u.startsWith(`/trial-balance?fromDate=${y}-03-01&toDate=${y}-11-30`))), 'TB compare: one request per year');
+    const tbTot = await ev(`(function(){const rs=[...document.querySelectorAll('#trialBalanceBody tr.grand-total')];return rs.map(r=>[...r.querySelectorAll('td')].slice(1).map(td=>td.textContent.trim()));})()`);
+    ok(tbTot && tbTot.length === 2 && tbTot[0].every((v, i) => v === tbTot[1][i]), 'TB compare: total debit = total credit in every column (' + JSON.stringify(tbTot && tbTot[0]) + ')');
+    await ev(`(function(){const c=document.getElementById('tbCompare');c.checked=false;c.dispatchEvent(new Event('change'));return true;})()`); await sleep(3000);
+    ok((await ev(`document.querySelectorAll('#tbHead th').length`)) === 4, 'TB: compare off → back to Debit/Credit columns');
     ok(errors.length === 0, 'no JavaScript errors' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
   } catch (e) {
     fail++; console.log('  ✘ crashed:', e.message);
