@@ -70,6 +70,13 @@ function createFakeSupabase(seed = {}) {
       lte(col, val) { filters.push(r => r[col] != null && String(r[col]) <= String(val)); return builder; },
       gte(col, val) { filters.push(r => r[col] != null && String(r[col]) >= String(val)); return builder; },
       is(col, val) { filters.push(r => (val === null ? r[col] === null || r[col] === undefined : r[col] === val)); return builder; },
+      // not(col, 'is', null) / not(col, 'eq', v) — negation of is/eq
+      not(col, op, val) {
+        const hit = op === 'is'
+          ? r => (val === null ? r[col] === null || r[col] === undefined : r[col] === val)
+          : r => same(r[col], val);
+        filters.push(r => !hit(r)); return builder;
+      },
       ilike(col, val) { filters.push(r => String(r[col] || '').toLowerCase() === String(val).toLowerCase()); return builder; },
       or(expr) {
         const terms = expr.split(',').map(t => t.split('.eq.'));

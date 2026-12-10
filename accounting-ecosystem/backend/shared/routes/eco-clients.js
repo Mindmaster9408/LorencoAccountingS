@@ -279,11 +279,16 @@ router.get('/', async (req, res) => {
     // (2026-11-26: also with ?company_id= — the invitation filter must never be skippable)
     const isNonAdminWithCompany = !isAdminUser(req.user) && req.user.userId && effectiveCompanyId;
 
-    const firmAccessPromise = (!isAdminUser(req.user) && req.companyId && !company_id)
+    // Clients SHARED with the company in view (🏛 Firms on the managing company's card).
+    // Keyed on effectiveCompanyId — already membership-checked above for ?company_id=.
+    // 2026-12-10: this used to require "no ?company_id=", but the ECO Hub always sends
+    // it, so a shared client never appeared anywhere. Super admins scoped to a company
+    // see its shared clients too (the owned query alone does not include them).
+    const firmAccessPromise = effectiveCompanyId
       ? supabase
           .from('eco_client_firm_access')
           .select('eco_client_id')
-          .eq('firm_company_id', req.companyId)
+          .eq('firm_company_id', effectiveCompanyId)
           .eq('is_active', true)
       : Promise.resolve({ data: null });
 
@@ -309,8 +314,7 @@ router.get('/', async (req, res) => {
     let results = ownedClients || [];
 
     // ── 2. Fetch shared clients (via eco_client_firm_access) ───────────────────
-    // Only for non-super-admin users who have a company context.
-    // Super admins already see everything via the owned-clients query.
+    // Only when a company is in view (see firmAccessPromise above).
     if (firmAccessData && firmAccessData.length > 0) {
       const ownedIds = new Set(results.map(c => c.id));
       const newIds = firmAccessData
