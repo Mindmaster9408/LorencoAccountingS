@@ -220,7 +220,12 @@ router.get('/accounts', authenticate, hasPermission('bank.view'), async (req, re
         ledger_account_code: ledgerMap[ba.ledger_account_id]?.code ?? null,
         ledger_account_name: ledgerMap[ba.ledger_account_id]?.name ?? null
       };
-      if (pickerOnly) { delete out.opening_balance; delete out.opening_balance_date; }
+      if (pickerOnly) {
+        delete out.opening_balance; delete out.opening_balance_date;
+        const digits = String(out.account_number || '').replace(/\s+/g, '');
+        out.account_number = digits ? '****' + digits.slice(-4) : null;
+        delete out.branch_code;
+      }
       return out;
     });
 

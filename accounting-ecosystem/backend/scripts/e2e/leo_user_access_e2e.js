@@ -53,6 +53,7 @@ const stamp = Date.now().toString().slice(-6);
     ok(r.status === 200 && income, 'account picker loads');
     r = await call('clerk', 'GET', '/bank/accounts');
     ok(r.status === 200 && (r.body.bankAccounts || []).every(b => !('opening_balance' in b)), 'bank picker loads without balances', r.status);
+    ok((r.body.bankAccounts || []).every(b => b.account_number == null || /^\*{4}.{0,4}$/.test(b.account_number)), 'bank account numbers masked (****1234)', (r.body.bankAccounts || []).map(b => b.account_number));
     r = await call('clerk', 'POST', '/customer-invoices/customers', { name: 'E2E LEO ACCESS Customer ' + stamp });
     const custId = r.body.customer?.id || r.body.id;
     ok((r.status === 201 || r.status === 200) && custId, 'creates a customer', r.body);

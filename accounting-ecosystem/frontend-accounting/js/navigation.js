@@ -1,4 +1,20 @@
 // Shared Navigation Component for Lorenco Accounting
+// Leo-only access level (migration 217): keep the page hidden until
+// applyLeoAccessLevel() knows whether this user is limited to customers &
+// suppliers, so a restricted user never sees the full menu flash up.
+(function () {
+  try {
+    if (localStorage.getItem('token') || localStorage.getItem('eco_token')) {
+      document.documentElement.classList.add('leo-access-pending');
+      const st = document.createElement('style');
+      st.id = 'leo-access-pending-style';
+      st.textContent = 'html.leo-access-pending body{visibility:hidden}';
+      document.head.appendChild(st);
+      // Even if the menu code fails, never leave the page blank for long.
+      setTimeout(function () { document.documentElement.classList.remove('leo-access-pending'); }, 5000);
+    }
+  } catch (e) { /* storage blocked — nothing to hide */ }
+})();
 // Adapted for ECO Systum integration — all links prefixed with /accounting/
 // Includes ECO Hub back-link and SSO token bridging
 
@@ -1078,9 +1094,13 @@ const LEO_CS_PAGES = ['customer-list.html', 'customers.html', 'invoices.html', '
   'supplier-transactions.html', 'supplier-invoice-ocr-review.html', 'aged-creditors.html', 'profile.html'];
 
 function applyLeoAccessLevel() {
-  const token = localStorage.getItem('token');
-  if (!token) return;
-  fetch('/api/accounting/user-access/me', { headers: { 'Authorization': 'Bearer ' + token } })
+  const token = localStorage.getItem('token') || localStorage.getItem('eco_token');
+  const reveal = () => document.documentElement.classList.remove('leo-access-pending');
+  if (!token) { reveal(); return; }
+  // Safety net: never leave the page blank if the check is slow — the server
+  // enforces the restriction regardless of what the screen shows.
+  const safety = setTimeout(reveal, 4000);
+  fetch('/api/accounting/user-access/me', { headers: { 'Authorization': 'Bearer ' + token }, cache: 'no-store' })
     .then(r => (r.ok ? r.json() : null))
     .then(d => {
       const level = (d && d.level) || null;
@@ -1088,19 +1108,31 @@ function applyLeoAccessLevel() {
       if (level !== 'customers_suppliers') return;
       const page = (window.location.pathname.split('/').pop() || '').toLowerCase();
       if (!LEO_CS_PAGES.includes(page)) {
+        clearTimeout(safety);
         window.location.replace('/accounting/customer-list.html');
-        return;
+        return;   // stay hidden while the browser moves on
       }
+      // Main menu: only Customers and Suppliers (no Home/Dashboard, Banking,
+      // Accounts, Reports, Tax, Company, Administration).
       document.querySelectorAll('.main-nav > .nav-item').forEach(item => {
         const first = item.querySelector(':scope > a');
         const href = first ? first.getAttribute('href') || '' : '';
         const keep = href === '/accounting/customer-list.html' || href === '/accounting/suppliers.html';
         if (!keep) item.remove();
       });
+      // Top bar: no Quick Add / Search / Notifications / Help shortcuts, no Settings.
+      document.querySelectorAll('.top-bar .right-section > .icon-btn').forEach(b => b.remove());
       document.querySelectorAll('#userDropdown a[href="/accounting/settings.html"]').forEach(a => a.remove());
+      document.documentElement.classList.add('leo-access-customers-suppliers');
       document.dispatchEvent(new CustomEvent('leo:access-level', { detail: { level } }));
     })
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => {
+      if (window.LEO_ACCESS_LEVEL === 'customers_suppliers'
+          && !LEO_CS_PAGES.includes((window.location.pathname.split('/').pop() || '').toLowerCase())) return;
+      clearTimeout(safety);
+      reveal();
+    });
 }
 
 function logout() {

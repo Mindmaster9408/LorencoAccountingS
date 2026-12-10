@@ -665,7 +665,11 @@ app.get('/client/:id', (req, res) => sendHtml(res, path.join(ecosystemFrontendPa
 app.use('/pos',        express.static(posFrontendPath,       posStaticOptions));
 app.use('/payroll',    express.static(payrollFrontendPath,   staticOptions));
 app.use('/sean',       express.static(seanFrontendPath,      staticOptions));
-app.use('/accounting', express.static(accountingFrontendPath, staticOptions));
+// Leo: non-HTML assets revalidate on every load (ETag → 304, cheap), like /pos.
+// 2026-12-10: with the 1-hour cache a user kept the OLD js/navigation.js after a
+// deploy, so the "customers & suppliers only" menu (migration 217) did not apply
+// until Ctrl+F5. Scoped to /accounting only.
+app.use('/accounting', express.static(accountingFrontendPath, posStaticOptions));
 app.use('/coaching',   express.static(coachingFrontendPath,  staticOptions));
 
 // Coaching: multi-page app (has login.html, index.html, admin.html, etc.)
