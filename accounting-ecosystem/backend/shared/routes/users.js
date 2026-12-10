@@ -670,11 +670,17 @@ router.put('/:id/client-access', requirePermission('USERS.EDIT'), async (req, re
     const companyId = req.companyId;
     const { clients } = req.body;
 
-    // Only this practice's own clients can be granted — never another firm's.
+    // Only this practice's own clients can be granted — or clients another practice
+    // SHARED with this company (🏛 Firms, eco_client_firm_access, active). Never any other.
+    // 2026-12-10: shared clients now show in the hub list, so they must be grantable too.
     const wanted = Array.isArray(clients) ? [...new Set(clients.map(id => parseInt(id)).filter(id => !isNaN(id)))] : [];
     if (wanted.length) {
-      const { data: own } = await supabase.from('eco_clients').select('id').eq('company_id', companyId).in('id', wanted);
-      const ownIds = new Set((own || []).map(r => Number(r.id)));
+      const [{ data: own }, { data: shared }] = await Promise.all([
+        supabase.from('eco_clients').select('id').eq('company_id', companyId).in('id', wanted),
+        supabase.from('eco_client_firm_access').select('eco_client_id')
+          .eq('firm_company_id', companyId).eq('is_active', true).in('eco_client_id', wanted),
+      ]);
+      const ownIds = new Set([...(own || []).map(r => Number(r.id)), ...(shared || []).map(r => Number(r.eco_client_id))]);
       const foreign = wanted.filter(id => !ownIds.has(id));
       if (foreign.length) return res.status(400).json({ error: 'Not clients of this practice: ' + foreign.join(', ') });
     }
