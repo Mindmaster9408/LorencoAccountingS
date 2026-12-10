@@ -62,6 +62,10 @@
 
     var _cache  = {};
     var _online = false;
+    // 403 from /kv = this user may not use the KV store (e.g. Leo access level
+    // "customers & suppliers only"). That is NOT a lost connection: keep values
+    // in memory for this page only, never queue, never show the offline banner.
+    var _kvDenied = false;
 
     // Use native refs so _tok never triggers monkey-patched recursion
     function _tok() {
@@ -90,6 +94,8 @@
                     '%c\u2601\ufe0f  Paytime ACCOUNTING \u2014 all data in Supabase (zero local storage)',
                     'color:#667eea;font-weight:bold;'
                 );
+            } else if (xhr.status === 403) {
+                _kvDenied = true;
             } else if (xhr.status === 401) {
                 // Expired token — clear it (use native refs to avoid recursion)
                 try { _nDel('token');   } catch(e) {}
@@ -163,6 +169,15 @@
             xhr.open('GET', KV, true);
             xhr.setRequestHeader('Authorization', 'Bearer ' + tok);
             xhr.onload = function() {
+                if (xhr.status === 403) {
+                    _kvDenied = true;
+                    _pendingWrites = [];
+                    clearInterval(_reconnTimer);
+                    _reconnTimer = null;
+                    var ob = document.getElementById('_acctOfflineBanner');
+                    if (ob) ob.remove();
+                    return;
+                }
                 if (xhr.status >= 200 && xhr.status < 300) {
                     try {
                         var fresh = JSON.parse(xhr.responseText) || {};
@@ -190,6 +205,7 @@
         var t = _tok();
         if (t) x.setRequestHeader('Authorization', 'Bearer ' + t);
         x.onload = function() {
+            if (x.status === 403) { _kvDenied = true; return; }
             if (x.status < 200 || x.status >= 300) {
                 console.error('Cloud write server error ' + x.status + ' key=' + key);
                 _enqueue({ type: 'set', key: key, value: val });
@@ -220,11 +236,13 @@
     }
 
     function _cloudSet(key, val) {
+        if (_kvDenied) return;
         if (!_online) { _enqueue({ type: 'set',    key: key, value: val }); return; }
         _netSet(key, val);
     }
 
     function _cloudDel(key) {
+        if (_kvDenied) return;
         if (!_online) { _enqueue({ type: 'remove', key: key }); return; }
         _netDel(key);
     }
