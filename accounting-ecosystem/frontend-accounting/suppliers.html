@@ -2377,5 +2377,20 @@ init();
 </script>
     <script src="js/companyContextBadge.js"></script>
     <script src="js/cosmic-bg.js"></script>
+<script>
+  // Leo access "customers & suppliers only" (migration 217): supplier bank details
+  // are captured/changed by the accountant only — the server refuses it too
+  // (routes/suppliers.js SUPPLIER_BANK_LOCKED). Lock the three fields here.
+  document.addEventListener('leo:access-level', function (e) {
+    if (!e.detail || e.detail.level !== 'customers_suppliers') return;
+    ['fieldBankName', 'fieldBankAccNo', 'fieldBranchCode'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.readOnly = true;
+      el.title = 'Supplier bank details are captured by your accountant.';
+      el.style.opacity = '0.6';
+    });
+  });
+</script>
 </body>
 </html>

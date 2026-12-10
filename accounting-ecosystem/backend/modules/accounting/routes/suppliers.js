@@ -264,6 +264,13 @@ router.get('/', authenticate, hasPermission('ap.invoice.view'), async (req, res)
   }
 });
 
+// 2026-12-10 (Ruan): users with Leo access "customers & suppliers only"
+// (Leo role 'arap_clerk', services/leoUserAccess.js) may capture suppliers but
+// may NOT set or change a supplier's bank details — changing a payee's bank
+// account is the classic payment-fraud route. The accountant does that.
+const BANK_FIELD_LOCK_MSG = 'Supplier bank details can only be captured or changed by your accountant.';
+function _bankVal(v) { return String(v == null ? '' : v).trim(); }
+
 router.post('/', authenticate, hasPermission('ap.invoice.create'), async (req, res) => {
   const companyId = req.companyId;
   const {
@@ -273,6 +280,9 @@ router.post('/', authenticate, hasPermission('ap.invoice.create'), async (req, r
   } = req.body;
 
   if (!name || !name.trim()) return res.status(400).json({ error: 'Supplier name is required' });
+  if (req.user.role === 'arap_clerk' && [bankName, bankAccountNumber, bankBranchCode].some(v => _bankVal(v) !== '')) {
+    return res.status(403).json({ error: BANK_FIELD_LOCK_MSG, code: 'SUPPLIER_BANK_LOCKED' });
+  }
 
   try {
     // Auto-generate code if not provided
@@ -2727,12 +2737,19 @@ router.put('/:id', authenticate, hasPermission('ap.invoice.edit'), async (req, r
     // Check supplier exists for this company
     const { data: existing, error: chkErr } = await supabase
       .from('suppliers')
-      .select('id, name')
+      .select('id, name, bank_name, bank_account, bank_branch_code')
       .eq('id', supplierId)
       .eq('company_id', companyId)
       .maybeSingle();
     if (chkErr) throw new Error(chkErr.message);
     if (!existing) return res.status(404).json({ error: 'Supplier not found' });
+    if (req.user.role === 'arap_clerk') {
+      const changed = (sent, cur) => sent !== undefined && _bankVal(sent) !== _bankVal(cur);
+      if (changed(bankName, existing.bank_name) || changed(bankAccountNumber, existing.bank_account)
+          || changed(bankBranchCode, existing.bank_branch_code)) {
+        return res.status(403).json({ error: BANK_FIELD_LOCK_MSG, code: 'SUPPLIER_BANK_LOCKED' });
+      }
+    }
 
     // Patch semantics: only touch fields actually present in the request body.
     // Previously every field defaulted unconditionally (field || null), so a

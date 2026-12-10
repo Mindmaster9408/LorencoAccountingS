@@ -30,6 +30,12 @@ if (permissionErrors.length > 0) {
 // Apply company status enforcement to all accounting routes
 router.use(enforceCompanyStatus);
 
+// Leo-only user access levels (migration 217, 2026-12-10): a user narrowed to
+// "customers & suppliers only" may reach ONLY the allow-listed paths. Mounted
+// before every route so a new route is closed to them until added on purpose.
+const { leoAccessGuard } = require('./services/leoUserAccess');
+router.use(leoAccessGuard);
+
 // ─── Status endpoint (backward compatibility with ECO dashboard) ────────────
 router.get('/status', (req, res) => {
   res.json({
@@ -57,6 +63,7 @@ router.get('/status', (req, res) => {
 // These are mounted UNDER /api/accounting/ by server.js
 
 // Core accounting
+router.use('/user-access', require('./routes/userAccess'));   // Leo-only access levels (migration 217)
 router.use('/accounts',  require('./routes/accounts'));
 router.use('/journals',  require('./routes/journals'));
 router.use('/periods',   require('./routes/accounting-periods'));

@@ -12,6 +12,8 @@
  * ============================================================================
  */
 
+const { LEVEL_CUSTOMERS_SUPPLIERS, RESTRICTED_LEO_ROLE } = require('../services/leoUserAccess');
+
 const GLOBAL_ADMIN_EMAILS = (process.env.ADMIN_EMAILS || 'ruanvlog@lorenco.co.za,antonjvr@lorenco.co.za')
   .split(',')
   .map(email => email.trim().toLowerCase());
@@ -67,6 +69,13 @@ function authenticate(req, res, next) {
   // Map role to Lorenco's role system
   user.role = mapRole(user.role);
 
+  // Leo-only restriction (migration 217, services/leoUserAccess.js): set by the
+  // router-level leoAccessGuard. Overrides the mapped role for Leo only — the
+  // ECO role in the token is untouched, so other apps are unaffected.
+  if (req.leoAccessLevel === LEVEL_CUSTOMERS_SUPPLIERS && !user.isSuperAdmin && !user.is_super_admin) {
+    user.role = RESTRICTED_LEO_ROLE;
+  }
+
   // Map name fields
   if (!user.firstName && user.fullName) {
     const parts = user.fullName.split(' ');
@@ -100,7 +109,7 @@ function authenticate(req, res, next) {
  */
 const PERMISSIONS = {
   // Company management
-  'company.view': ['admin', 'accountant', 'bookkeeper', 'viewer'],
+  'company.view': ['admin', 'accountant', 'bookkeeper', 'viewer', 'arap_clerk'],
   'company.edit': ['admin'],
   'company.delete': ['admin'],
 
@@ -111,7 +120,7 @@ const PERMISSIONS = {
   'user.delete': ['admin'],
 
   // Accounts
-  'account.view': ['admin', 'accountant', 'bookkeeper', 'viewer'],
+  'account.view': ['admin', 'accountant', 'bookkeeper', 'viewer', 'arap_clerk'],
   'account.create': ['admin', 'accountant'],
   'account.edit': ['admin', 'accountant'],
   'account.delete': ['admin', 'accountant'],
@@ -125,7 +134,7 @@ const PERMISSIONS = {
   'journal.delete': ['admin', 'accountant'],
 
   // Bank
-  'bank.view': ['admin', 'accountant', 'bookkeeper', 'viewer'],
+  'bank.view': ['admin', 'accountant', 'bookkeeper', 'viewer', 'arap_clerk'],
   'bank.manage': ['admin', 'accountant', 'bookkeeper'],
   'bank.import': ['admin', 'accountant', 'bookkeeper'],
   'bank.allocate': ['admin', 'accountant', 'bookkeeper'],
@@ -145,36 +154,36 @@ const PERMISSIONS = {
   'audit.view': ['admin', 'accountant'],
 
   // POS bridge (read POS data + cash/card reconciliation from accounting)
-  'pos.view':      ['admin', 'accountant', 'bookkeeper', 'viewer'],
-  'pos.manage':    ['admin', 'accountant', 'bookkeeper'],
+  'pos.view':      ['admin', 'accountant', 'bookkeeper', 'viewer', 'arap_clerk'],
+  'pos.manage':    ['admin', 'accountant', 'bookkeeper', 'arap_clerk'],
   'pos.reconcile': ['admin', 'accountant'],
 
   // Accounts Receivable / Customer invoices
-  'ar.invoice.view':   ['admin', 'accountant', 'bookkeeper', 'viewer'],
-  'ar.invoice.create': ['admin', 'accountant', 'bookkeeper'],
-  'ar.invoice.edit':   ['admin', 'accountant', 'bookkeeper'],
-  'ar.invoice.post':   ['admin', 'accountant'],
-  'ar.invoice.send':   ['admin', 'accountant'],
+  'ar.invoice.view':   ['admin', 'accountant', 'bookkeeper', 'viewer', 'arap_clerk'],
+  'ar.invoice.create': ['admin', 'accountant', 'bookkeeper', 'arap_clerk'],
+  'ar.invoice.edit':   ['admin', 'accountant', 'bookkeeper', 'arap_clerk'],
+  'ar.invoice.post':   ['admin', 'accountant', 'arap_clerk'],
+  'ar.invoice.send':   ['admin', 'accountant', 'arap_clerk'],
   'ar.invoice.void':   ['admin', 'accountant'],
-  'ar.payment.record': ['admin', 'accountant', 'bookkeeper'],
+  'ar.payment.record': ['admin', 'accountant', 'bookkeeper', 'arap_clerk'],
   'ar.payment.void':   ['admin', 'accountant'],
 
   // Accounts Payable / Supplier invoices (granular)
-  'ap.invoice.view':           ['admin', 'accountant', 'bookkeeper', 'viewer'],
-  'ap.invoice.create':         ['admin', 'accountant', 'bookkeeper'],
-  'ap.invoice.edit':           ['admin', 'accountant', 'bookkeeper'],
+  'ap.invoice.view':           ['admin', 'accountant', 'bookkeeper', 'viewer', 'arap_clerk'],
+  'ap.invoice.create':         ['admin', 'accountant', 'bookkeeper', 'arap_clerk'],
+  'ap.invoice.edit':           ['admin', 'accountant', 'bookkeeper', 'arap_clerk'],
   'ap.invoice.void':           ['admin', 'accountant'],
-  'ap.payment.record':         ['admin', 'accountant', 'bookkeeper'],
+  'ap.payment.record':         ['admin', 'accountant', 'bookkeeper', 'arap_clerk'],
   'ap.payment.void':           ['admin', 'accountant'],
   'ap.purchase_order.approve': ['admin', 'accountant'],
   // Supplier credit notes (migration 203) — same roles as customer credit notes
-  'ap.credit_note.view':   ['admin', 'accountant', 'bookkeeper', 'viewer'],
-  'ap.credit_note.create': ['admin', 'accountant', 'bookkeeper'],
-  'ap.credit_note.post':   ['admin', 'accountant'],
+  'ap.credit_note.view':   ['admin', 'accountant', 'bookkeeper', 'viewer', 'arap_clerk'],
+  'ap.credit_note.create': ['admin', 'accountant', 'bookkeeper', 'arap_clerk'],
+  'ap.credit_note.post':   ['admin', 'accountant', 'arap_clerk'],
   'ap.credit_note.void':   ['admin', 'accountant'],
 
   // Kept for backward compatibility — new routes use the granular keys above
-  'ap.manage': ['admin', 'accountant', 'bookkeeper'],
+  'ap.manage': ['admin', 'accountant', 'bookkeeper', 'arap_clerk'],
 
   // Diagnostics & repair tooling
   'diagnostics.view':   ['admin', 'accountant', 'bookkeeper'],
@@ -210,9 +219,9 @@ const PERMISSIONS = {
   'legacy_gl.import': ['admin', 'accountant'],
 
   // Customer Credit Notes (ACC-CORE-036)
-  'ar.credit_note.view':   ['admin', 'accountant', 'bookkeeper', 'viewer'],
-  'ar.credit_note.create': ['admin', 'accountant', 'bookkeeper'],
-  'ar.credit_note.post':   ['admin', 'accountant'],
+  'ar.credit_note.view':   ['admin', 'accountant', 'bookkeeper', 'viewer', 'arap_clerk'],
+  'ar.credit_note.create': ['admin', 'accountant', 'bookkeeper', 'arap_clerk'],
+  'ar.credit_note.post':   ['admin', 'accountant', 'arap_clerk'],
   'ar.credit_note.void':   ['admin', 'accountant'],
 };
 
@@ -314,7 +323,7 @@ function enforceCompanyScope(req, res, next) {
  * missing key is caught at startup rather than at request time.
  */
 function validatePermissionMap() {
-  const validRoles = new Set(['admin', 'accountant', 'bookkeeper', 'viewer']);
+  const validRoles = new Set(['admin', 'accountant', 'bookkeeper', 'viewer', 'arap_clerk']);
   const errors = [];
 
   for (const [key, roles] of Object.entries(PERMISSIONS)) {

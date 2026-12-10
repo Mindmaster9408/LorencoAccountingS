@@ -211,11 +211,18 @@ router.get('/accounts', authenticate, hasPermission('bank.view'), async (req, re
       (accts || []).forEach(a => { ledgerMap[a.id] = a; });
     }
 
-    const bankAccounts = (rows || []).map(ba => ({
-      ...ba,
-      ledger_account_code: ledgerMap[ba.ledger_account_id]?.code ?? null,
-      ledger_account_name: ledgerMap[ba.ledger_account_id]?.name ?? null
-    }));
+    // 'arap_clerk' (Leo access "customers & suppliers only", migration 217) only
+    // needs the list to pick "paid into / paid from" — no balances.
+    const pickerOnly = req.user.role === 'arap_clerk';
+    const bankAccounts = (rows || []).map(ba => {
+      const out = {
+        ...ba,
+        ledger_account_code: ledgerMap[ba.ledger_account_id]?.code ?? null,
+        ledger_account_name: ledgerMap[ba.ledger_account_id]?.name ?? null
+      };
+      if (pickerOnly) { delete out.opening_balance; delete out.opening_balance_date; }
+      return out;
+    });
 
     res.json({ bankAccounts, count: bankAccounts.length });
 

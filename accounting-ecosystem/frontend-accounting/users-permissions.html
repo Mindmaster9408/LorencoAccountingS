@@ -346,6 +346,9 @@
     let allUsers = [];
     let availableRoles = [];
     let editingUserId = null;
+    // Leo-only access levels (migration 217): userId → { level, canRestrict }.
+    // null = this user may not manage Leo access (the column then shows read-only).
+    let leoAccess = null;
 
     // ── Auth helpers ──────────────────────────────────────────────────────────
 
@@ -375,7 +378,8 @@
       if (canManageUsers()) {
         document.getElementById('addUserBtn').style.display = '';
       }
-      await Promise.all([loadUsers(), loadRoles()]);
+      await Promise.all([loadLeoAccess(), loadRoles()]);
+      await loadUsers();
     }
 
     // ── API: load ─────────────────────────────────────────────────────────────
@@ -406,6 +410,46 @@
         document.getElementById('userCount').textContent = n + ' member' + (n === 1 ? '' : 's');
       } catch (err) {
         showTableState('error', 'Network error loading users. Please check your connection.');
+      }
+    }
+
+    async function loadLeoAccess() {
+      try {
+        const res = await fetch('/api/accounting/user-access', { headers: authH() });
+        if (!res.ok) { leoAccess = null; return; }
+        const d = await res.json();
+        leoAccess = {};
+        (d.users || []).forEach(u => { leoAccess[u.userId] = { level: u.level, canRestrict: u.canRestrict }; });
+      } catch { leoAccess = null; }
+    }
+
+    function leoAccessCell(u) {
+      const a = leoAccess && leoAccess[u.id];
+      if (!a) return '<span style="color:#8b949e;font-size:12px;">Full (by role)</span>';
+      if (!a.canRestrict) return '<span style="color:#8b949e;font-size:12px;">Full</span>';
+      const sel = a.level === 'customers_suppliers';
+      return `<select class="form-control" style="min-width:190px;font-size:12px;padding:4px 6px;" onchange="setLeoAccess(${u.id}, this)">` +
+        `<option value=""${sel ? '' : ' selected'}>Full (by role)</option>` +
+        `<option value="customers_suppliers"${sel ? ' selected' : ''}>Customers &amp; suppliers only</option>` +
+        `</select>`;
+    }
+
+    async function setLeoAccess(userId, el) {
+      const level = el.value || null;
+      const prev = leoAccess && leoAccess[userId] ? leoAccess[userId].level : null;
+      el.disabled = true;
+      try {
+        const res = await fetch('/api/accounting/user-access/' + userId, {
+          method: 'PUT', headers: authH(), body: JSON.stringify({ level })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || 'Could not save');
+        leoAccess[userId].level = d.level;
+      } catch (err) {
+        el.value = prev || '';
+        alert('Leo access not saved: ' + err.message);
+      } finally {
+        el.disabled = false;
       }
     }
 
@@ -495,6 +539,7 @@
             </div>
           </td>
           <td><div class="app-chips">${appsHtml}</div></td>
+          <td>${leoAccessCell(u)}</td>
           <td class="last-login">${lastLogin}</td>
           <td><div class="actions">${editBtn}${removeBtn}</div></td>
         </tr>`;
@@ -508,6 +553,7 @@
               <th>Role</th>
               <th>Status</th>
               <th>App Access</th>
+              <th title="Narrows this person's access in Ledger Leo only — other apps are not affected">Leo access</th>
               <th>Last Login</th>
               <th>Actions</th>
             </tr>

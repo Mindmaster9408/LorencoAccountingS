@@ -304,6 +304,9 @@ function createNavigation() {
 
   // Initialize user display
   initializeNavigation();
+
+  // Leo-only access level (migration 217) — narrows the menu for restricted users
+  applyLeoAccessLevel();
 }
 
 function addNavigationStyles() {
@@ -1062,6 +1065,42 @@ async function switchToClient(companyId, event) {
     _clientsLoaded = false;
     loadAccountingClients();
   }
+}
+
+// ── Leo-only user access level (migration 217, 2026-12-10) ─────────────────
+// A Leo admin can narrow a user to "customers & suppliers only" (Company →
+// Users & Permissions → Leo access). The SERVER enforces it
+// (backend/modules/accounting/services/leoUserAccess.js); this only tidies the
+// screen so they are not shown menus that would answer "not allowed".
+const LEO_CS_PAGES = ['customer-list.html', 'customers.html', 'invoices.html', 'quotes.html',
+  'products-services.html', 'credit-notes.html', 'customer-receipts.html', 'aged-debtors.html',
+  'customer-transactions.html', 'suppliers.html', 'supplier-credit-notes.html',
+  'supplier-transactions.html', 'supplier-invoice-ocr-review.html', 'aged-creditors.html', 'profile.html'];
+
+function applyLeoAccessLevel() {
+  const token = localStorage.getItem('token');
+  if (!token) return;
+  fetch('/api/accounting/user-access/me', { headers: { 'Authorization': 'Bearer ' + token } })
+    .then(r => (r.ok ? r.json() : null))
+    .then(d => {
+      const level = (d && d.level) || null;
+      window.LEO_ACCESS_LEVEL = level;
+      if (level !== 'customers_suppliers') return;
+      const page = (window.location.pathname.split('/').pop() || '').toLowerCase();
+      if (!LEO_CS_PAGES.includes(page)) {
+        window.location.replace('/accounting/customer-list.html');
+        return;
+      }
+      document.querySelectorAll('.main-nav > .nav-item').forEach(item => {
+        const first = item.querySelector(':scope > a');
+        const href = first ? first.getAttribute('href') || '' : '';
+        const keep = href === '/accounting/customer-list.html' || href === '/accounting/suppliers.html';
+        if (!keep) item.remove();
+      });
+      document.querySelectorAll('#userDropdown a[href="/accounting/settings.html"]').forEach(a => a.remove());
+      document.dispatchEvent(new CustomEvent('leo:access-level', { detail: { level } }));
+    })
+    .catch(() => {});
 }
 
 function logout() {
