@@ -82,6 +82,42 @@ function resolveDebitCredit(account, amount) {
  * cleanly-postable months (conflicted/excluded lines removed and reported
  * separately) — actual journal amounts, not yet written anywhere.
  */
+
+/**
+ * Pure: which batch lines (account + month) collide with real activity already
+ * in the GL. A line's whole month is flagged if anything landed inside it.
+ *
+ * 2026-12-10: a journal and its reversal that BOTH fall inside the same month
+ * cancel out to nothing in that month's GL, so the pair is ignored. Before
+ * this, reversing a stray entry (Turkstra journal 1 → 3860, Mar 2025) still
+ * blocked the historical figure for that account+month. A pair split across
+ * two months is still a conflict — each of those months really does show it.
+ *
+ * @param {object[]} postable      batch lines: { account_id, period_start, period_end }
+ * @param {object[]} existingLines { account_id, date, journal_id, reversal_of_journal_id, reversed_by_journal_id }
+ * @returns {Set<string>} keys "accountId|periodStart"
+ */
+function findConflictKeys(postable, existingLines) {
+  const keys = new Set();
+  for (const line of postable) {
+    const inMonth = existingLines.filter(el => {
+      if (el.account_id !== line.account_id) return false;
+      const d = toDateOnlyString(el.date);
+      return d >= line.period_start && d <= line.period_end;
+    });
+    if (!inMonth.length) continue;
+    const ids = new Set(inMonth.map(el => el.journal_id));
+    const real = inMonth.filter(el => {
+      if (el.journal_id == null) return true;
+      if (el.reversed_by_journal_id != null && ids.has(el.reversed_by_journal_id)) return false; // original, reversal in same month
+      if (el.reversal_of_journal_id != null && ids.has(el.reversal_of_journal_id)) return false;  // reversal, original in same month
+      return true;
+    });
+    if (real.length) keys.add(`${line.account_id}|${line.period_start}`);
+  }
+  return keys;
+}
+
 async function resolvePosting({ companyId, batchId }) {
   const batch = await HistoricalComparativesService.getBatch({ companyId, batchId });
   if (!batch) throw new Error('Batch not found or access denied.');
@@ -155,7 +191,8 @@ async function resolvePosting({ companyId, batchId }) {
     // the same reason: it depends on the relationship being present in
     // PostgREST's schema cache, which has bitten this codebase before.
     const { rows: existingLines } = await db.query(
-      `SELECT jl.account_id, j.date
+      `SELECT jl.account_id, j.date, j.id AS journal_id,
+              j.reversal_of_journal_id, j.reversed_by_journal_id
        FROM journal_lines jl
        INNER JOIN journals j ON j.id = jl.journal_id
        WHERE j.company_id = $1
@@ -166,17 +203,7 @@ async function resolvePosting({ companyId, batchId }) {
       [companyId, SOURCE_TYPE, minDate, maxDate, postableAccountIds]
     );
 
-    // Bucket existing real activity by account + the batch line's own
-    // period_start (not the journal's exact date) so a line's whole month
-    // is flagged if anything landed inside it.
-    for (const line of postable) {
-      const hasOverlap = existingLines.some(el => {
-        if (el.account_id !== line.account_id) return false;
-        const d = toDateOnlyString(el.date);
-        return d >= line.period_start && d <= line.period_end;
-      });
-      if (hasOverlap) conflictSet.add(conflictKey(line.account_id, line.period_start));
-    }
+    for (const key of findConflictKeys(postable, existingLines)) conflictSet.add(key);
   }
 
   const cleanLines = [];
@@ -331,4 +358,5 @@ async function executePosting({ companyId, batchId, userId }) {
   return { batchId: batch.id, journalsCreated: created };
 }
 
-module.exports = { previewPosting, executePosting };
+module.exports = { previewPosting, executePosting, findConflictKeys,
+};
