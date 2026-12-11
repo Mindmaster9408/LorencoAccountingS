@@ -28,6 +28,18 @@
   }
 })();
 
+// ─── Date hint on every date field (2026-12-10) ────────────────────────────
+// Shows each date in words and flags a swapped day/month (US-language browsers
+// make the native picker mm/dd/yyyy). See js/date-hint.js.
+(function() {
+  if (!document.getElementById('leo-date-hint-script')) {
+    const script = document.createElement('script');
+    script.id = 'leo-date-hint-script';
+    script.src = '/accounting/js/date-hint.js?v=20261210a';
+    document.head.appendChild(script);
+  }
+})();
+
 // ─── Inject Sean AI chat widget (2026-08-30, super-admins only for now) ────
 (function() {
   if (!document.getElementById('sean-chat-widget-script')) {
